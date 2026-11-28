@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { ChefHat, Plus, Trash2, Lock, ClipboardList } from "lucide-react";
+import { ChefHat, Trash2, Lock, ClipboardList } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { Button } from "@/components/ui/button";
@@ -26,14 +26,13 @@ export const Route = createFileRoute("/kitchen")({
 type Unit = "kg" | "liters" | "pcs";
 
 function KitchenPage() {
-  const { currentUser, sessionReady, can, cookedCommodityBatches, cookedCommodityUsages, rawMaterials, orders,
-    store, cookedPotRecipes, releaseCookedCarryOver, createCookedCommodityBatch, logCookedCommodityWaste } = useStore();
+  const { currentUser, sessionReady, can, cookedCommodityBatches, cookedCommodityUsages, orders,
+    store, cookedPotRecipes, releaseCookedCarryOver, logCookedCommodityWaste } = useStore();
   const { t } = useT();
   const navigate = useNavigate();
   const [closeId, setCloseId] = useState<string | null>(null);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [msg, setMsg] = useState("");
-  const [form, setForm] = useState({ name: "", portions: 50, unit: "pcs" as Unit, rawId: "", rawQty: 0 });
   const [waste, setWaste] = useState<{ id: string; qty: string; reason: string } | null>(null);
 
   useEffect(() => {
@@ -52,24 +51,6 @@ function KitchenPage() {
     return [...groups.values()];
   }, [cookedCommodityBatches, cookedCommodityUsages]);
 
-  // Device-side presets: last portions + raw usage per pot name, so repeat cooks are 2 taps.
-  const [presets, setPresets] = useState<Record<string, { portions: number; unit: Unit; rawId: string; rawQty: number }>>({});
-  useEffect(() => { try { setPresets(JSON.parse(localStorage.getItem("bp-pot-presets") || "{}")); } catch { /* ignore */ } }, []);
-  const savePreset = (name: string, v: { portions: number; unit: Unit; rawId: string; rawQty: number }) => {
-    const next = { ...presets, [name.toLowerCase()]: v }; setPresets(next);
-    try { localStorage.setItem("bp-pot-presets", JSON.stringify(next)); } catch { /* ignore */ }
-  };
-  const knownPots = useMemo(() => {
-    const m = new Map<string, { name: string; unit: Unit }>();
-    for (const b of [...cookedCommodityBatches].sort((a, c) => c.created_at - a.created_at)) if (!m.has(b.name.toLowerCase())) m.set(b.name.toLowerCase(), { name: b.name, unit: b.unit });
-    return [...m.values()].filter((p) => !cookedPotRecipes.some((r) => !r.archived_at && r.name.toLowerCase() === p.name.toLowerCase()));
-  }, [cookedCommodityBatches, cookedPotRecipes]);
-  const pickPreset = (name: string, unit: Unit) => {
-    const pr = presets[name.toLowerCase()];
-    setForm({ name, unit: pr?.unit ?? unit, portions: pr?.portions ?? 50, rawId: pr?.rawId ?? "", rawQty: pr?.rawQty ?? 0 });
-    document.getElementById("log-pot")?.scrollIntoView({ behavior: "smooth" });
-  };
-
   const carryOvers = pendingCarryOvers(cookedCommodityUsages);
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const queue = orders.filter((o) => o.status === "new" || o.status === "in-progress").length;
@@ -77,12 +58,6 @@ function KitchenPage() {
   if (!can("kitchen.produce")) return <StaffShell active="kitchen"><p className="text-sm text-muted-foreground">{t("Only kitchen staff, a supervisor or owner can open this page.")}</p></StaffShell>;
 
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 3500); };
-  const addPot = (name: string, unit: Unit, portions: number, rawId?: string, rawQty?: number) => {
-    const r = createCookedCommodityBatch({ name, unit, quantity: portions, raw_material_id: rawId || undefined, raw_quantity: rawId ? rawQty : undefined });
-    flash(r.ok ? `${t("Added")} ${portions} ${unit} · ${name}` : r.reason);
-    return r.ok;
-  };
-
   return (
     <StaffShell active="kitchen">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -90,10 +65,11 @@ function KitchenPage() {
         <Link to="/staff" className="inline-flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm font-semibold"><ClipboardList className="w-4 h-4" />{t("Live orders")} <span className="rounded-full bg-primary px-2 text-xs text-primary-foreground">{queue}</span></Link>
       </div>
       {msg && <div role="status" className="mb-3 rounded-lg bg-muted px-3 py-2 text-sm">{msg}</div>}
+      {!cookedPotRecipes.some((r) => !r.archived_at) && <div role="status" className="mb-4 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">{t("No approved recipes yet. Ask the manager to add pot recipes in Inventory.")}</div>}
       <PotRecipeCook />
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 mb-6">
-        {pots.length === 0 && <p className="text-sm text-muted-foreground">{t("No pots cooked yet. Log the first pot below.")}</p>}
+        {pots.length === 0 && <p className="text-sm text-muted-foreground">{t("No pots cooked yet. Tap a recipe above to cook.")}</p>}
         {pots.map((g) => {
           const pct = g.made ? g.left / g.made : 0;
           const tone = g.left <= 0 ? "border-destructive bg-destructive/5" : pct < 0.2 ? "border-amber-500 bg-amber-500/5" : "border-border bg-card";
@@ -105,9 +81,6 @@ function KitchenPage() {
               </div>
               <div className="text-3xl font-black tabular-nums my-1">{+g.left.toFixed(2)} <span className="text-sm font-medium text-muted-foreground">/ {+g.made.toFixed(2)} {g.unit}</span></div>
               <div className="h-2 rounded-full bg-muted overflow-hidden mb-3"><div className="h-full bg-primary" style={{ width: `${Math.round(pct * 100)}%` }} /></div>
-              {!cookedPotRecipes.some((r) => !r.archived_at && r.name.toLowerCase() === g.name.toLowerCase()) && <div className="grid grid-cols-3 gap-2">
-                {[10, 20, 50].map((n) => <Button key={n} type="button" variant="outline" className="min-h-12 text-base font-bold" onClick={() => addPot(g.name, g.unit, n)}>+{n}</Button>)}
-              </div>}
               <div className="mt-2 flex gap-2">
                 <Button type="button" variant="ghost" size="sm" onClick={() => setWaste({ id: g.ids[0], qty: "", reason: "Leftover" })}><Trash2 className="w-4 h-4" />{t("Leftover / waste")}</Button>
                 <div className="grid gap-1 min-w-0">{g.ids.map((id, index) => <div key={id}>
@@ -163,48 +136,6 @@ function KitchenPage() {
       </section>}
       <section className="mb-5 border-t pt-3"><h2 className="font-bold mb-2">{t("Closure history")}</h2>
         <ul className="space-y-1 text-sm">{cookedCommodityUsages.filter((u) => u.kind && u.kind !== "sale").slice(0, 20).map((u) => <li key={u.id} className="border-b py-2 break-words">{cookedCommodityBatches.find((b) => b.id === u.batch_id)?.name} · {u.kind === "carry_over_release" ? u.carried_quantity : u.quantity} · {t(u.kind === "waste" ? "Wastage" : u.kind === "carry_over" ? "Safe Carry-Over" : "Carry-over handled")} · {t(u.reason ?? "")} · {u.by_name} {u.by_role ? `(${t(u.by_role)})` : ""} · {new Date(u.created_at).toLocaleString()}</li>)}</ul>
-      </section>
-      {knownPots.length > 0 && <section className="mb-4">
-        <h2 className="font-bold mb-2">{t("Quick cook")}</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-          {knownPots.map((k) => { const pr = presets[k.name.toLowerCase()]; return (
-            <button key={k.name} type="button" onClick={() => pickPreset(k.name, k.unit)} className="min-h-16 rounded-xl border-2 border-primary/30 bg-primary/5 px-3 py-2 text-left active:scale-95 transition">
-              <div className="font-bold">+ {k.name}</div>
-              <div className="text-xs text-muted-foreground">{pr ? `${pr.portions} ${pr.unit}` : t("Tap to cook")}</div>
-            </button>); })}
-        </div>
-      </section>}
-
-      <section id="log-pot" className="rounded-xl border bg-card p-4">
-        <h2 className="font-bold mb-1">{t("Log a cooked pot")}</h2>
-        <p className="text-xs text-muted-foreground mb-3">{t("It goes on sale at the counter immediately. Raw stock used is deducted now.")}</p>
-        <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => {
-          e.preventDefault();
-          if (addPot(form.name.trim(), form.unit, form.portions, form.rawId, form.rawQty)) savePreset(form.name.trim(), { portions: form.portions, unit: form.unit, rawId: form.rawId, rawQty: form.rawQty }), setForm({ ...form, name: "", rawId: "", rawQty: 0 });
-        }}>
-          <label className="grid gap-1 text-sm"><span>{t("Cooked item, e.g. Beans")}</span>
-            <Input required list="pot-names" value={form.name} onChange={(e) => {
-              const existing = pots.find((p) => p.name.toLowerCase() === e.target.value.trim().toLowerCase());
-              setForm({ ...form, name: e.target.value, unit: existing?.unit ?? form.unit });
-            }} />
-            <datalist id="pot-names">{[...new Set(cookedCommodityBatches.map((b) => b.name))].map((n) => <option key={n} value={n} />)}</datalist>
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="grid gap-1 text-sm"><span>{t("Portions cooked")}</span><Input required type="number" min={0.01} step="any" inputMode="decimal" value={form.portions} onChange={(e) => setForm({ ...form, portions: Number(e.target.value) })} /></label>
-            <label className="grid gap-1 text-sm"><span>{t("Unit")}</span>
-              <select className="h-10 rounded-lg border bg-background px-3 text-sm" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value as Unit })}>
-                <option value="pcs">{t("plates / pieces")}</option><option value="kg">kg</option><option value="liters">{t("liters")}</option>
-              </select></label>
-          </div>
-          <label className="grid gap-1 text-sm"><span>{t("Raw material used (optional)")}</span>
-            <select className="h-10 rounded-lg border bg-background px-3 text-sm" value={form.rawId} onChange={(e) => setForm({ ...form, rawId: e.target.value })}>
-              <option value="">{t("No raw-stock deduction")}</option>
-              {rawMaterials.map((r) => <option key={r.id} value={r.id}>{r.name} · {+r.stock.toFixed(2)} {r.unit}</option>)}
-            </select></label>
-          {form.rawId && <label className="grid gap-1 text-sm"><span>{t("Raw quantity used")} ({rawMaterials.find((r) => r.id === form.rawId)?.unit})</span>
-            <Input required type="number" min={0.001} step="any" inputMode="decimal" value={form.rawQty || ""} onChange={(e) => setForm({ ...form, rawQty: Number(e.target.value) })} /></label>}
-          <Button type="submit" className="sm:col-span-2 min-h-12 text-base"><Plus className="w-5 h-5" />{t("Add pot — sell now")}</Button>
-        </form>
       </section>
     </StaffShell>
   );
