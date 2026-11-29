@@ -1,5 +1,10 @@
 # Roadmap
 
+## Manager recipe screen organization
+- [x] Separate recipe setup, costs and production history without deleting records or legacy manager tools.
+- [x] Clarify recipe ratios, output, dish links and estimated extras; keep cooks on approved recipes.
+- [ ] Check regression tests and phone/desktop navigation; live staff verification requires an available staff session.
+
 ## Multi-ingredient pot recipes (Nov 22; resumed Nov 24)
 - [x] Review requested recipe scaling, yield, stock deductions, costing and existing kitchen/POS safeguards; prepare the approval plan.
 - [x] Implement manager recipes, fast recipe-based cooking, immutable ingredient usage and evidenced costing.

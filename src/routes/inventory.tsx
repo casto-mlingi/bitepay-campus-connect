@@ -19,12 +19,19 @@ import { DishImagePicker } from "@/components/dish-image-picker";
 import { ListFilter, useListFilter } from "@/components/list-filter";
 import { ItemBulkTools, Pager } from "@/components/item-bulk-tools";
 import { PotRecipeEditor } from "@/components/pot-recipe-editor";
+import { productionDishCost } from "@/lib/production-display";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useT } from "@/lib/i18n";
 import { PotRecipeCook } from "@/components/pot-recipe-cook";
 
 
 
 
 export const Route = createFileRoute("/inventory")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    tab: typeof search["tab"] === "string" ? search["tab"] : "raw",
+    production: typeof search["production"] === "string" ? search["production"] : "recipes",
+  }),
   component: InventoryPage,
   head: () => ({
     meta: [
@@ -43,7 +50,10 @@ type Tab = "raw" | "finished" | "menu" | "batches" | "requests";
 function InventoryPage() {
   const { currentUser, sessionReady, customDishRequests, store } = useStore();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<Tab>("raw");
+  const search = Route.useSearch();
+  const routeNavigate = Route.useNavigate();
+  const tab = ["raw", "finished", "menu", "batches", "requests"].includes(search.tab) ? search.tab : "raw";
+  const setTab = (tab: Tab) => { void routeNavigate({ search: (prev) => ({ ...prev, tab }) }); };
   const retail = isRetail(store?.business_type);
   const currentTab = retail ? "menu" : tab;
   const pendingRequests = customDishRequests.filter((r) => r.status === "confirmed").length;
@@ -66,7 +76,7 @@ function InventoryPage() {
         {!retail && <TabBtn active={currentTab === "raw"} onClick={() => setTab("raw")} icon={<Package className="w-4 h-4" />} label="Raw Materials" />}
         {!retail && <TabBtn active={currentTab === "finished"} onClick={() => setTab("finished")} icon={<Boxes className="w-4 h-4" />} label="Finished Goods" />}
         <TabBtn active={currentTab === "menu"} onClick={() => setTab("menu")} icon={<Utensils className="w-4 h-4" />} label={retail ? "Products" : "Menu / Dishes"} />
-        {!retail && <><TabBtn active={currentTab === "batches"} onClick={() => setTab("batches")} icon={<ChefHat className="w-4 h-4" />} label="Daily Cooking Batches" />
+        {!retail && <><TabBtn active={currentTab === "batches"} onClick={() => setTab("batches")} icon={<ChefHat className="w-4 h-4" />} label="Recipes & Production" />
         <TabBtn active={currentTab === "requests"} onClick={() => setTab("requests")} icon={<ClipboardList className="w-4 h-4" />} label={`Menu Requests${pendingRequests ? ` (${pendingRequests})` : ""}`} /></>}
       </div>
 
@@ -675,15 +685,14 @@ function MenuPanel() {
 function BatchesPanel() {
   const {
     rawMaterials, products, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, cookedPotRecipes,
-    createBatch, updateBatch, deleteBatch, createCookedCommodityBatch,
+    createBatch, updateBatch, deleteBatch,
     setProductPortionMappings, logCookedCommodityWaste, store,
   } = useStore();
   const target = store?.food_margin_percentage ?? DEFAULT_FOOD_MARGIN;
   const floor = store?.food_margin_floor_percentage ?? DEFAULT_FOOD_FLOOR;
-  // Evidence only: cost per plate comes from each dish's most recent cooking batch.
-  const dishMargins = products.filter((p) => !p.archived_at).flatMap((p) => {
-    const latest = batches.filter((b) => b.product_id === p.id && b.plates > 0).sort((a, b) => b.created_at - a.created_at)[0];
-    return latest ? [{ product: p, cost: latest.unit_cost, ...marginStatus(p.price, latest.unit_cost, target, floor) }] : [];
+  const dishMargins = products.filter((p) => !p.archived_at && !p.direct_sale).map((product) => {
+    const cost = productionDishCost(product.id, menuPortionMappings, cookedCommodityBatches, batches);
+    return { product, cost, ...(cost == null ? { percent: 0, profit: 0, status: "unknown" } : marginStatus(product.price, cost, target, floor)) };
   });
   const [closeId, setCloseId] = useState<string | null>(null);
   const [wasteFor, setWasteFor] = useState<string | null>(null);
@@ -698,13 +707,17 @@ function BatchesPanel() {
   const [delId, setDelId] = useState<string | null>(null);
   const [editErr, setEditErr] = useState("");
   const [form, setForm] = useState<{ plates: number; remaining: number; labor: number; ings: BatchIngredient[] }>({ plates: 0, remaining: 0, labor: 0, ings: [] });
-  const [commodity, setCommodity] = useState({ rawId: "", name: "", unit: "kg" as "kg" | "liters" | "pcs", quantity: 10 });
   const [portion, setPortion] = useState({ productId: products[0]?.id ?? "", commodityName: "", portion: "full" as StandardPortion, quantity: 0.25, unit: "kg" as "kg" | "liters" | "pcs" });
   const [commodityMessage, setCommodityMessage] = useState("");
-  const [view, setView] = useState<"recipes" | "costs" | "today">("recipes");
+  const { t } = useT();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const view = ["recipes", "costs", "today"].includes(search.production) ? search.production : "recipes";
+  const setView = (production: string) => { void navigate({ search: (prev) => ({ ...prev, production }) }); };
 
   useEffect(() => {
     if (!productId && products[0]) setProductId(products[0].id);
+    if (!portion.productId && products[0]) setPortion((p) => ({ ...p, productId: products[0]?.id ?? "" }));
   }, [products, productId]);
 
 
@@ -719,6 +732,7 @@ function BatchesPanel() {
   const addIng = () => {
     if (rawMaterials.length === 0) return;
     const avail = rawMaterials.find((r) => !ings.some((i) => i.raw_id === r.id)) ?? rawMaterials[0];
+    if (!avail) return;
     setIngs([...ings, { raw_id: avail.id, qty: 1 }]);
   };
   const updateIng = (i: number, patch: Partial<BatchIngredient>) => setIngs(ings.map((x, idx) => idx === i ? { ...x, ...patch } : x));
@@ -733,37 +747,34 @@ function BatchesPanel() {
     setTimeout(() => setFlash(null), 4000);
   };
 
-  const isFoodBatch = (productId: string) => { const prod = products.find((p) => p.id === productId); return !prod || productDepartment(prod) === "food"; };
+  const isFoodBatch = (productId: string) => { const prod = products.find((p) => p.id === productId); return !prod || (!prod.direct_sale && !["drinks", "resale"].includes(productDepartment(prod))); };
   const foodBatches = batches.filter((b) => isFoodBatch(b.product_id));
   const stockBatches = batches.filter((b) => !isFoodBatch(b.product_id));
   const mappingRows = menuPortionMappings.map((m) => ({ m, product: products.find((p) => p.id === m.product_id) })).filter((x) => x.product && !x.product.archived_at);
   const views = [
     { id: "recipes" as const, step: "1", title: "Recipes setup", hint: "Pot recipes and dish portions" },
     { id: "costs" as const, step: "2", title: "Costs & margins", hint: "Cost, price and profit per dish" },
-    { id: "today" as const, step: "3", title: "Today's production", hint: "Pots, waste and kitchen close" },
+    { id: "today" as const, step: "3", title: "Production & history", hint: "Pots, waste and kitchen close" },
   ];
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label="Recipes and production" className="grid grid-cols-3 gap-2">
-        {views.map((v) => (
-          <button key={v.id} type="button" role="tab" aria-selected={view === v.id} onClick={() => setView(v.id)} className={`text-left rounded-xl border p-3 min-w-0 transition-colors ${view === v.id ? "border-primary bg-primary/10" : "bg-surface hover:bg-muted"}`}>
-            <div className="flex items-center gap-2 min-w-0"><span className={`shrink-0 w-6 h-6 rounded-full text-xs font-bold grid place-items-center ${view === v.id ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>{v.step}</span><span className="font-semibold text-sm truncate">{v.title}</span></div>
-            <div className="hidden sm:block text-xs text-muted-foreground mt-1">{v.hint}</div>
-          </button>
-        ))}
-      </div>
+      <Tabs value={view} onValueChange={setView}>
+        <TabsList aria-label={t("Recipes and production")} className="grid grid-cols-3 w-full h-auto gap-1 p-1">
+          {views.map((v) => <TabsTrigger key={v.id} value={v.id} className="h-auto min-h-12 min-w-0 whitespace-normal text-center px-2 py-2 text-xs sm:text-sm">{t(v.title)}</TabsTrigger>)}
+        </TabsList>
+      </Tabs>
       {commodityMessage && <div className="text-sm rounded-lg bg-muted px-3 py-2">{commodityMessage}</div>}
 
       {view === "recipes" && <>
-        <section className="border bg-surface rounded-xl p-5 space-y-3">
+        <section className="border-b py-5 space-y-3">
           <div>
             <h2 className="font-bold text-lg">Step 1 · Pot recipes</h2>
             <p className="text-sm text-muted-foreground">Set once: the base quantity of each ingredient for one pot and how many portions it gives. Cooks only pick a recipe and the amount; ingredients are deducted automatically at the same ratios.</p>
           </div>
           <PotRecipeEditor />
         </section>
-        <section className="border bg-surface rounded-xl p-5 space-y-3">
+        <section className="border-b py-5 space-y-3">
           <div>
             <h2 className="font-bold text-lg">Step 2 · Link POS dishes to pots</h2>
             <p className="text-sm text-muted-foreground">Tell the POS how much each plate takes from a pot (e.g. Wali Maharage full = 0.25 kg of beans). Selling the dish reduces the pot automatically.</p>
@@ -777,26 +788,26 @@ function BatchesPanel() {
           }}>
             <div className="font-semibold">Dish portion recipe</div>
             <div className="grid sm:grid-cols-2 gap-2">
-              <select value={portion.productId} onChange={(e) => setPortion({ ...portion, productId: e.target.value })} className="h-10 rounded-lg border bg-background px-3 text-sm">
-                {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-              <select required value={portion.commodityName} onChange={(e) => {
+              <label className="grid gap-1 text-sm"><span>{t("POS dish")}</span><select aria-label={t("POS dish")} value={portion.productId} onChange={(e) => setPortion({ ...portion, productId: e.target.value })} className="h-10 rounded-lg border bg-background px-3 text-sm">
+                {products.filter((p) => !p.archived_at && !p.direct_sale).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select></label>
+              <label className="grid gap-1 text-sm"><span>{t("Cooked pot")}</span><select aria-label={t("Cooked pot")} required value={portion.commodityName} onChange={(e) => {
                 const batch = cookedCommodityBatches.find((b) => b.name === e.target.value);
                 const recipe = cookedPotRecipes.find((r) => !r.archived_at && r.name === e.target.value);
                 setPortion({ ...portion, commodityName: e.target.value, unit: recipe?.output_unit ?? batch?.unit ?? portion.unit });
               }} className="h-10 rounded-lg border bg-background px-3 text-sm">
                 <option value="">Choose cooked item</option>
                 {[...new Set([...cookedCommodityBatches.map((b) => b.name), ...cookedPotRecipes.filter((r) => !r.archived_at).map((r) => r.name)])].map((name) => <option key={name} value={name}>{name}</option>)}
-              </select>
-              <select value={portion.portion} onChange={(e) => setPortion({ ...portion, portion: e.target.value as StandardPortion })} className="h-10 rounded-lg border bg-background px-3 text-sm">
+              </select></label>
+              <label className="grid gap-1 text-sm"><span>{t("Portion size")}</span><select aria-label={t("Portion size")} value={portion.portion} onChange={(e) => setPortion({ ...portion, portion: e.target.value as StandardPortion })} className="h-10 rounded-lg border bg-background px-3 text-sm">
                 <option value="full">Full</option><option value="half">Half</option><option value="side">Side</option><option value="custom">Custom</option>
-              </select>
-              <div className="flex items-center gap-2">
-                <input type="number" min={0.00001} step="any" inputMode="decimal" value={portion.quantity} onChange={(e) => setPortion({ ...portion, quantity: Number(e.target.value) })} className="h-10 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm" />
+              </select></label>
+              <label className="grid gap-1 text-sm"><span>{t("Quantity taken per plate")}</span><div className="flex items-center gap-2">
+                <input type="number" min={0.00001} step="any" inputMode="decimal" aria-label={t("Quantity taken per plate")} value={portion.quantity} onChange={(e) => setPortion({ ...portion, quantity: Number(e.target.value) })} className="h-10 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm" />
                 <span className="text-sm text-muted-foreground">{portion.unit} / plate</span>
-              </div>
+              </div></label>
             </div>
-            <button className="h-10 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-semibold">Save portion</button>
+            <Button type="submit" disabled={!portion.productId || !portion.commodityName}>{t("Save portion")}</Button>
           </form>
             <div className="border rounded-lg p-4 space-y-2">
               <div className="font-semibold">Linked dishes ({mappingRows.length})</div>
@@ -810,32 +821,32 @@ function BatchesPanel() {
         </section>
       </>}
 
-      {view === "costs" && <section className="border bg-surface rounded-xl p-5 space-y-3">
+      {view === "costs" && <section className="border-b py-5 space-y-3">
         <div>
           <h2 className="font-bold text-lg">Dish margins</h2>
-          <p className="text-sm text-muted-foreground">Cost per plate from the latest cooking batch. Target {target}%, safety floor {floor}%.</p>
+          <p className="text-sm text-muted-foreground">Latest recorded pot costs for linked dishes; otherwise the latest dish batch. Missing costs remain unknown. Target {target}%, safety floor {floor}%.</p>
         </div>
         {dishMargins.length === 0 ? <p className="text-sm text-muted-foreground">Log a cooking batch to see the cost and margin of each dish.</p> : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {dishMargins.map((d) => (
-              <div key={d.product.id} className={`rounded-xl border p-3 ${d.status === "critical" ? "border-destructive bg-destructive/5" : d.status === "squeezed" ? "border-warning bg-warning/10" : "border-primary/30 bg-primary/5"}`}>
-                <div className="flex justify-between gap-2 font-semibold"><span>{d.product.emoji} {d.product.name}</span><span>{d.percent}%</span></div>
-                <div className="text-xs text-muted-foreground mt-1">Cost {formatTZS(d.cost)} · Price {formatTZS(d.product.price)} · Profit {formatTZS(d.profit)}</div>
-                <div className="text-xs mt-2 font-medium">{d.status === "healthy" ? "Healthy — at or above target." : d.status === "squeezed" ? "Squeezed — below target but above the safety floor. Fine to keep the price to keep plates moving." : `Below the ${floor}% safety floor — review portion size or price.`}</div>
+              <div key={d.product.id} className={`rounded-lg border p-3 ${d.status === "critical" ? "border-destructive bg-destructive/5" : d.status === "squeezed" ? "border-warning bg-warning/10" : "border-primary/30 bg-primary/5"}`}>
+                <div className="flex justify-between gap-2 font-semibold"><span>{d.product.emoji} {d.product.name}</span><span className="shrink-0">{d.cost == null ? "—" : `${d.percent}%`}</span></div>
+                <div className="text-xs text-muted-foreground mt-1">Cost {d.cost == null ? "—" : formatTZS(d.cost)} · Price {formatTZS(d.product.price)} · Profit {d.cost == null ? "—" : formatTZS(d.profit)}</div>
+                <div className="text-xs mt-2 font-medium">{d.cost == null ? t("Cost incomplete") : d.status === "healthy" ? "Healthy — at or above target." : d.status === "squeezed" ? "Squeezed — below target but above the safety floor. Fine to keep the price to keep plates moving." : `Below the ${floor}% safety floor — review portion size or price.`}</div>
               </div>
             ))}
           </div>
         )}
-      </section>
       </section>}
 
       {view === "today" && <>
-        <section className="border bg-surface rounded-xl p-5 space-y-4">
+        <section className="border-b py-5 space-y-4">
           <div>
             <h2 className="font-bold text-lg">Shared cooked pots</h2>
-            <p className="text-sm text-muted-foreground">Pots cooked today from manager recipes. Normally the cook does this in Kitchen; you can also cook a recipe here.</p>
+            <p className="text-sm text-muted-foreground">Active and closed pots, with their recorded sales, waste and carry-over.</p>
           </div>
-          <PotRecipeCook />
+          <Button asChild variant="outline"><Link to="/kitchen"><ChefHat />{t("Open Kitchen")}</Link></Button>
+          <details className="border-b pb-3"><summary className="cursor-pointer font-semibold text-sm">{t("Cook from an approved recipe")}</summary><PotRecipeCook /></details>
         {closeId && <PotCloseDialog batchId={closeId} onClose={() => setCloseId(null)} />}
         <KitchenDisposalSummary />
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -885,7 +896,7 @@ function BatchesPanel() {
           {cookedCommodityBatches.length === 0 && <div className="text-sm text-muted-foreground">No shared cooked batches yet.</div>}
         </div>
         </section>
-        <details className="border bg-surface rounded-xl p-5 group">
+        <details className="border-b py-5 group">
           <summary className="cursor-pointer font-bold text-lg">Single-dish batches (advanced)</summary>
           <div className="grid lg:grid-cols-5 gap-4 mt-4">
       <form onSubmit={submit} className="lg:col-span-3 bg-background border rounded-2xl p-5 space-y-4">
@@ -894,8 +905,6 @@ function BatchesPanel() {
           <h2 className="font-bold text-lg">Log New Cooking Batch</h2>
         </div>
         <p className="text-xs text-muted-foreground -mt-2">For a whole dish cooked in one go (e.g. roasted goat). Raw materials are deducted now and the cost per plate feeds Dish margins.</p>
-        <div className="hidden">
-        </div>
 
         <div className="grid md:grid-cols-2 gap-3">
           <label className="text-sm">
@@ -929,7 +938,7 @@ function BatchesPanel() {
                   </select>
                   <input type="number" min={0} step="any" inputMode="decimal" value={ing.qty} onChange={(e) => updateIng(i, { qty: Number(e.target.value) })} className="col-span-3 px-2 py-2 rounded-lg border bg-background text-sm" />
                   <div className="col-span-2 text-xs text-muted-foreground">{raw ? formatTZS(raw.avg_cost * ing.qty) : ""}</div>
-                  <button type="button" onClick={() => removeIng(i)} className="col-span-1 text-muted-foreground hover:text-red-500"><Trash2 className="w-4 h-4" /></button>
+                  <button type="button" onClick={() => removeIng(i)} className="col-span-1 text-muted-foreground hover:text-destructive"><Trash2 className="w-4 h-4" /></button>
                 </div>
               );
             })}
@@ -938,16 +947,17 @@ function BatchesPanel() {
 
         {flash && <div className="text-sm px-3 py-2 rounded-lg bg-muted">{flash}</div>}
 
-        <button className="w-full bg-primary text-white font-bold py-3 rounded-xl">Create Batch & Compute Cost</button>
+        <button className="w-full bg-primary text-primary-foreground font-bold py-3 rounded-xl">Create Batch & Compute Cost</button>
       </form>
-        <div className="bg-gradient-to-br from-primary to-primary/70 text-white rounded-2xl p-5">
+      <div className="lg:col-span-2 space-y-4 min-w-0">
+        <div className="bg-gradient-to-br from-primary to-primary/70 text-primary-foreground rounded-2xl p-5">
           <div className="text-xs uppercase tracking-wider opacity-80 flex items-center gap-1"><Calculator className="w-3 h-3" /> Live Cost Preview</div>
           <div className="mt-4 space-y-1 text-sm opacity-90">
             <Row label="Raw Materials" value={formatTZS(rawCost)} />
             <Row label="Plates" value={String(plates)} />
 
           </div>
-          <div className="mt-4 pt-4 border-t border-white/30">
+          <div className="mt-4 pt-4 border-t border-primary-foreground/30">
             <div className="text-xs uppercase opacity-80">Unit Cost per Plate</div>
             <div className="text-4xl font-black mt-1">{formatTZS(unitCost)}</div>
           </div>
@@ -958,10 +968,11 @@ function BatchesPanel() {
           <p className="text-xs text-muted-foreground mb-3">Single-dish batches with their cost per plate. Drinks and resale stock are listed separately below.</p>
           {foodBatches.length === 0 && <div className="text-xs text-muted-foreground py-6 text-center">No batches yet</div>}
           <ul className="space-y-2">
-            {foodBatches.map((b) => {
+            {[...foodBatches, ...stockBatches].map((b, index) => {
               const prod = products.find((p) => p.id === b.product_id);
               const editing = editId === b.id;
               const sold = Math.max(0, b.plates - b.plates_remaining);
+              const unitLabel = isFoodBatch(b.product_id) ? t("plates") : "pcs";
               const editRawCost = form.ings.reduce((s, i) => {
                 const r = rawMaterials.find((x) => x.id === i.raw_id);
                 return s + (r ? r.avg_cost * i.qty : 0);
@@ -969,10 +980,11 @@ function BatchesPanel() {
               const editUnit = form.plates > 0 ? Math.round((editRawCost + form.labor) / form.plates) : 0;
               return (
                 <li key={b.id} className="p-2 rounded-lg bg-background border">
+                  {index === foodBatches.length && <h3 className="font-bold mb-3">{t("Drinks & resale stock")}</h3>}
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="text-sm font-semibold truncate">{prod?.emoji} {prod?.name}</div>
-                      <div className="text-xs text-muted-foreground truncate">{b.id} · {b.plates_remaining}/{b.plates} plates</div>
+                      <div className="text-xs text-muted-foreground truncate">{b.id} · {b.plates_remaining}/{b.plates} {unitLabel}</div>
                     </div>
                     <div className="text-right shrink-0 flex items-center gap-1">
                       <div className="mr-1">
@@ -999,7 +1011,7 @@ function BatchesPanel() {
                         title="Delete batch"
                         aria-label="Delete batch"
                         onClick={() => { setEditId(null); setEditErr(""); setDelId(delId === b.id ? null : b.id); }}
-                        className="p-1.5 rounded-md hover:bg-red-50 text-muted-foreground hover:text-red-600"
+                        className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1091,7 +1103,7 @@ function BatchesPanel() {
                                 <button
                                   type="button"
                                   onClick={() => setForm({ ...form, ings: form.ings.filter((_, idx) => idx !== i) })}
-                                  className="col-span-1 text-muted-foreground hover:text-red-500"
+                                  className="col-span-1 text-muted-foreground hover:text-destructive"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1130,11 +1142,6 @@ function BatchesPanel() {
             })}
           </ul>
         </div>
-            {stockBatches.length > 0 && <div className="bg-surface border rounded-2xl p-4">
-              <div className="font-bold">Drinks & resale stock ({stockBatches.length})</div>
-              <p className="text-xs text-muted-foreground mb-2">Not cooked food. Shown here for reference only.</p>
-              <ul className="space-y-1 text-sm">{stockBatches.map((b) => { const prod = products.find((p) => p.id === b.product_id); return <li key={b.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"><span className="truncate">{prod?.name ?? b.product_id}</span><span className="text-muted-foreground">{b.plates_remaining}/{b.plates} pcs</span></li>; })}</ul>
-            </div>}
             </div>
           </div>
         </details>
