@@ -31,6 +31,7 @@ export const Route = createFileRoute("/inventory")({
   validateSearch: (search: Record<string, unknown>) => ({
     tab: typeof search["tab"] === "string" ? search["tab"] : "raw",
     production: typeof search["production"] === "string" ? search["production"] : "recipes",
+    pots: typeof search["pots"] === "string" ? search["pots"] : "active",
   }),
   component: InventoryPage,
   head: () => ({
@@ -751,6 +752,11 @@ function BatchesPanel() {
   const foodBatches = batches.filter((b) => isFoodBatch(b.product_id));
   const stockBatches = batches.filter((b) => !isFoodBatch(b.product_id));
   const mappingRows = menuPortionMappings.map((m) => ({ m, product: products.find((p) => p.id === m.product_id) })).filter((x) => x.product && !x.product.archived_at);
+  const potFilter = ["active", "closed", "all"].includes(search.pots) ? search.pots : "active";
+  const visiblePots = cookedCommodityBatches.filter((batch) => {
+    const closed = !batch.active || cookedCommodityUsages.some((u) => u.batch_id === batch.id && u.closes_batch);
+    return potFilter === "all" || (potFilter === "closed" ? closed : !closed);
+  }).slice().sort((a, b) => b.created_at - a.created_at);
   const views = [
     { id: "recipes" as const, step: "1", title: "Recipes setup", hint: "Pot recipes and dish portions" },
     { id: "costs" as const, step: "2", title: "Costs & margins", hint: "Cost, price and profit per dish" },
@@ -764,6 +770,21 @@ function BatchesPanel() {
           {views.map((v) => <TabsTrigger key={v.id} value={v.id} className="h-auto min-h-12 min-w-0 whitespace-normal text-center px-2 py-2 text-xs sm:text-sm">{t(v.title)}</TabsTrigger>)}
         </TabsList>
       </Tabs>
+      <details className="border-b py-3">
+        <summary className="cursor-pointer text-sm font-semibold">{t("Manager's guide")}</summary>
+        <dl className="grid sm:grid-cols-2 gap-4 mt-4 text-sm">
+          {[
+            ["New recipe", "Start a new formula without changing saved recipes."],
+            ["Edit recipe", "Change the saved formula for future pots; past pots keep their original ingredients and costs."],
+            ["Archive recipe", "Hide a recipe from new cooking without deleting past records."],
+            ["Add ingredient", "Add a stock ingredient and its quantity per 1 unit of the main ingredient."],
+            ["Save recipe", "Save the manager's ratios for cooks to use in Kitchen."],
+            ["Save portion", "Link a POS dish to a pot and set the quantity deducted for each plate sold."],
+            ["Open Kitchen", "Open daily cooking, active pots and food orders."],
+            ["Close / Waste", "Record physical leftovers, waste or safe carry-over using the existing closing rules."],
+          ].map(([title, detail]) => <div key={title}><dt className="font-semibold">{t(title ?? "")}</dt><dd className="text-muted-foreground mt-1">{t(detail ?? "")}</dd></div>)}
+        </dl>
+      </details>
       {commodityMessage && <div className="text-sm rounded-lg bg-muted px-3 py-2">{commodityMessage}</div>}
 
       {view === "recipes" && <>
@@ -824,12 +845,12 @@ function BatchesPanel() {
       {view === "costs" && <section className="border-b py-5 space-y-3">
         <div>
           <h2 className="font-bold text-lg">Dish margins</h2>
-          <p className="text-sm text-muted-foreground">Latest recorded pot costs for linked dishes; otherwise the latest dish batch. Missing costs remain unknown. Target {target}%, safety floor {floor}%.</p>
+          <p className="text-sm text-muted-foreground">{t("Latest recorded pot costs for linked dishes; otherwise the latest dish batch. Missing costs remain unknown.")} {t("Target")} {target}% · {t("Safety floor")} {floor}%.</p>
         </div>
         {dishMargins.length === 0 ? <p className="text-sm text-muted-foreground">Log a cooking batch to see the cost and margin of each dish.</p> : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {dishMargins.map((d) => (
-              <div key={d.product.id} className={`rounded-lg border p-3 ${d.status === "critical" ? "border-destructive bg-destructive/5" : d.status === "squeezed" ? "border-warning bg-warning/10" : "border-primary/30 bg-primary/5"}`}>
+              <div key={d.product.id} className={`rounded-lg border p-3 ${d.cost == null ? "border-border bg-muted/30" : d.status === "critical" ? "border-destructive bg-destructive/5" : d.status === "squeezed" ? "border-warning bg-warning/10" : "border-primary/30 bg-primary/5"}`}>
                 <div className="flex justify-between gap-2 font-semibold"><span>{d.product.emoji} {d.product.name}</span><span className="shrink-0">{d.cost == null ? "—" : `${d.percent}%`}</span></div>
                 <div className="text-xs text-muted-foreground mt-1">Cost {d.cost == null ? "—" : formatTZS(d.cost)} · Price {formatTZS(d.product.price)} · Profit {d.cost == null ? "—" : formatTZS(d.profit)}</div>
                 <div className="text-xs mt-2 font-medium">{d.cost == null ? t("Cost incomplete") : d.status === "healthy" ? "Healthy — at or above target." : d.status === "squeezed" ? "Squeezed — below target but above the safety floor. Fine to keep the price to keep plates moving." : `Below the ${floor}% safety floor — review portion size or price.`}</div>
@@ -849,8 +870,13 @@ function BatchesPanel() {
           <details className="border-b pb-3"><summary className="cursor-pointer font-semibold text-sm">{t("Cook from an approved recipe")}</summary><PotRecipeCook /></details>
         {closeId && <PotCloseDialog batchId={closeId} onClose={() => setCloseId(null)} />}
         <KitchenDisposalSummary />
+        <label className="flex flex-wrap items-center gap-3 text-sm font-semibold">{t("Pot status")}
+          <select aria-label={t("Pot status")} className="h-10 px-3 border rounded-lg bg-background" value={potFilter} onChange={(e) => { void navigate({ search: (prev) => ({ ...prev, pots: e.target.value }) }); }}>
+            <option value="active">{t("Active")}</option><option value="closed">{t("Closure history")}</option><option value="all">{t("All")}</option>
+          </select>
+        </label>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {cookedCommodityBatches.map((batch) => {
+          {visiblePots.map((batch) => {
             const rows = cookedCommodityUsages.filter((u) => u.batch_id === batch.id);
             const sold = rows.filter((u) => (u.kind === "sale" || !u.kind)).reduce((sum, u) => sum + u.quantity, 0);
             const wasted = rows.filter((u) => u.kind === "waste").reduce((sum, u) => sum + u.quantity, 0);
@@ -861,6 +887,7 @@ function BatchesPanel() {
             const wasteRows = rows.filter((u) => u.kind === "waste" || u.kind === "carry_over" || u.kind === "carry_over_release");
             return <div key={batch.id} className="border rounded-lg p-3">
               <div className="flex justify-between gap-3"><span className="font-semibold">{batch.name}</span><span className="text-xs text-muted-foreground">{closed ? "Closed" : batch.carried_from ? "Carried-over portions" : "Active"}</span></div>
+              <p className="text-xs text-muted-foreground mt-1">{new Date(batch.created_at).toLocaleString()}</p>
               <div className="mt-2 h-2 rounded-full bg-muted overflow-hidden"><div className="h-full bg-primary" style={{ width: `${percent}%` }} /></div>
               <div className="mt-2 text-xs text-muted-foreground">{batch.initial_quantity.toFixed(3)} − {sold.toFixed(3)} sold − {wasted.toFixed(3)} wasted − {carried.toFixed(3)} carry-over = <strong className="text-foreground">{remaining.toFixed(3)} {batch.unit}</strong></div>
               {wasteRows.length > 0 && <ul className="mt-2 space-y-0.5 text-[11px] text-muted-foreground">
@@ -881,19 +908,19 @@ function BatchesPanel() {
                   </div>
                   {wasteErr && <div className="text-xs text-destructive">{wasteErr}</div>}
                   <div className="flex gap-2">
-                    <button className="h-8 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-semibold">Record waste</button>
-                    <button type="button" onClick={() => { setWasteFor(null); setWasteErr(""); }} className="h-8 px-3 rounded-lg bg-muted text-xs font-semibold">Cancel</button>
+                    <Button variant="ghost" className="h-8 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-semibold">Record waste</Button>
+                    <Button variant="ghost" type="button" onClick={() => { setWasteFor(null); setWasteErr(""); }} className="h-8 px-3 rounded-lg bg-muted text-xs font-semibold">Cancel</Button>
                   </div>
                 </form>
               ) : (
                 <div className="mt-3 flex gap-4">
-                  {remaining > 0 && <button type="button" onClick={() => { setWasteFor(batch.id); setWasteErr(""); }} className="text-xs font-semibold text-primary">Log waste</button>}
+                  {remaining > 0 && <Button variant="ghost" type="button" onClick={() => { setWasteFor(batch.id); setWasteErr(""); }} className="text-xs font-semibold text-primary">Log waste</Button>}
                   {!closed && <Button type="button" variant="ghost" size="sm" onClick={() => setCloseId(batch.id)}>Close / Waste</Button>}
                 </div>
               )}
             </div>;
           })}
-          {cookedCommodityBatches.length === 0 && <div className="text-sm text-muted-foreground">No shared cooked batches yet.</div>}
+          {visiblePots.length === 0 && <div className="text-sm text-muted-foreground">{t("No pots match this status.")}</div>}
         </div>
         </section>
         <details className="border-b py-5 group">
@@ -925,7 +952,7 @@ function BatchesPanel() {
         <div>
           <div className="flex items-center justify-between mb-2">
             <div className="text-sm font-semibold">Raw Materials Used</div>
-            <button type="button" onClick={addIng} className="text-xs font-semibold text-primary flex items-center gap-1"><Plus className="w-3 h-3" /> Add</button>
+            <Button variant="ghost" type="button" onClick={addIng} className="text-xs font-semibold text-primary flex items-center gap-1"><Plus className="w-3 h-3" /> Add</Button>
           </div>
           <div className="space-y-2">
             {ings.length === 0 && <div className="text-xs text-muted-foreground border border-dashed rounded-lg py-4 text-center">No raw materials selected</div>}
@@ -938,7 +965,7 @@ function BatchesPanel() {
                   </select>
                   <input type="number" min={0} step="any" inputMode="decimal" value={ing.qty} onChange={(e) => updateIng(i, { qty: Number(e.target.value) })} className="col-span-3 px-2 py-2 rounded-lg border bg-background text-sm" />
                   <div className="col-span-2 text-xs text-muted-foreground">{raw ? formatTZS(raw.avg_cost * ing.qty) : ""}</div>
-                  <button type="button" onClick={() => removeIng(i)} className="col-span-1 text-muted-foreground hover:text-destructive"><Trash2 className="w-4 h-4" /></button>
+                  <Button variant="ghost" type="button" onClick={() => removeIng(i)} className="col-span-1 text-muted-foreground hover:text-destructive"><Trash2 className="w-4 h-4" /></Button>
                 </div>
               );
             })}
@@ -947,7 +974,7 @@ function BatchesPanel() {
 
         {flash && <div className="text-sm px-3 py-2 rounded-lg bg-muted">{flash}</div>}
 
-        <button className="w-full bg-primary text-primary-foreground font-bold py-3 rounded-xl">Create Batch & Compute Cost</button>
+        <Button type="submit" className="w-full h-12" >Create Batch & Compute Cost</Button>
       </form>
       <div className="lg:col-span-2 space-y-4 min-w-0">
         <div className="bg-gradient-to-br from-primary to-primary/70 text-primary-foreground rounded-2xl p-5">
@@ -991,7 +1018,7 @@ function BatchesPanel() {
                         <div className="text-sm font-bold">{formatTZS(b.unit_cost)}</div>
                         <div className="text-[10px] text-muted-foreground">per plate</div>
                       </div>
-                      <button
+                      <Button variant="ghost"
                         type="button"
                         title="Edit batch"
                         aria-label="Edit batch"
@@ -1005,8 +1032,8 @@ function BatchesPanel() {
                         className="p-1.5 rounded-md hover:bg-muted text-muted-foreground"
                       >
                         <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="ghost"
                         type="button"
                         title="Delete batch"
                         aria-label="Delete batch"
@@ -1014,7 +1041,7 @@ function BatchesPanel() {
                         className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
@@ -1027,7 +1054,7 @@ function BatchesPanel() {
                       </div>
                       {editErr && <div className="text-[11px] text-destructive font-medium">{editErr}</div>}
                       <div className="flex gap-2">
-                        <button
+                        <Button variant="ghost"
                           type="button"
                           onClick={() => {
                             const res = deleteBatch(b.id);
@@ -1037,8 +1064,8 @@ function BatchesPanel() {
                           className="h-9 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-semibold"
                         >
                           Delete batch
-                        </button>
-                        <button type="button" onClick={() => setDelId(null)} className="h-9 px-4 rounded-lg border text-sm font-semibold">Cancel</button>
+                        </Button>
+                        <Button variant="ghost" type="button" onClick={() => setDelId(null)} className="h-9 px-4 rounded-lg border text-sm font-semibold">Cancel</Button>
                       </div>
                     </div>
                   )}
@@ -1069,7 +1096,7 @@ function BatchesPanel() {
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <div className="text-[11px] font-semibold">Raw materials used</div>
-                          <button
+                          <Button variant="ghost"
                             type="button"
                             onClick={() => {
                               const avail = rawMaterials.find((r) => !form.ings.some((i) => i.raw_id === r.id)) ?? rawMaterials[0];
@@ -1079,7 +1106,7 @@ function BatchesPanel() {
                             className="text-[11px] font-semibold text-primary flex items-center gap-1"
                           >
                             <Plus className="w-3 h-3" /> Add
-                          </button>
+                          </Button>
                         </div>
                         {form.ings.length === 0 && <div className="text-[11px] text-muted-foreground border border-dashed rounded-lg py-3 text-center">No raw materials</div>}
                         <div className="space-y-2">
@@ -1100,13 +1127,13 @@ function BatchesPanel() {
                                   className="col-span-3 h-9 px-2 rounded-lg border bg-background text-xs"
                                 />
                                 <div className="col-span-2 text-[10px] text-muted-foreground truncate">{raw ? formatTZS(raw.avg_cost * ing.qty) : ""}</div>
-                                <button
+                                <Button variant="ghost"
                                   type="button"
                                   onClick={() => setForm({ ...form, ings: form.ings.filter((_, idx) => idx !== i) })}
                                   className="col-span-1 text-muted-foreground hover:text-destructive"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                </Button>
                               </div>
                             );
                           })}
@@ -1119,7 +1146,7 @@ function BatchesPanel() {
 
                       {editErr && <div className="text-[11px] text-destructive font-medium">{editErr}</div>}
                       <div className="flex gap-2">
-                        <button
+                        <Button variant="ghost"
                           type="button"
                           onClick={() => {
                             const res = updateBatch(b.id, { plates: form.plates, plates_remaining: form.remaining, labor_cost: form.labor, ingredients: form.ings });
@@ -1129,8 +1156,8 @@ function BatchesPanel() {
                           className="h-9 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-semibold"
                         >
                           Save
-                        </button>
-                        <button type="button" onClick={() => setEditId(null)} className="h-9 px-4 rounded-lg border text-sm font-semibold">Cancel</button>
+                        </Button>
+                        <Button variant="ghost" type="button" onClick={() => setEditId(null)} className="h-9 px-4 rounded-lg border text-sm font-semibold">Cancel</Button>
                       </div>
                       <div className="text-[10px] text-muted-foreground">
                         Changing raw materials returns or deducts stock automatically. Plates left is what customers see as “x left”.
