@@ -5,6 +5,8 @@ import { confirmHandover } from "./shift.functions";
 import type { LossDisposition, LossBasis, LossCharge, StaffDebtPayment } from "./staff-debts";
 export type { StaffDebtPayment } from "./staff-debts";
 import { safeBalance, validMovement, type SafeMovement } from "./safe-custody";
+import { canCheckOut, canManageHotel, checkOutBlock, folio, validateRegistration, DAY, type HotelRoom, type HotelStay, type BuffetRate, type MembershipPackage, type Member, type RoomStatus, type IdType } from "./hotel";
+export type { HotelRoom, HotelStay, BuffetRate, MembershipPackage, Member } from "./hotel";
 export type { SafeMovement } from "./safe-custody";
 import { cashSettlement, walletSettlement, validWalletPayout, debtSince } from "./pos-payments";
 import { billBalance, dueDate, validPayment, type Vendor, type VendorPayment } from "./payables";
@@ -814,6 +816,21 @@ type Ctx = {
   resolveStockLosses: (lines: ShiftStockLine[], approver_id: string, pin: string) => Ok | Fail;
   staffDebtPayments: StaffDebtPayment[];
   safeMovements: SafeMovement[];
+  hotelRooms: HotelRoom[];
+  hotelStays: HotelStay[];
+  buffetRates: BuffetRate[];
+  membershipPackages: MembershipPackage[];
+  members: Member[];
+  saveRoom: (input: { id?: string; room_no: string; room_type: string; nightly_rate: number }) => Ok | Fail;
+  setRoomStatus: (id: string, status: RoomStatus) => Ok | Fail;
+  registerGuest: (input: { room_id: string; guest_name: string; phone: string; id_type: IdType; id_number: string; email?: string; occupation?: string; nationality?: string; guests: number; nights: number; self_registered?: boolean }) => Ok | Fail;
+  addFolioCharge: (stayId: string, label: string, amount: number) => Ok | Fail;
+  payFolio: (stayId: string, amount: number, tender: "cash" | "mobile", reference?: string) => SaleResult;
+  grantLateCheckout: (stayId: string, hours: number) => Ok | Fail;
+  checkOutGuest: (stayId: string, override?: boolean) => Ok | Fail;
+  saveBuffetRate: (input: { id?: string; name: string; price: number; season?: string; active: boolean }) => Ok | Fail;
+  saveMembershipPackage: (input: { id?: string; name: string; price: number; validity_days: number; discount_percent: number; perks?: string; active: boolean }) => Ok | Fail;
+  sellMembership: (input: { full_name: string; phone: string; id_number?: string; package_id: string; tender: "cash" | "mobile"; reference?: string }) => SaleResult;
   recordSafeMovement: (input: { kind: "owner" | "bank"; amount: number; reference?: string; note?: string; owner_id?: string; owner_pin?: string }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary"; note?: string }) => Ok | Fail;
   closeShift: (input: { counted_cash: number; counted_mobile: number; retained_float: number; cash_drop: number; witness_id: string; witness_pin: string; notes?: string }) => Promise<Shift>;
@@ -1021,6 +1038,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [vendorPayments, setVendorPayments] = useState<VendorPayment[]>([]);
   const [staffDebtPayments, setStaffDebtPayments] = useState<StaffDebtPayment[]>([]);
   const [safeMovements, setSafeMovements] = useState<SafeMovement[]>([]);
+  const [hotelRooms, setHotelRooms] = useState<HotelRoom[]>([]);
+  const [hotelStays, setHotelStays] = useState<HotelStay[]>([]);
+  const [buffetRates, setBuffetRates] = useState<BuffetRate[]>([]);
+  const [membershipPackages, setMembershipPackages] = useState<MembershipPackage[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [treasuries, setTreasuries] = useState<Record<string, Treasury>>({});
   const [receiptSeq, setReceiptSeq] = useState<{ day: string; n: number }>({ day: todayKey(), n: 0 });
@@ -1102,13 +1124,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
       purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
       smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-      tableAssignments, commissionPayouts, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements,
+      tableAssignments, commissionPayouts, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
       adminAuditLog, subscriptionPayments, receiptSeq,
     }),
     [profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
      purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
      smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-     tableAssignments, commissionPayouts, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements,
+     tableAssignments, commissionPayouts, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
      adminAuditLog, subscriptionPayments, receiptSeq],
   );
   type Snapshot = typeof snapshot;
@@ -1148,6 +1170,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (s.vendorPayments) setVendorPayments(s.vendorPayments);
     if (s.staffDebtPayments) setStaffDebtPayments(s.staffDebtPayments);
     if (s.safeMovements) setSafeMovements(s.safeMovements);
+    if (s.hotelRooms) setHotelRooms(s.hotelRooms);
+    if (s.hotelStays) setHotelStays(s.hotelStays);
+    if (s.buffetRates) setBuffetRates(s.buffetRates);
+    if (s.membershipPackages) setMembershipPackages(s.membershipPackages);
+    if (s.members) setMembers(s.members);
     if (s.fundTransfers) setFundTransfers(s.fundTransfers);
     if (s.commissionPayouts) setCommissionPayouts(s.commissionPayouts);
     if (s.stores) setStores(s.stores);
@@ -2702,6 +2729,118 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     staffDebtPayments: currentStoreId ? staffDebtPayments.filter((p) => p.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
     safeMovements: currentStoreId ? safeMovements.filter((m) => m.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
+    hotelRooms: currentStoreId ? hotelRooms.filter((r) => r.store_id === currentStoreId).sort((a, b) => a.room_no.localeCompare(b.room_no, undefined, { numeric: true })) : [],
+    hotelStays: currentStoreId ? hotelStays.filter((x) => x.store_id === currentStoreId).sort((a, b) => b.check_in_at - a.check_in_at) : [],
+    buffetRates: currentStoreId ? buffetRates.filter((r) => r.store_id === currentStoreId) : [],
+    membershipPackages: currentStoreId ? membershipPackages.filter((r) => r.store_id === currentStoreId) : [],
+    members: currentStoreId ? members.filter((r) => r.store_id === currentStoreId).sort((a, b) => b.expires_at - a.expires_at) : [],
+    saveRoom({ id, room_no, room_type, nightly_rate }) {
+      if (!currentStoreId || !canManageHotel(currentUser?.staff_role)) return { ok: false, reason: "Only a supervisor or owner can set up rooms" };
+      const no = room_no.trim();
+      if (!no) return { ok: false, reason: "Enter a room number" };
+      if (!Number.isFinite(nightly_rate) || nightly_rate < 0) return { ok: false, reason: "Enter a valid nightly rate" };
+      if (hotelRooms.some((r) => r.store_id === currentStoreId && r.id !== id && r.room_no.toLowerCase() === no.toLowerCase())) return { ok: false, reason: "That room number already exists" };
+      const now = Date.now();
+      setHotelRooms((prev) => id && prev.some((r) => r.id === id)
+        ? prev.map((r) => r.id === id ? { ...r, room_no: no, room_type: room_type.trim() || "Standard", nightly_rate: Math.round(nightly_rate), updated_at: now } : r)
+        : [...prev, { id: crypto.randomUUID(), store_id: currentStoreId, room_no: no, room_type: room_type.trim() || "Standard", nightly_rate: Math.round(nightly_rate), status: "available", created_at: now, updated_at: now }]);
+      return { ok: true };
+    },
+    setRoomStatus(id, status) {
+      if (!currentStoreId || !canCheckOut(currentUser?.staff_role)) return { ok: false, reason: "Not allowed" };
+      const room = hotelRooms.find((r) => r.id === id && r.store_id === currentStoreId);
+      if (!room) return { ok: false, reason: "Room not found" };
+      if (room.status === "occupied" || status === "occupied") return { ok: false, reason: "Occupied rooms change only through check-in and check-out" };
+      setHotelRooms((prev) => prev.map((r) => r.id === id ? { ...r, status, updated_at: Date.now() } : r));
+      return { ok: true };
+    },
+    registerGuest(input) {
+      if (!currentStoreId || currentUser?.role !== "staff") return { ok: false, reason: "Open this screen on a signed-in staff device" };
+      const err = validateRegistration(input);
+      if (err) return { ok: false, reason: err };
+      const room = hotelRooms.find((r) => r.id === input.room_id && r.store_id === currentStoreId);
+      if (!room || room.status !== "available") return { ok: false, reason: "That room is not available" };
+      const now = Date.now();
+      const checkout = new Date(now + input.nights * DAY); checkout.setHours(11, 0, 0, 0);
+      const stay: HotelStay = {
+        id: crypto.randomUUID(), store_id: currentStoreId, room_id: room.id, room_no: room.room_no,
+        guest_name: input.guest_name.trim(), phone: input.phone.trim(), id_type: input.id_type, id_number: input.id_number.trim(),
+        ...(input.email?.trim() ? { email: input.email.trim() } : {}), ...(input.occupation?.trim() ? { occupation: input.occupation.trim() } : {}), ...(input.nationality?.trim() ? { nationality: input.nationality.trim() } : {}),
+        guests: Math.max(1, Math.floor(input.guests || 1)), nightly_rate: room.nightly_rate, check_in_at: now, expected_check_out_at: checkout.getTime(),
+        status: "checked_in", ...(input.self_registered ? { self_registered: true } : {}), charges: [], payments: [], created_at: now, updated_at: now,
+      };
+      setHotelStays((prev) => [stay, ...prev]);
+      setHotelRooms((prev) => prev.map((r) => r.id === room.id ? { ...r, status: "occupied", updated_at: now } : r));
+      return { ok: true };
+    },
+    addFolioCharge(stayId, label, amount) {
+      if (!currentStoreId || !can("pos.sell")) return { ok: false, reason: "Not allowed" };
+      if (!label.trim() || !Number.isFinite(amount) || amount <= 0) return { ok: false, reason: "Enter a description and amount" };
+      const stay = hotelStays.find((x) => x.id === stayId && x.store_id === currentStoreId && x.status === "checked_in");
+      if (!stay) return { ok: false, reason: "Guest is not checked in" };
+      const now = Date.now();
+      setHotelStays((prev) => prev.map((x) => x.id === stayId ? { ...x, charges: [...x.charges, { id: crypto.randomUUID(), label: label.trim(), amount: Math.round(amount), at: now, ...(currentUser?.full_name ? { by_name: currentUser.full_name } : {}) }], updated_at: now } : x));
+      return { ok: true };
+    },
+    payFolio(stayId, amount, tender, reference) {
+      if (!canCheckOut(currentUser?.staff_role)) return { ok: false, reason: "Only the cashier or a supervisor can take room payments" };
+      const stay = hotelStays.find((x) => x.id === stayId && x.store_id === currentStoreId);
+      if (!stay) return { ok: false, reason: "Guest not found" };
+      const amt = Math.round(amount);
+      if (!Number.isFinite(amt) || amt <= 0) return { ok: false, reason: "Enter an amount" };
+      if (amt > folio(stay).balance) return { ok: false, reason: "Amount is more than the balance" };
+      const res = _executeCashSale([{ product_id: `hotel-room:${stay.room_no}`, name: `Room ${stay.room_no} · ${stay.guest_name}`, price: amt, qty: 1 }], amt, stay.guest_name, tender, reference);
+      if (!res.ok) return res;
+      const now = Date.now();
+      setHotelStays((prev) => prev.map((x) => x.id === stayId ? { ...x, payments: [...x.payments, { id: res.order.id, amount: amt, tender, ...(reference?.trim() ? { reference: reference.trim() } : {}), at: now, ...(currentUser?.full_name ? { by_name: currentUser.full_name } : {}) }], updated_at: now } : x));
+      return res;
+    },
+    grantLateCheckout(stayId, hours) {
+      if (!canManageHotel(currentUser?.staff_role)) return { ok: false, reason: "Only a supervisor or owner can allow late check-out" };
+      const now = Date.now();
+      setHotelStays((prev) => prev.map((x) => x.id === stayId && x.store_id === currentStoreId ? { ...x, late_checkout_until: now + Math.max(1, hours) * 3_600_000, updated_at: now } : x));
+      return { ok: true };
+    },
+    checkOutGuest(stayId, override = false) {
+      const stay = hotelStays.find((x) => x.id === stayId && x.store_id === currentStoreId);
+      if (!stay) return { ok: false, reason: "Guest not found" };
+      const block = checkOutBlock(stay, currentUser?.staff_role, override);
+      if (block) return { ok: false, reason: block };
+      const now = Date.now();
+      setHotelStays((prev) => prev.map((x) => x.id === stayId ? { ...x, status: "checked_out", checked_out_at: now, ...(currentUser?.full_name ? { checked_out_by: currentUser.full_name } : {}), updated_at: now } : x));
+      setHotelRooms((prev) => prev.map((r) => r.id === stay.room_id ? { ...r, status: "cleaning", updated_at: now } : r));
+      return { ok: true };
+    },
+    saveBuffetRate({ id, name, price, season, active }) {
+      if (!currentStoreId || !can("settings.manage")) return { ok: false, reason: "Only the owner can set buffet rates" };
+      if (!name.trim() || !Number.isFinite(price) || price <= 0) return { ok: false, reason: "Enter a name and price per person" };
+      const now = Date.now();
+      const row = { name: name.trim(), price: Math.round(price), ...(season?.trim() ? { season: season.trim() } : {}), active, updated_at: now };
+      setBuffetRates((prev) => id && prev.some((r) => r.id === id) ? prev.map((r) => r.id === id ? { ...r, ...row } : r) : [...prev, { id: crypto.randomUUID(), store_id: currentStoreId, created_at: now, ...row }]);
+      return { ok: true };
+    },
+    saveMembershipPackage({ id, name, price, validity_days, discount_percent, perks, active }) {
+      if (!currentStoreId || !canManageHotel(currentUser?.staff_role)) return { ok: false, reason: "Only a supervisor or owner can set packages" };
+      if (!name.trim() || !Number.isFinite(price) || price < 0 || !Number.isFinite(validity_days) || validity_days < 1) return { ok: false, reason: "Enter a name, price and days valid" };
+      const now = Date.now();
+      const row = { name: name.trim(), price: Math.round(price), validity_days: Math.floor(validity_days), discount_percent: Math.max(0, Math.min(100, discount_percent || 0)), ...(perks?.trim() ? { perks: perks.trim() } : {}), active, updated_at: now };
+      setMembershipPackages((prev) => id && prev.some((r) => r.id === id) ? prev.map((r) => r.id === id ? { ...r, ...row } : r) : [...prev, { id: crypto.randomUUID(), store_id: currentStoreId, created_at: now, ...row }]);
+      return { ok: true };
+    },
+    sellMembership({ full_name, phone, id_number, package_id, tender, reference }) {
+      if (!canCheckOut(currentUser?.staff_role)) return { ok: false, reason: "Only the cashier or a supervisor can sell memberships" };
+      const pkg = membershipPackages.find((x) => x.id === package_id && x.store_id === currentStoreId && x.active);
+      if (!pkg) return { ok: false, reason: "Choose a package" };
+      if (full_name.trim().length < 3 || !/^\+?\d[\d\s-]{7,16}\d$/.test(phone.trim())) return { ok: false, reason: "Enter the member's name and phone" };
+      const res = pkg.price > 0 ? _executeCashSale([{ product_id: `membership:${pkg.id}`, name: `Membership · ${pkg.name}`, price: pkg.price, qty: 1 }], pkg.price, full_name.trim(), tender, reference) : null;
+      if (res && !res.ok) return res;
+      const now = Date.now();
+      const key = phone.replace(/\D/g, "").replace(/^0/, "255");
+      const current = members.filter((m) => m.store_id === currentStoreId && m.phone.replace(/\D/g, "").replace(/^0/, "255") === key && m.expires_at > now).sort((a, b) => b.expires_at - a.expires_at)[0];
+      const starts = current ? current.expires_at : now;
+      setMembers((prev) => [{ id: crypto.randomUUID(), store_id: currentStoreId!, full_name: full_name.trim(), phone: phone.trim(), ...(id_number?.trim() ? { id_number: id_number.trim() } : {}), package_id: pkg.id, starts_at: starts, expires_at: starts + pkg.validity_days * DAY, paid_amount: pkg.price, created_at: now, updated_at: now }, ...prev]);
+      return res ?? { ok: true, order: undefined as never };
+    },
     recordSafeMovement({ kind, amount, reference, note, owner_id, owner_pin }) {
       if (!currentStoreId || !currentUser) return { ok: false, reason: "No store selected" };
       if (!hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can move safe cash" };
@@ -3566,7 +3705,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements]);
+  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is
