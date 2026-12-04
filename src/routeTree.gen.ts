@@ -18,7 +18,9 @@ import { Route as CustomersRouteImport } from './routes/customers'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as GatewayRouteImport } from './routes/gateway'
+import { Route as GuestRegisterRouteImport } from './routes/guest-register'
 import { Route as HistoryRouteImport } from './routes/history'
+import { Route as HotelRouteImport } from './routes/hotel'
 import { Route as InventoryRouteImport } from './routes/inventory'
 import { Route as KitchenRouteImport } from './routes/kitchen'
 import { Route as LoginRouteImport } from './routes/login'
@@ -89,9 +91,19 @@ const GatewayRoute = GatewayRouteImport.update({
   path: '/gateway',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GuestRegisterRoute = GuestRegisterRouteImport.update({
+  id: '/guest-register',
+  path: '/guest-register',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HistoryRoute = HistoryRouteImport.update({
   id: '/history',
   path: '/history',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HotelRoute = HotelRouteImport.update({
+  id: '/hotel',
+  path: '/hotel',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InventoryRoute = InventoryRouteImport.update({
@@ -226,7 +238,9 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/finance': typeof FinanceRoute
   '/gateway': typeof GatewayRoute
+  '/guest-register': typeof GuestRegisterRoute
   '/history': typeof HistoryRoute
+  '/hotel': typeof HotelRoute
   '/inventory': typeof InventoryRoute
   '/kitchen': typeof KitchenRoute
   '/login': typeof LoginRoute
@@ -262,7 +276,9 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/finance': typeof FinanceRoute
   '/gateway': typeof GatewayRoute
+  '/guest-register': typeof GuestRegisterRoute
   '/history': typeof HistoryRoute
+  '/hotel': typeof HotelRoute
   '/inventory': typeof InventoryRoute
   '/kitchen': typeof KitchenRoute
   '/login': typeof LoginRoute
@@ -299,7 +315,9 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/finance': typeof FinanceRoute
   '/gateway': typeof GatewayRoute
+  '/guest-register': typeof GuestRegisterRoute
   '/history': typeof HistoryRoute
+  '/hotel': typeof HotelRoute
   '/inventory': typeof InventoryRoute
   '/kitchen': typeof KitchenRoute
   '/login': typeof LoginRoute
@@ -337,7 +355,9 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/finance'
     | '/gateway'
+    | '/guest-register'
     | '/history'
+    | '/hotel'
     | '/inventory'
     | '/kitchen'
     | '/login'
@@ -373,7 +393,9 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/finance'
     | '/gateway'
+    | '/guest-register'
     | '/history'
+    | '/hotel'
     | '/inventory'
     | '/kitchen'
     | '/login'
@@ -409,7 +431,9 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/finance'
     | '/gateway'
+    | '/guest-register'
     | '/history'
+    | '/hotel'
     | '/inventory'
     | '/kitchen'
     | '/login'
@@ -446,7 +470,9 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   FinanceRoute: typeof FinanceRoute
   GatewayRoute: typeof GatewayRoute
+  GuestRegisterRoute: typeof GuestRegisterRoute
   HistoryRoute: typeof HistoryRoute
+  HotelRoute: typeof HotelRoute
   InventoryRoute: typeof InventoryRoute
   KitchenRoute: typeof KitchenRoute
   LoginRoute: typeof LoginRoute
@@ -538,11 +564,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GatewayRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/guest-register': {
+      id: '/guest-register'
+      path: '/guest-register'
+      fullPath: '/guest-register'
+      preLoaderRoute: typeof GuestRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/history': {
       id: '/history'
       path: '/history'
       fullPath: '/history'
       preLoaderRoute: typeof HistoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hotel': {
+      id: '/hotel'
+      path: '/hotel'
+      fullPath: '/hotel'
+      preLoaderRoute: typeof HotelRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/inventory': {
@@ -726,7 +766,9 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   FinanceRoute: FinanceRoute,
   GatewayRoute: GatewayRoute,
+  GuestRegisterRoute: GuestRegisterRoute,
   HistoryRoute: HistoryRoute,
+  HotelRoute: HotelRoute,
   InventoryRoute: InventoryRoute,
   KitchenRoute: KitchenRoute,
   LoginRoute: LoginRoute,

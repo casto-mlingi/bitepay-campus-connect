@@ -1,3 +1,5 @@
+import { BuffetRatesCard } from "@/components/hotel/buffet-rates-card";
+import { hasBuffet } from "@/lib/hotel";
 import { DEFAULT_RETAIL_MARKUP, DEFAULT_FOOD_MARGIN, DEFAULT_FOOD_FLOOR } from "@/lib/costing-rules";
 import { LipaNumbersManager } from "@/components/lipa-numbers";
 import { waiterPaymentMode, type WaiterPaymentMode } from "@/lib/business-rules";
@@ -159,6 +161,7 @@ function SettingsPage() {
         </div>
       )}
 
+      {hasBuffet(store?.business_type) && <div className="mb-4"><BuffetRatesCard /></div>}
       <form onSubmit={save} className="max-w-2xl bg-surface border rounded-2xl p-6 space-y-4">
         <Row label="Customer debt limit (TZS)"><Input aria-label="Customer debt limit" type="number" min={0} step={1} inputMode="numeric" value={debtLimit || ""} placeholder="0 — disabled" onChange={(e) => setDebtLimit(Math.max(0, Math.round(Number(e.target.value) || 0)))} className="h-12" /></Row>
         <Row label="Customer loyalty reward (%)"><Input aria-label="Customer loyalty reward" type="number" min={0} max={100} step="0.01" inputMode="decimal" value={loyalty} onChange={(e) => setLoyalty(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} className="h-12" /><span className="text-xs text-muted-foreground">0% — no loyalty rewards</span></Row>

@@ -830,7 +830,7 @@ type Ctx = {
   checkOutGuest: (stayId: string, override?: boolean) => Ok | Fail;
   saveBuffetRate: (input: { id?: string; name: string; price: number; season?: string; active: boolean }) => Ok | Fail;
   saveMembershipPackage: (input: { id?: string; name: string; price: number; validity_days: number; discount_percent: number; perks?: string; active: boolean }) => Ok | Fail;
-  sellMembership: (input: { full_name: string; phone: string; id_number?: string; package_id: string; tender: "cash" | "mobile"; reference?: string }) => SaleResult;
+  sellMembership: (input: { full_name: string; phone: string; id_number?: string; package_id: string; tender: "cash" | "mobile"; reference?: string }) => Ok | Fail;
   recordSafeMovement: (input: { kind: "owner" | "bank"; amount: number; reference?: string; note?: string; owner_id?: string; owner_pin?: string }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary"; note?: string }) => Ok | Fail;
   closeShift: (input: { counted_cash: number; counted_mobile: number; retained_float: number; cash_drop: number; witness_id: string; witness_pin: string; notes?: string }) => Promise<Shift>;
@@ -2839,7 +2839,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const current = members.filter((m) => m.store_id === currentStoreId && m.phone.replace(/\D/g, "").replace(/^0/, "255") === key && m.expires_at > now).sort((a, b) => b.expires_at - a.expires_at)[0];
       const starts = current ? current.expires_at : now;
       setMembers((prev) => [{ id: crypto.randomUUID(), store_id: currentStoreId!, full_name: full_name.trim(), phone: phone.trim(), ...(id_number?.trim() ? { id_number: id_number.trim() } : {}), package_id: pkg.id, starts_at: starts, expires_at: starts + pkg.validity_days * DAY, paid_amount: pkg.price, created_at: now, updated_at: now }, ...prev]);
-      return res ?? { ok: true, order: undefined as never };
+      return { ok: true };
     },
     recordSafeMovement({ kind, amount, reference, note, owner_id, owner_pin }) {
       if (!currentStoreId || !currentUser) return { ok: false, reason: "No store selected" };

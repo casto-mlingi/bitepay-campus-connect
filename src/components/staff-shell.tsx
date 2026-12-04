@@ -1,7 +1,8 @@
 import { BrandLogo } from "@/components/brand-logo";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChefHat, LogOut, LayoutDashboard, Store, Package, BarChart3, Maximize2, Minimize2, Wallet, Users, ClipboardCheck, WifiOff, Wifi, Users2, Settings, Building2, Activity, HandCoins, Grid2X2, ReceiptText } from "lucide-react";
+import { ChefHat, LogOut, LayoutDashboard, Store, Package, BarChart3, Maximize2, Minimize2, Wallet, Users, ClipboardCheck, WifiOff, Wifi, Users2, Settings, Building2, Activity, HandCoins, Grid2X2, ReceiptText, BedDouble } from "lucide-react";
 import { isRetail } from "@/lib/business-rules";
+import { hasRooms, canCheckOut } from "@/lib/hotel";
 import { businessFeatures } from "@/lib/subscription-rules";
 import { useStore } from "@/lib/store";
 import { useEffect, useState, type ReactNode } from "react";
@@ -11,7 +12,7 @@ import { useT } from "@/lib/i18n";
 import { NotificationBell } from "@/components/notification-bell";
 import { useAlertNotifications } from "@/lib/use-alert-notifications";
 
-export type StaffTab = "kitchen" | "orders" | "me" | "pos" | "inventory" | "analytics" | "finance" | "customers" | "shift" | "team" | "settings" | "stores" | "credit" | "tables";
+export type StaffTab = "kitchen" | "orders" | "me" | "pos" | "inventory" | "analytics" | "finance" | "customers" | "shift" | "team" | "settings" | "stores" | "credit" | "tables" | "hotel";
 
 export function StaffShell({ children, active }: { children: ReactNode; active?: StaffTab }) {
   const { currentUser, logout, activeShift, isOnline, pendingSales, hasStaffRole, can, store, subscriptionDaysLeft, isSubscriptionBlocked, topUpRequests, myStores, currentStoreId, switchStore, waiterTablesEnabled } = useStore();
@@ -77,6 +78,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
               {hasStaffRole("supervisor") && <TopLink to="/analytics" icon={<BarChart3 className="w-4 h-4" />} label={t("Analytics")} active={active === "analytics"} />}
               {can("customers.topup") && <TopLink to="/credit" icon={<HandCoins className="w-4 h-4" />} label={t("Credit")} active={active === "credit"} />}
               {waiterTablesEnabled && can("pos.sell") && <TopLink to="/tables" icon={<Grid2X2 className="w-4 h-4" />} label={t("Tables")} active={active === "tables"} />}
+              {hasRooms(store?.business_type) && canCheckOut(currentUser?.staff_role) && <TopLink to="/hotel" search={{ tab: "rooms" }} icon={<BedDouble className="w-4 h-4" />} label={t("Rooms")} active={active === "hotel"} />}
           {can("team.view") && <TopLink to="/team" icon={<Users2 className="w-4 h-4" />} label={t("Team")} active={active === "team"} />}
               {(can("settings.manage") || can("settings.credit")) && <TopLink to="/settings" icon={<Settings className="w-4 h-4" />} label={t("Settings")} active={active === "settings"} />}
               {(myStores.length > 1 || can("settings.manage")) && <TopLink to="/stores" icon={<Building2 className="w-4 h-4" />} label={t("Stores")} active={active === "stores"} />}
@@ -123,6 +125,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
           <TopLink to="/pos" icon={<Store className="w-4 h-4" />} label={t("POS")} active /></>}
           {can("kitchen.produce") && <TopLink to="/kitchen" icon={<ChefHat className="w-4 h-4" />} label={t("Kitchen")} active={active === "kitchen"} />}
           {waiterTablesEnabled && can("pos.sell") && <TopLink to="/tables" icon={<Grid2X2 className="w-4 h-4" />} label={t("Tables")} active={active === "tables"} />}
+              {hasRooms(store?.business_type) && canCheckOut(currentUser?.staff_role) && <TopLink to="/hotel" search={{ tab: "rooms" }} icon={<BedDouble className="w-4 h-4" />} label={t("Rooms")} active={active === "hotel"} />}
           {active === "pos" && <TopLink to="/shift" icon={<ClipboardCheck className="w-4 h-4" />} label={t("Shift")} active={false} />}
           {can("customers.view") && <TopLink to="/customers" icon={<Users className="w-4 h-4" />} label={t("Customers")} active={active === "customers"} />}
               {features.prepaidWallet && can("customers.topup") && <TopLink to="/topups" icon={<ReceiptText className="w-4 h-4" />} label={t("Top-ups")} active={false} badge={pendingTopUps} />}
