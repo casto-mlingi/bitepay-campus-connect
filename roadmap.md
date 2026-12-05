@@ -1,5 +1,10 @@
 # Roadmap
 
+## Hospitality device layouts
+- [ ] Preserve all existing screens and improve shared staff navigation on phone, tablet and desktop.
+- [ ] Make hotel rooms, guest registration, folios, memberships, tables and settings fit narrow screens with readable labels.
+- [ ] Run regression tests and isolated responsive UI checks; live signed-in verification needs a real staff session.
+
 ## Manager recipe screen organization
 - [x] Separate recipe setup, costs and production history without deleting records or legacy manager tools.
 - [x] Clarify recipe ratios, output, dish links and estimated extras; keep cooks on approved recipes.

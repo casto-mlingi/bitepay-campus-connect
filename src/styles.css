@@ -74,7 +74,7 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
-  h1, h2, h3, h4 { letter-spacing: -0.02em; }
+  h1, h2, h3, h4 { letter-spacing: 0; }
 }
 
 /* iOS: stop Safari auto-zoom on input focus and keep text size stable on rotate */
