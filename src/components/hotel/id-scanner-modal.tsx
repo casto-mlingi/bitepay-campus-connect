@@ -51,9 +51,9 @@ export function IdScannerModal({ onClose, onScan }: { onClose: () => void; onSca
 
   return (
     <div className="fixed inset-0 z-[60] bg-foreground/70 grid place-items-center p-3" onClick={onClose}>
-      <div role="dialog" aria-label="Scan ID or passport" className="bg-background rounded-2xl w-full max-w-md p-4" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-label="Scan ID or passport" className="bg-background rounded-lg w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="font-bold flex items-center gap-2"><Camera className="w-5 h-5 text-primary" /> Scan ID or passport</h3>
+          <h3 className="font-bold flex items-center gap-2 min-w-0"><Camera className="w-5 h-5 text-primary" /> Scan ID or passport</h3>
           <Button variant="ghost" size="icon" aria-label="Close ID scanner" onClick={onClose}><X className="w-4 h-4" /></Button>
         </div>
         <div className="relative w-full aspect-[4/3] bg-muted rounded-xl overflow-hidden">
@@ -61,8 +61,8 @@ export function IdScannerModal({ onClose, onScan }: { onClose: () => void; onSca
           <div className="pointer-events-none absolute inset-[10%] border-2 border-primary rounded-lg" />
         </div>
         {error && <p role="alert" className="text-sm text-destructive mt-3">{error}</p>}
-        <div className="grid grid-cols-2 gap-2 mt-3">
-          <Button onClick={capture} disabled={busy} className="h-12">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />} Read ID</Button>
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2 mt-3">
+          <Button onClick={capture} disabled={busy} className="h-12">{busy ? <Loader2 className="w-4 h-4 motion-safe:animate-spin" /> : <Camera className="w-4 h-4" />} Read ID</Button>
           <label className="h-12 inline-flex items-center justify-center gap-2 rounded-md border text-sm font-medium cursor-pointer">
             <ImageUp className="w-4 h-4" /> Upload photo
             <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void read(f); }} />

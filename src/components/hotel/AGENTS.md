@@ -1,0 +1,2 @@
+- Hospitality forms use HotelField for persistent, associated labels and minimum-width-safe controls; this keeps fields readable after entry on phones.
+- Keep staff navigation in its own scroll row, not beside the brand and account actions, so tablet controls cannot crowd page content.

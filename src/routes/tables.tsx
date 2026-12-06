@@ -47,46 +47,46 @@ function TablesPage() {
   return (
     <StaffShell active="tables">
       <div className="mb-6">
-        <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-2"><Grid2X2 className="w-7 h-7 text-primary" /> Tables &amp; sections</h1>
+        <h1 className="text-xl sm:text-2xl md:text-3xl font-bold flex items-center gap-2"><Grid2X2 className="w-7 h-7 text-primary" /> Tables &amp; sections</h1>
         <p className="text-muted-foreground text-sm">Each sale rung up for a table is credited to that table's waiter.</p>
       </div>
 
       {!waiterTablesEnabled && (
-        <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 text-amber-800 text-sm px-4 py-3">
+        <div className="mb-5 rounded-xl border border-warning/30 bg-warning/10 text-foreground text-sm px-4 py-3">
           Table attribution is switched off. Turn on <b>Waiter tables &amp; sections</b> in Settings for these assignments to count.
         </div>
       )}
 
-      {manage && <section className="bg-surface border rounded-2xl p-4 mb-6 flex flex-wrap items-end gap-3">
-        <label className="text-xs font-semibold text-muted-foreground">
+      {manage && <section className="border-b pb-5 mb-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)_auto] items-end gap-3">
+        <label className="min-w-0 text-sm font-medium text-muted-foreground">
           Section
           <input value={section} onChange={(e) => setSection(e.target.value)} placeholder="Main hall"
-            className="mt-1 block h-10 w-40 rounded-xl border bg-background px-3 text-sm text-foreground" />
+            className="mt-1 block h-12 w-full min-w-0 rounded-xl border bg-background px-3 text-sm text-foreground" />
         </label>
-        <label className="text-xs font-semibold text-muted-foreground">
+        <label className="min-w-0 text-sm font-medium text-muted-foreground">
           Table
           <input value={tableNo} onChange={(e) => setTableNo(e.target.value)} placeholder="T1"
-            className="mt-1 block h-10 w-28 rounded-xl border bg-background px-3 text-sm text-foreground" />
+            className="mt-1 block h-12 w-full min-w-0 rounded-xl border bg-background px-3 text-sm text-foreground" />
         </label>
-        <label className="text-xs font-semibold text-muted-foreground">
+        <label className="min-w-0 text-sm font-medium text-muted-foreground">
           Waiter
           <select value={waiterId} onChange={(e) => setWaiterId(e.target.value)}
-            className="mt-1 block h-10 w-52 rounded-xl border bg-background px-3 text-sm text-foreground">
+            className="mt-1 block h-12 w-full min-w-0 rounded-xl border bg-background px-3 text-sm text-foreground">
             <option value="">Choose a member…</option>
             {waiters.map((w) => <option key={w.id} value={w.id}>{w.full_name} · {w.staff_role}</option>)}
           </select>
         </label>
-        <button
+        <Button
           onClick={() => {
             const res = assignTable({ section: section.trim(), table_no: tableNo.trim(), waiter_id: waiterId });
             flash(res.ok ? `Table ${tableNo} assigned` : res.reason);
             if (res.ok) setTableNo("");
           }}
           disabled={!tableNo.trim() || !waiterId}
-          className="h-10 px-4 rounded-xl bg-primary text-white text-sm font-bold inline-flex items-center gap-1 disabled:opacity-50"
+          className="h-12 w-full lg:w-auto"
         >
           <Plus className="w-4 h-4" /> Assign
-        </button>
+        </Button>
       </section>}
 
       {grouped.length === 0 && (
@@ -99,13 +99,13 @@ function TablesPage() {
             <div className="px-4 py-3 border-b font-bold">{sec}</div>
             <ul className="divide-y">
               {items.map((t) => (
-                <li key={t.id} className="px-4 py-3 flex items-center justify-between gap-2 text-sm">
-                  <div>
+                <li key={t.id} className="px-4 py-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-sm">
+                  <div className="min-w-0 break-words">
                     <div className="font-semibold">Table {t.table_no}</div>
                     <div className="text-xs text-muted-foreground">{t.waiter_name}</div>
                   </div>
                   {manage && <Button variant="ghost" size="icon" onClick={() => { const r = removeTableAssignment(t.id); flash(r.ok ? "Assignment removed" : r.reason); }}
-                    className="text-destructive" title="Remove">
+                    className="h-11 w-11 text-destructive" aria-label={`Remove table ${t.table_no} assignment`} title="Remove">
                     <Trash2 className="w-4 h-4" />
                   </Button>}
                 </li>
@@ -115,7 +115,7 @@ function TablesPage() {
         ))}
       </div>
 
-      {toast && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-foreground text-background px-4 py-2.5 rounded-xl shadow-xl text-sm">{toast}</div>}
+      {toast && <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[calc(100%-1.5rem)] bg-foreground text-background px-4 py-2.5 rounded-xl shadow-xl text-sm">{toast}</div>}
     </StaffShell>
   );
 }

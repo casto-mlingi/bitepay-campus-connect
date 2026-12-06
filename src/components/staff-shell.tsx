@@ -53,7 +53,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
               <BrandLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
               <div className="min-w-0">
                 <div className="font-bold leading-tight truncate">{store?.name ?? "BitePay"}</div>
-                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("Staff Console")}</div>
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground truncate">{t("Staff Console")}</div>
               </div>
             </Link>
             {myStores.length > 1 && (
@@ -80,7 +80,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
               </Link>
             )}
             <LanguageSwitcher />
-            <SyncPill className="hidden lg:inline-flex" />
+            <div className="hidden lg:block"><SyncPill /></div>
             <NotificationBell />
             <span className={`hidden lg:inline-flex items-center gap-1 text-[10px] uppercase tracking-wider font-bold px-2 py-1 rounded-full ${isOnline ? "bg-success/15 text-foreground" : "bg-destructive/10 text-destructive"}`}>
               {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}

@@ -87,7 +87,7 @@ function SettingsPage() {
   }, [store]);
 
   if (!currentUser || currentUser.role !== "staff") return null;
-  if (!can("settings.manage") && !can("settings.credit")) return <StaffShell><AccessDenied feature="Store settings" /></StaffShell>;
+  if (!can("settings.manage") && !can("settings.credit")) return <StaffShell active="settings"><AccessDenied feature="Store settings" /></StaffShell>;
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,14 +112,14 @@ function SettingsPage() {
   const pendingPayment = subscriptionPayments.find((x) => x.store_id === store?.id && x.status === "pending");
 
   return (
-    <StaffShell>
+    <StaffShell active="settings">
       <div className="mb-6">
-        <h1 className="text-3xl font-bold flex items-center gap-2"><SettingsIcon className="w-7 h-7 text-primary" /> Store settings</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2"><SettingsIcon className="w-7 h-7 text-primary" /> Store settings</h1>
         <p className="text-muted-foreground">{can("settings.manage") ? "Store profile and payment settings" : "Customer debt limit"}</p>
       </div>
 
       {sub && can("settings.manage") && (
-        <div className="max-w-2xl mb-6 bg-gradient-to-br from-primary to-orange-500 text-white rounded-2xl p-6 shadow-lg">
+        <div className="max-w-2xl mb-6 bg-gradient-to-br from-primary to-warning text-primary-foreground rounded-2xl p-6 shadow-lg">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider opacity-90"><Sparkles className="w-4 h-4" /> Subscription</div>
           <div className="mt-2 flex items-end justify-between gap-4 flex-wrap">
             <div>
@@ -131,18 +131,18 @@ function SettingsPage() {
                  daysLeft > 0 ? `${daysLeft} day${daysLeft === 1 ? "" : "s"} left · renews ${expiresOn}` : `Expired on ${expiresOn}`}
               </div>
             </div>
-            <div className="flex gap-2">
-              <Button onClick={() => setShowPlans((v) => !v)} className="h-10 rounded-xl bg-white text-primary hover:bg-white/90 font-semibold">
+            <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-2 w-full sm:w-auto">
+              <Button onClick={() => setShowPlans((v) => !v)} className="h-10 rounded-xl bg-surface text-primary hover:bg-surface/90 font-semibold">
                 Upgrade now <ArrowUpRight className="w-4 h-4 ml-1" />
               </Button>
-              <Link to="/support" className="inline-flex items-center h-10 px-4 rounded-xl bg-white/15 hover:bg-white/25 text-sm font-semibold">Contact billing</Link>
+              <Link to="/support" className="inline-flex items-center h-10 px-4 rounded-xl bg-primary-foreground/15 hover:bg-primary-foreground/25 text-sm font-semibold">Contact billing</Link>
             </div>
           </div>
           {showPlans && (
             <div className="mt-5 grid sm:grid-cols-2 gap-3">
               {PAID_PLANS.map((p) => (
                 <Button variant="outline" key={p} onClick={() => pickPlan(p)} disabled={sub.plan === p}
-                  className={`h-auto block text-left bg-primary text-primary-foreground disabled:opacity-60 rounded-lg p-4 border ${sub.plan === p ? "ring-2 ring-white" : ""}`}>
+                  className={`h-auto block text-left bg-primary text-primary-foreground disabled:opacity-60 rounded-lg p-4 border ${sub.plan === p ? "ring-2 ring-primary-foreground" : ""}`}>
                   <div className="font-bold">{PLAN_LABEL[p]}</div>
                   <div className="text-xs opacity-90 mt-0.5">TZS {PLAN_PRICE[p].toLocaleString()} / month</div>
                   <ul className="mt-2 space-y-1 text-xs opacity-90">
@@ -154,7 +154,7 @@ function SettingsPage() {
             </div>
           )}
           {pendingPayment && (
-            <div className="mt-4 flex items-center gap-2 text-sm bg-white/15 rounded-xl px-3 py-2">
+            <div className="mt-4 flex items-start gap-2 text-sm break-words bg-primary-foreground/15 rounded-xl px-3 py-2">
               <Clock className="w-4 h-4" /> Payment for {PLAN_LABEL[pendingPayment.plan]} (receipt {pendingPayment.receipt_no}) is awaiting admin approval.
             </div>
           )}
@@ -162,7 +162,7 @@ function SettingsPage() {
       )}
 
       {hasBuffet(store?.business_type) && <div className="mb-4"><BuffetRatesCard /></div>}
-      <form onSubmit={save} className="max-w-2xl bg-surface border rounded-2xl p-6 space-y-4">
+      <form onSubmit={save} className="max-w-2xl min-w-0 bg-surface border rounded-2xl p-4 sm:p-6 space-y-4">
         <Row label="Customer debt limit (TZS)"><Input aria-label="Customer debt limit" type="number" min={0} step={1} inputMode="numeric" value={debtLimit || ""} placeholder="0 — disabled" onChange={(e) => setDebtLimit(Math.max(0, Math.round(Number(e.target.value) || 0)))} className="h-12" /></Row>
         <Row label="Customer loyalty reward (%)"><Input aria-label="Customer loyalty reward" type="number" min={0} max={100} step="0.01" inputMode="decimal" value={loyalty} onChange={(e) => setLoyalty(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} className="h-12" /><span className="text-xs text-muted-foreground">0% — no loyalty rewards</span></Row>
         {can("settings.manage") && <>
@@ -192,55 +192,55 @@ function SettingsPage() {
           </div>
         </Row>
         <Row label="Receipt email (optional)"><Input type="email" value={receiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} /></Row>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
           <Row label="TIN number"><Input value={tin} onChange={(e) => setTin(e.target.value)} placeholder="123-456-789" /></Row>
           <Row label="VRN number"><Input value={vrn} onChange={(e) => setVrn(e.target.value)} placeholder="40-012345-A" /></Row>
         </div>
         <Row label="Business logo on receipt">
-          <div className="flex items-center gap-3">
-            {receiptLogo && <img src={receiptLogo} alt="Receipt logo" className="h-14 w-14 object-contain rounded border bg-card" />}
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+            {receiptLogo && <img src={receiptLogo} alt="Receipt logo" className="h-14 w-14 shrink-0 object-contain rounded border bg-card" />}
             <Input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setReceiptLogo(await shrinkLogo(f)); }} />
-            {receiptLogo && <Button type="button" variant="outline" size="sm" onClick={() => setReceiptLogo("")}>Remove</Button>}
+            {receiptLogo && <Button type="button" variant="outline" size="sm" className="col-start-2 justify-self-start" onClick={() => setReceiptLogo("")}>Remove</Button>}
           </div>
         </Row>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
           <Row label="Currency"><Input value={currency} onChange={(e) => setCurrency(e.target.value)} /></Row>
           <Row label="Low-balance nudge"><Input type="number" value={low} onChange={(e) => setLow(Number(e.target.value) || 0)} /></Row>
         </div>
         <div className="p-3 rounded-lg border">
-          <div className="flex items-center justify-between gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
             <div>
               <div className="font-semibold text-sm">Extra charge (%)</div>
               <div className="text-xs text-muted-foreground">Added on top of the customer's basket at checkout. Set <b>0</b> to charge the full item amount only.</div>
             </div>
             <Input type="number" min={0} max={100} step="0.01" value={serviceRate}
-              onChange={(e) => setServiceRate(Number(e.target.value) || 0)} className="w-24 text-right" />
+              onChange={(e) => setServiceRate(Number(e.target.value) || 0)} className="w-20 sm:w-24 shrink-0 text-right" />
           </div>
         </div>
         {!retail && <><div className="flex items-center justify-between gap-3 border rounded-lg p-3">
           <Label htmlFor="safe-carry" className="grid gap-1"><span>Allow Safe Carry-Over</span><span className="text-xs font-normal text-muted-foreground">Off: closed pot leftovers are wastage. On: safely stored portions may return next day after a food safety check.</span></Label>
           <Switch id="safe-carry" checked={carryOver} onCheckedChange={setCarryOver} />
         </div><div className="p-3 rounded-lg border">
-          <div className="flex items-center justify-between gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
             <div>
               <div className="font-semibold text-sm">Delivery cost</div>
               <div className="text-xs text-muted-foreground">Flat fee shown to the customer when they choose <b>Delivery</b> at checkout. Set <b>0</b> for free delivery.</div>
             </div>
             <Input type="number" min={0} step="any" value={deliveryFee}
-              onChange={(e) => setDeliveryFee(Number(e.target.value) || 0)} className="w-28 text-right" />
+              onChange={(e) => setDeliveryFee(Number(e.target.value) || 0)} className="w-20 sm:w-28 shrink-0 text-right" />
           </div>
         </div>
         <div className="p-3 rounded-lg border">
-          <div className="flex items-center justify-between gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
             <div>
               <div className="font-semibold text-sm">Staff commission (%)</div>
               <div className="text-xs text-muted-foreground">Default share of the sales value each staff member handled. Override per member in <b>Team → Performance</b>. Set <b>0</b> to disable commissions.</div>
             </div>
             <Input type="number" min={0} max={100} step="0.01" value={commissionRate}
-              onChange={(e) => setCommissionRate(Number(e.target.value) || 0)} className="w-24 text-right" />
+              onChange={(e) => setCommissionRate(Number(e.target.value) || 0)} className="w-20 sm:w-24 shrink-0 text-right" />
           </div>
         </div>
-        <label className="flex items-center justify-between p-3 rounded-lg border cursor-pointer">
+        <label className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3 rounded-lg border cursor-pointer">
           <div>
             <div className="font-semibold text-sm">Waiter tables &amp; sections</div>
             <div className="text-xs text-muted-foreground">Credit each sale to the waiter serving that table. Assign tables in <b>Tables</b>. Off = sales are credited to whoever rings them up.</div>
@@ -258,7 +258,7 @@ function SettingsPage() {
             ))}
           </div>
         </div>
-        </>}<label className="flex items-center justify-between p-3 rounded-lg border cursor-pointer">
+        </>}<label className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3 rounded-lg border cursor-pointer">
           <div>
             <div className="font-semibold text-sm">Mobile Money (Lipa Namba) tender</div>
             <div className="text-xs text-muted-foreground">Enable mobile-money as a POS tender option.</div>
@@ -273,8 +273,8 @@ function SettingsPage() {
       {store && can("settings.manage") && <SelcomSettingsCard storeId={store.id} />}
 
       {store && can("settings.manage") && (
-        <Link to="/gateway" className="mt-4 flex items-center justify-between rounded-2xl border bg-card p-4 hover:bg-muted">
-          <span className="flex items-center gap-3"><Smartphone className="w-5 h-5 text-primary" /><span><b>BytePay Gateway</b><br /><span className="text-sm text-muted-foreground">Confirm mobile money payments automatically from a counter phone</span></span></span>
+        <Link to="/gateway" className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border bg-card p-4 hover:bg-muted">
+          <span className="flex items-center gap-3 min-w-0"><Smartphone className="w-5 h-5 text-primary shrink-0" /><span className="min-w-0 break-words"><b>BytePay Gateway</b><br /><span className="text-sm text-muted-foreground">Confirm mobile money payments automatically from a counter phone</span></span></span>
           <ArrowUpRight className="w-4 h-4" />
         </Link>
       )}
@@ -294,7 +294,7 @@ function SettingsPage() {
         />
       )}
 
-      {toast && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-foreground text-background text-sm px-4 py-2 rounded-lg shadow-lg">{toast}</div>}
+      {toast && <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 max-w-[calc(100%-1.5rem)] w-max bg-foreground text-background text-sm px-4 py-2 rounded-lg shadow-lg">{toast}</div>}
     </StaffShell>
   );
 }
@@ -302,9 +302,9 @@ function SettingsPage() {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div>
+    <div className="min-w-0">
       <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{label}</Label>
-      <div className="mt-1.5">{children}</div>
+      <div className="mt-1.5 min-w-0 [&_input]:min-w-0 [&_select]:min-w-0">{children}</div>
     </div>
   );
 }
@@ -313,7 +313,7 @@ function PaymentDialog({ plan, onClose, onSubmit }: { plan: SubscriptionPlan; on
   const [receipt, setReceipt] = useState("");
   const [payer, setPayer] = useState("");
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-foreground/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className="bg-background w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl p-6 max-h-[92vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
           <div>

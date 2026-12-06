@@ -4,7 +4,7 @@ import { useStore } from "@/lib/store";
 import type { IdType } from "@/lib/hotel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { HotelField as Field } from "./form-field";
 import { IdScannerModal } from "./id-scanner-modal";
 
 const ID_TYPES: { v: IdType; l: string }[] = [{ v: "nida", l: "National ID (NIDA)" }, { v: "passport", l: "Passport" }, { v: "driving", l: "Driving licence" }, { v: "voter", l: "Voter ID" }, { v: "other", l: "Other" }];
@@ -39,17 +39,17 @@ export function GuestRegisterForm({ selfService = false, onDone }: { selfService
   );
 
   return (
-    <form onSubmit={submit} className="space-y-5">
-      <Button type="button" variant="outline" className="w-full h-14 text-base" onClick={() => setScan(true)}><ScanLine className="w-5 h-5" /> Scan ID or passport to fill details</Button>
+    <form onSubmit={submit} className="min-w-0 space-y-5">
+      <Button type="button" variant="outline" className="w-full min-h-14 h-auto whitespace-normal text-sm sm:text-base px-3" onClick={() => setScan(true)}><ScanLine className="w-5 h-5" /> Scan ID or passport to fill details</Button>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Full name *"><Input aria-label="Full name" value={f.guest_name} onChange={(e) => set("guest_name", e.target.value)} className="h-12" autoComplete="name" /></Field>
         <Field label="Phone number *"><Input aria-label="Phone number" type="tel" inputMode="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} className="h-12" placeholder="07xx xxx xxx" /></Field>
         <Field label="ID type *">
-          <select aria-label="ID type" value={f.id_type} onChange={(e) => set("id_type", e.target.value as IdType)} className="h-12 w-full rounded-md border bg-background px-3">{ID_TYPES.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}</select>
+          <select aria-label="ID type" value={f.id_type} onChange={(e) => set("id_type", e.target.value as IdType)} className="h-12 w-full min-w-0 rounded-md border bg-background px-3">{ID_TYPES.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}</select>
         </Field>
         <Field label="ID / passport number *"><Input aria-label="ID or passport number" value={f.id_number} onChange={(e) => set("id_number", e.target.value)} className="h-12" /></Field>
         <Field label="Room *">
-          <select aria-label="Room" value={f.room_id} onChange={(e) => set("room_id", e.target.value)} className="h-12 w-full rounded-md border bg-background px-3">
+          <select aria-label="Room" value={f.room_id} onChange={(e) => set("room_id", e.target.value)} className="h-12 w-full min-w-0 rounded-md border bg-background px-3">
             <option value="">{free.length ? "Choose a room…" : "No rooms available"}</option>
             {free.map((r) => <option key={r.id} value={r.id}>Room {r.room_no} · {r.room_type} · {cur} {r.nightly_rate.toLocaleString()}/night</option>)}
           </select>
@@ -61,7 +61,7 @@ export function GuestRegisterForm({ selfService = false, onDone }: { selfService
       </div>
       <details className="rounded-xl border p-4">
         <summary className="cursor-pointer font-medium">Optional details</summary>
-        <div className="grid gap-4 sm:grid-cols-3 mt-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 mt-4">
           <Field label="Email"><Input aria-label="Email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} className="h-12" /></Field>
           <Field label="Work / occupation"><Input aria-label="Work or occupation" value={f.occupation} onChange={(e) => set("occupation", e.target.value)} className="h-12" /></Field>
           <Field label="Nationality"><Input aria-label="Nationality" value={f.nationality} onChange={(e) => set("nationality", e.target.value)} className="h-12" /></Field>
@@ -73,8 +73,4 @@ export function GuestRegisterForm({ selfService = false, onDone }: { selfService
       {scan && <IdScannerModal onClose={() => setScan(false)} onScan={(r) => { setScan(false); setF((p) => ({ ...p, ...(r.name ? { guest_name: r.name } : {}), ...(r.id_number ? { id_number: r.id_number } : {}), ...(r.id_type ? { id_type: r.id_type } : {}) })); }} />}
     </form>
   );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="space-y-1.5 min-w-0"><Label className="text-sm">{label}</Label>{children}</div>;
 }

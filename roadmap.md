@@ -1,9 +1,10 @@
 # Roadmap
 
 ## Hospitality device layouts
-- [ ] Preserve all existing screens and improve shared staff navigation on phone, tablet and desktop.
-- [ ] Make hotel rooms, guest registration, folios, memberships, tables and settings fit narrow screens with readable labels.
-- [ ] Run regression tests and isolated responsive UI checks; live signed-in verification needs a real staff session.
+- [x] Preserve all existing screens and improve shared staff navigation on phone, tablet and desktop.
+- [x] Make hotel rooms, guest registration, folios, memberships, tables and settings fit narrow screens with readable labels.
+- [x] Run 196 regression tests and isolated populated UI checks at 320, 390, 768, 1024 and 1440 px; registration updates room status and survives reload.
+- [ ] Verify live hotel/POS payment and ID camera flows (blocked: real staff session and physical camera/payment devices unavailable; isolated tests do not verify shared-data authorization).
 
 ## Manager recipe screen organization
 - [x] Separate recipe setup, costs and production history without deleting records or legacy manager tools.
