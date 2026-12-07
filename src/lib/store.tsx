@@ -5,7 +5,7 @@ import { confirmHandover } from "./shift.functions";
 import type { LossDisposition, LossBasis, LossCharge, StaffDebtPayment } from "./staff-debts";
 export type { StaffDebtPayment } from "./staff-debts";
 import { safeBalance, validMovement, type SafeMovement } from "./safe-custody";
-import { canCheckOut, canManageHotel, checkOutBlock, folio, validateRegistration, DAY, type HotelRoom, type HotelStay, type BuffetRate, type MembershipPackage, type Member, type RoomStatus, type IdType } from "./hotel";
+import { canCheckOut, canManageHotel, checkOutBlock, folio, validateRegistration, allocateFolioPayment, plannedCheckOut, checkInTime, DAY, type HotelRoom, type HotelStay, type BuffetRate, type MembershipPackage, type Member, type RoomStatus, type IdType } from "./hotel";
 export type { HotelRoom, HotelStay, BuffetRate, MembershipPackage, Member } from "./hotel";
 export type { SafeMovement } from "./safe-custody";
 import { cashSettlement, walletSettlement, validWalletPayout, debtSince } from "./pos-payments";
@@ -389,6 +389,8 @@ export type Order = {
   waiter_id?: string;
   waiter_name?: string;
   table_no?: string;
+  /** Room-service bill charged to this guest stay; paid through the room bill. */
+  room_stay_id?: string;
   kitchen_note?: string;
   updated_at?: number;
   refund_request?: { reason: string; by_id: string; by_name: string; at: number; status: "pending" | "approved" | "rejected"; reviewed_by?: string; reviewed_at?: number; decision_note?: string };
@@ -821,11 +823,12 @@ type Ctx = {
   buffetRates: BuffetRate[];
   membershipPackages: MembershipPackage[];
   members: Member[];
-  saveRoom: (input: { id?: string; room_no: string; room_type: string; nightly_rate: number }) => Ok | Fail;
+  saveRoom: (input: { id?: string; room_no: string; room_type: string; building?: string; nightly_rate: number }) => Ok | Fail;
   setRoomStatus: (id: string, status: RoomStatus) => Ok | Fail;
-  registerGuest: (input: { room_id: string; guest_name: string; phone: string; id_type: IdType; id_number: string; email?: string; occupation?: string; nationality?: string; guests: number; nights: number; self_registered?: boolean }) => Ok | Fail;
+  registerGuest: (input: { room_id: string; guest_name: string; phone: string; id_type: IdType; id_number: string; email?: string; occupation?: string; nationality?: string; guests: number; nights: number; self_registered?: boolean; check_in_at?: number; advance?: { amount: number; tender: "cash" | "mobile"; reference?: string } }) => Ok | Fail;
   addFolioCharge: (stayId: string, label: string, amount: number) => Ok | Fail;
-  payFolio: (stayId: string, amount: number, tender: "cash" | "mobile", reference?: string) => SaleResult;
+  payFolio: (stayId: string, amount: number, tender: "cash" | "mobile", reference?: string) => Ok | Fail;
+  chargeToRoom: (input: { stayId: string; items: OrderItem[]; kitchen_note?: string; waiter_id?: string }) => SaleResult;
   grantLateCheckout: (stayId: string, hours: number) => Ok | Fail;
   checkOutGuest: (stayId: string, override?: boolean) => Ok | Fail;
   saveBuffetRate: (input: { id?: string; name: string; price: number; season?: string; active: boolean }) => Ok | Fail;
@@ -2100,7 +2103,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!can("pos.sell") && !can("kitchen.produce")) return { ok: false, reason: "Staff only" };
       const flow: Record<OrderStatus, OrderStatus> = { "new": "in-progress", "in-progress": "ready", "ready": "completed", "completed": "completed" };
       const current = orders.find((o) => o.id === id);
-      if (current && current.status === "ready" && current.payment_status === "unpaid" && !current.closed_out) {
+      if (current && current.status === "ready" && current.payment_status === "unpaid" && !current.closed_out && !current.room_stay_id) {
         const owing = Math.max(0, current.total_amount - (current.amount_paid ?? 0));
         return { ok: false, reason: `Collect ${formatTZS(owing)} on hand-over before completing this order` };
       }
@@ -2734,16 +2737,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     buffetRates: currentStoreId ? buffetRates.filter((r) => r.store_id === currentStoreId) : [],
     membershipPackages: currentStoreId ? membershipPackages.filter((r) => r.store_id === currentStoreId) : [],
     members: currentStoreId ? members.filter((r) => r.store_id === currentStoreId).sort((a, b) => b.expires_at - a.expires_at) : [],
-    saveRoom({ id, room_no, room_type, nightly_rate }) {
+    saveRoom({ id, room_no, room_type, building, nightly_rate }) {
       if (!currentStoreId || !canManageHotel(currentUser?.staff_role)) return { ok: false, reason: "Only a supervisor or owner can set up rooms" };
       const no = room_no.trim();
       if (!no) return { ok: false, reason: "Enter a room number" };
       if (!Number.isFinite(nightly_rate) || nightly_rate < 0) return { ok: false, reason: "Enter a valid nightly rate" };
       if (hotelRooms.some((r) => r.store_id === currentStoreId && r.id !== id && r.room_no.toLowerCase() === no.toLowerCase())) return { ok: false, reason: "That room number already exists" };
       const now = Date.now();
+      const place = building?.trim();
+      const row = { room_no: no, room_type: room_type.trim() || "Standard", nightly_rate: Math.round(nightly_rate), updated_at: now };
       setHotelRooms((prev) => id && prev.some((r) => r.id === id)
-        ? prev.map((r) => r.id === id ? { ...r, room_no: no, room_type: room_type.trim() || "Standard", nightly_rate: Math.round(nightly_rate), updated_at: now } : r)
-        : [...prev, { id: crypto.randomUUID(), store_id: currentStoreId, room_no: no, room_type: room_type.trim() || "Standard", nightly_rate: Math.round(nightly_rate), status: "available", created_at: now, updated_at: now }]);
+        ? prev.map((r) => { if (r.id !== id) return r; const { building: _old, ...rest } = r; return { ...rest, ...row, ...(place ? { building: place } : {}) }; })
+        : [...prev, { id: crypto.randomUUID(), store_id: currentStoreId, ...row, ...(place ? { building: place } : {}), status: "available", created_at: now, updated_at: now }]);
       return { ok: true };
     },
     setRoomStatus(id, status) {
@@ -2761,13 +2766,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const room = hotelRooms.find((r) => r.id === input.room_id && r.store_id === currentStoreId);
       if (!room || room.status !== "available") return { ok: false, reason: "That room is not available" };
       const now = Date.now();
-      const checkout = new Date(now + input.nights * DAY); checkout.setHours(11, 0, 0, 0);
+      const arrived = input.self_registered ? now : checkInTime(input.check_in_at, now);
+      const checkout = plannedCheckOut(arrived, input.nights);
+      const payments: HotelStay["payments"] = [];
+      const adv = input.advance;
+      if (adv && adv.amount > 0) {
+        if (input.self_registered || !canCheckOut(currentUser?.staff_role)) return { ok: false, reason: "Only the cashier or a supervisor can take room payments" };
+        const amt = Math.round(adv.amount);
+        if (!Number.isFinite(amt) || amt > room.nightly_rate * Math.max(1, Math.floor(input.nights))) return { ok: false, reason: "Payment is more than the room cost" };
+        if (adv.tender === "mobile" && !adv.reference?.trim()) return { ok: false, reason: "Mobile payment reference required" };
+        const res = _executeCashSale([{ product_id: `hotel-room:${room.room_no}`, name: `Room ${room.room_no} · ${input.guest_name.trim()}`, price: amt, qty: 1 }], amt, input.guest_name.trim(), adv.tender, adv.reference);
+        if (!res.ok) return res;
+        payments.push({ id: res.order.id, amount: amt, tender: adv.tender, ...(adv.reference?.trim() ? { reference: adv.reference.trim() } : {}), at: now, ...(currentUser?.full_name ? { by_name: currentUser.full_name } : {}) });
+      }
       const stay: HotelStay = {
-        id: crypto.randomUUID(), store_id: currentStoreId, room_id: room.id, room_no: room.room_no,
+        id: crypto.randomUUID(), store_id: currentStoreId, room_id: room.id, room_no: room.room_no, ...(room.building ? { building: room.building } : {}),
         guest_name: input.guest_name.trim(), phone: input.phone.trim(), id_type: input.id_type, id_number: input.id_number.trim(),
         ...(input.email?.trim() ? { email: input.email.trim() } : {}), ...(input.occupation?.trim() ? { occupation: input.occupation.trim() } : {}), ...(input.nationality?.trim() ? { nationality: input.nationality.trim() } : {}),
-        guests: Math.max(1, Math.floor(input.guests || 1)), nightly_rate: room.nightly_rate, check_in_at: now, expected_check_out_at: checkout.getTime(),
-        status: "checked_in", ...(input.self_registered ? { self_registered: true } : {}), charges: [], payments: [], created_at: now, updated_at: now,
+        guests: Math.max(1, Math.floor(input.guests || 1)), nightly_rate: room.nightly_rate, check_in_at: arrived, expected_check_out_at: checkout,
+        status: "checked_in", ...(input.self_registered ? { self_registered: true } : {}), charges: [], payments, created_at: now, updated_at: now,
       };
       setHotelStays((prev) => [stay, ...prev]);
       setHotelRooms((prev) => prev.map((r) => r.id === room.id ? { ...r, status: "occupied", updated_at: now } : r));
@@ -2789,11 +2806,54 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const amt = Math.round(amount);
       if (!Number.isFinite(amt) || amt <= 0) return { ok: false, reason: "Enter an amount" };
       if (amt > folio(stay).balance) return { ok: false, reason: "Amount is more than the balance" };
-      const res = _executeCashSale([{ product_id: `hotel-room:${stay.room_no}`, name: `Room ${stay.room_no} · ${stay.guest_name}`, price: amt, qty: 1 }], amt, stay.guest_name, tender, reference);
-      if (!res.ok) return res;
+      if (tender === "mobile" && !reference?.trim()) return { ok: false, reason: "Mobile payment reference required" };
+      // Room-service bills are already recorded as sales owed by the guest, so money clears those first; only the rest is new room revenue.
+      const open = orders.filter((o) => o.room_stay_id === stay.id && o.store_id === currentStoreId && o.payment_status === "unpaid" && !o.closed_out && !o.is_reversal)
+        .sort((x, y) => x.created_at - y.created_at).map((o) => ({ id: o.id, outstanding: o.total_amount - (o.amount_paid ?? 0) }));
+      const split = allocateFolioPayment(amt, open);
       const now = Date.now();
-      setHotelStays((prev) => prev.map((x) => x.id === stayId ? { ...x, payments: [...x.payments, { id: res.order.id, amount: amt, tender, ...(reference?.trim() ? { reference: reference.trim() } : {}), at: now, ...(currentUser?.full_name ? { by_name: currentUser.full_name } : {}) }], updated_at: now } : x));
-      return res;
+      let payId: string = crypto.randomUUID();
+      if (split.room > 0) {
+        const res = _executeCashSale([{ product_id: `hotel-room:${stay.room_no}`, name: `Room ${stay.room_no} · ${stay.guest_name}`, price: split.room, qty: 1 }], split.room, stay.guest_name, tender, reference);
+        if (!res.ok) return res;
+        payId = res.order.id;
+      }
+      if (split.orders.length) {
+        const receipt_no = nextReceiptNo();
+        const paidFor = new Map(split.orders.map((x) => [x.id, x.amount]));
+        setOrders((prev) => prev.map((o) => {
+          const pay = paidFor.get(o.id);
+          if (!pay) return o;
+          const paidTotal = (o.amount_paid ?? 0) + pay;
+          const payment: OrderPayment = { id: uid("pay"), amount: pay, tender, reference: reference?.trim() || undefined, receipt_no, created_at: now, by_name: currentUser?.full_name ?? "" };
+          return { ...o, amount_paid: paidTotal, payments: [...(o.payments ?? []), payment], payment_status: paidTotal >= o.total_amount ? "paid" : "unpaid", cash_paid: paidTotal, tender, reference: payment.reference ?? o.reference };
+        }));
+        const got = split.orders.reduce((n, x) => n + x.amount, 0);
+        if (tender === "mobile") adjustBank((v) => v + got); else adjustCash((v) => v + got);
+      }
+      setHotelStays((prev) => prev.map((x) => x.id === stayId ? { ...x, payments: [...x.payments, { id: payId, amount: amt, tender, ...(reference?.trim() ? { reference: reference.trim() } : {}), at: now, ...(currentUser?.full_name ? { by_name: currentUser.full_name } : {}) }], updated_at: now } : x));
+      return { ok: true };
+    },
+    chargeToRoom({ stayId, items, kitchen_note, waiter_id }) {
+      if (!currentStoreId || !can("pos.sell")) return { ok: false, reason: "Not allowed to sell" };
+      const stay = hotelStays.find((x) => x.id === stayId && x.store_id === currentStoreId && x.status === "checked_in");
+      if (!stay) return { ok: false, reason: "Guest is not checked in" };
+      const total = items.reduce((n, i) => n + i.price * i.qty, 0);
+      if (!items.length || total <= 0 || items.some((i) => !Number.isFinite(i.price) || i.price < 0 || !Number.isFinite(i.qty) || i.qty <= 0)) return { ok: false, reason: "Invalid basket" };
+      const now = Date.now();
+      const id = nextOrderId();
+      const receipt_no = nextReceiptNo();
+      const order: Order = {
+        id, store_id: currentStoreId, customer_id: "walkin", customer_name: stay.guest_name, items, total_amount: total,
+        status: "new", ...(kitchen_note?.trim() ? { kitchen_note: kitchen_note.trim() } : {}), delivery_type: "pickup", payment_status: "unpaid",
+        created_at: now, receipt_no, cash_paid: 0, wallet_paid: 0, amount_paid: 0,
+        cashier_id: currentUser?.id, cashier_name: currentUser?.full_name, shift_id: activeShift?.id,
+        table_no: `Room ${stay.room_no}`, room_stay_id: stay.id, ...waiterFor(undefined, waiter_id),
+      };
+      setOrders((prev) => [order, ...prev]);
+      consumePlates(items, currentStoreId, id);
+      setHotelStays((prev) => prev.map((x) => x.id === stayId ? { ...x, charges: [...x.charges, { id: crypto.randomUUID(), label: `Room service · ${receipt_no}`, amount: Math.round(total), at: now, order_id: id, ...(currentUser?.full_name ? { by_name: currentUser.full_name } : {}) }], updated_at: now } : x));
+      return { ok: true, order };
     },
     grantLateCheckout(stayId, hours) {
       if (!canManageHotel(currentUser?.staff_role)) return { ok: false, reason: "Only a supervisor or owner can allow late check-out" };
@@ -3111,6 +3171,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!order) return { ok: false, reason: "Order not found" };
       if (order.closed_out) return { ok: false, reason: "This order was closed out" };
       if (order.payment_status === "paid") return { ok: false, reason: "Already settled in full" };
+      if (order.room_stay_id && hotelStays.some((x) => x.id === order.room_stay_id && x.status === "checked_in")) return { ok: false, reason: "Collect this through the guest's room bill" };
       if (tender === "mobile" && !reference?.trim()) return { ok: false, reason: "Mobile payment reference required" };
       const already = order.amount_paid ?? 0;
       const outstandingBefore = Math.max(0, order.total_amount - already);

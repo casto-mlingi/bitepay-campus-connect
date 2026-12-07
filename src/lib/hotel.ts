@@ -3,12 +3,12 @@ import type { BusinessType } from "./business-rules";
 
 /** Hotel and restaurant service rules. Restaurants have tables only; hotels have rooms and tables. */
 export type RoomStatus = "available" | "occupied" | "cleaning" | "maintenance";
-export type HotelRoom = { id: string; store_id: string; room_no: string; room_type: string; nightly_rate: number; status: RoomStatus; updated_at: number; created_at: number };
+export type HotelRoom = { id: string; store_id: string; room_no: string; room_type: string; building?: string; nightly_rate: number; status: RoomStatus; updated_at: number; created_at: number };
 export type IdType = "nida" | "passport" | "driving" | "voter" | "other";
-export type FolioCharge = { id: string; label: string; amount: number; at: number; by_name?: string };
+export type FolioCharge = { id: string; label: string; amount: number; at: number; by_name?: string; /** Room-service order this charge came from. */ order_id?: string };
 export type FolioPayment = { id: string; amount: number; tender: "cash" | "mobile"; reference?: string; at: number; by_name?: string };
 export type HotelStay = {
-  id: string; store_id: string; room_id: string; room_no: string;
+  id: string; store_id: string; room_id: string; room_no: string; building?: string;
   guest_name: string; phone: string; id_type: IdType; id_number: string;
   email?: string; occupation?: string; nationality?: string;
   guests: number; nightly_rate: number;
@@ -29,10 +29,30 @@ export const DAY = 86_400_000;
 export const hasRooms = (type?: BusinessType) => type === "hotel";
 export const hasBuffet = (type?: BusinessType) => type === "hotel" || type === "restaurant";
 
-/** Nights billed: at least one, counted from check-in to the later of now or planned departure. */
-export function nightsFor(stay: Pick<HotelStay, "check_in_at" | "expected_check_out_at">, until = Date.now()): number {
-  const end = Math.max(stay.expected_check_out_at, until);
-  return Math.max(1, Math.ceil((end - stay.check_in_at - 2 * 3_600_000) / DAY));
+/** Rooms without a building name are grouped under this label. */
+export const DEFAULT_BUILDING = "Main building";
+export const buildingOf = (room?: Pick<HotelRoom, "building"> | null) => room?.building?.trim() || DEFAULT_BUILDING;
+
+/**
+ * Nights billed: the nights booked, plus one more for each day the guest stays past
+ * check-out time. Two hours of grace apply, or longer when a supervisor allowed a late check-out.
+ */
+export function nightsFor(stay: Pick<HotelStay, "check_in_at" | "expected_check_out_at"> & { late_checkout_until?: number }, until = Date.now()): number {
+  const planned = Math.max(1, Math.round((stay.expected_check_out_at - stay.check_in_at) / DAY));
+  const grace = Math.max(stay.expected_check_out_at + 2 * 3_600_000, stay.late_checkout_until ?? 0);
+  return planned + (until > grace ? Math.ceil((until - grace) / DAY) : 0);
+}
+
+/** Planned departure: 11:00 on the morning after the last booked night. */
+export function plannedCheckOut(checkInAt: number, nights: number): number {
+  const d = new Date(checkInAt + Math.max(1, Math.floor(nights)) * DAY); d.setHours(11, 0, 0, 0);
+  return d.getTime();
+}
+
+/** Staff may back-date an arrival by up to 30 days, never post-date it. */
+export function checkInTime(requested: number | undefined, now = Date.now()): number {
+  if (requested == null || !Number.isFinite(requested)) return now;
+  return Math.min(now, Math.max(now - 30 * DAY, requested));
 }
 
 export function folio(stay: HotelStay, until = Date.now()) {
@@ -41,6 +61,45 @@ export function folio(stay: HotelStay, until = Date.now()) {
   const extras = stay.charges.reduce((s, c) => s + c.amount, 0);
   const paid = stay.payments.reduce((s, p) => s + p.amount, 0);
   return { nights, room, extras, total: room + extras, paid, balance: room + extras - paid };
+}
+
+export type BookingStatus = "paid" | "part" | "unpaid";
+/** Paid when nothing is owed, part-paid when some money came in, otherwise not yet paid. */
+export function bookingStatus(stay: HotelStay, until = Date.now()): BookingStatus {
+  const f = folio(stay, until);
+  return f.balance <= 0 ? "paid" : f.paid > 0 ? "part" : "unpaid";
+}
+/** How many of the billed nights the money received so far covers. */
+export function nightsCovered(stay: HotelStay, until = Date.now()): number {
+  const f = folio(stay, until);
+  return stay.nightly_rate > 0 ? Math.min(f.nights, Math.floor(f.paid / stay.nightly_rate)) : f.nights;
+}
+
+/** A room payment first clears unpaid room-service bills (oldest first); the rest pays for the room itself. */
+export function allocateFolioPayment(amount: number, open: { id: string; outstanding: number }[]): { orders: { id: string; amount: number }[]; room: number } {
+  let left = Math.max(0, Math.round(amount));
+  const orders: { id: string; amount: number }[] = [];
+  for (const o of open) {
+    const pay = Math.min(left, Math.max(0, Math.round(o.outstanding)));
+    if (pay > 0) { orders.push({ id: o.id, amount: pay }); left -= pay; }
+  }
+  return { orders, room: left };
+}
+
+export type BuildingStat = { building: string; rooms: number; occupied: number; occupancy: number; stays: number; guests: number; nights: number; billed: number; collected: number };
+/** Compares buildings: rooms in use now, and guests, nights and money for stays that began on or after `since`. */
+export function buildingStats(rooms: HotelRoom[], stays: HotelStay[], since = 0, now = Date.now()): BuildingStat[] {
+  const map = new Map<string, BuildingStat>();
+  const row = (name: string) => { let r = map.get(name); if (!r) { r = { building: name, rooms: 0, occupied: 0, occupancy: 0, stays: 0, guests: 0, nights: 0, billed: 0, collected: 0 }; map.set(name, r); } return r; };
+  for (const r of rooms) { const b = row(buildingOf(r)); b.rooms += 1; if (r.status === "occupied") b.occupied += 1; }
+  for (const s of stays) {
+    if (s.check_in_at < since) continue;
+    const b = row(s.building?.trim() || buildingOf(rooms.find((r) => r.id === s.room_id)));
+    const f = folio(s, now);
+    b.stays += 1; b.guests += s.guests; b.nights += f.nights; b.billed += f.total; b.collected += f.paid;
+  }
+  for (const b of map.values()) b.occupancy = b.rooms ? Math.round((b.occupied / b.rooms) * 100) : 0;
+  return [...map.values()].sort((a, z) => z.collected - a.collected || z.stays - a.stays || a.building.localeCompare(z.building));
 }
 
 /** Only cashiers, supervisors and owners may check a guest out; guests and waiters never can. */
