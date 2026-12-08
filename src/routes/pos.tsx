@@ -2,7 +2,7 @@ import { maxLineQty, remainingStock } from "@/lib/pos-stock";
 import { LipaNumbersList } from "@/components/lipa-numbers";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Search, User, Wallet, Plus, Minus, Trash2, Printer, ArrowUpCircle, CheckCircle2, X, Banknote, Download, Receipt, QrCode, Smartphone, RotateCcw, MessageSquare, WifiOff, CloudUpload, ClipboardCheck, Save, ListOrdered, ScanBarcode, Camera } from "lucide-react";
+import { Search, User, Wallet, Plus, Minus, Trash2, Printer, ArrowUpCircle, CheckCircle2, X, Banknote, Download, Receipt, QrCode, Smartphone, RotateCcw, MessageSquare, WifiOff, CloudUpload, ClipboardCheck, Save, ListOrdered, ScanBarcode, Camera, BedDouble } from "lucide-react";
 import { useStore, formatTZS, type Product, type Profile, type Order } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,10 @@ import { walletSettlement, wholeAmount } from "@/lib/pos-payments";
 import { WalletPinDialog } from "@/components/wallet-pin-dialog";
 import { ReceiptScannerModal } from "@/components/receipt-scanner-modal";
 import { IncomingLipa, type LipaCheck } from "@/components/incoming-lipa";
+import { Switch } from "@/components/ui/switch";
+import { PosRoomBoard } from "@/components/hotel/pos-room-board";
+import { FolioDialog } from "@/components/hotel/folio-dialog";
+import { hasRooms, canCheckOut, folio } from "@/lib/hotel";
 
 export const Route = createFileRoute("/pos")({
   component: POS,
@@ -32,7 +36,7 @@ type Tender = "cash" | "mobile";
 function POS() {
   const { currentUser, sessionReady, products, profiles, findCustomer, posSale, posCashSale, topUp, reverseSale, sendReceiptMessage,
     availablePlates, activeShift, isOnline, pendingSales, enqueueSale, syncOutbox, hasStaffRole, verifyWalletPin,
-    waiterTablesEnabled, waiterForTable, can, store, scanWalletCustomer, requestRefund, tableAssignments, openBills, saveBill, closeBill } = useStore();
+    waiterTablesEnabled, waiterForTable, can, store, scanWalletCustomer, requestRefund, tableAssignments, openBills, saveBill, closeBill, hotelStays, chargeToRoom } = useStore();
   const navigate = useNavigate();
   const retail = isRetail(store?.business_type);
   const features = businessFeatures(store?.business_type, store?.subscription.plan);
@@ -75,6 +79,14 @@ function POS() {
   const [showBill, setShowBill] = useState(false);
   const [showTabs, setShowTabs] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
+  // Hotel: a bill can be charged to a checked-in guest's room instead of being paid now.
+  const hotel = hasRooms(store?.business_type);
+  const showRooms = hotel && canCheckOut(currentUser?.staff_role);
+  const [roomService, setRoomService] = useState(false);
+  const [roomStayId, setRoomStayId] = useState("");
+  const [roomBill, setRoomBill] = useState(false);
+  const inHouse = hotelStays.filter((x) => x.status === "checked_in");
+  const roomStay = roomService ? inHouse.find((x) => x.id === roomStayId) ?? null : null;
 
   useEffect(() => {
     if (sessionReady && !currentUser) navigate({ to: "/" });
@@ -94,14 +106,27 @@ function POS() {
   const toItems = () => lines.map((l) => ({ product_id: l.product.id, name: l.product.name, price: l.product.price, qty: l.qty }));
   const resetBill = (orderId?: string) => {
     if (billId) closeBill(billId, "paid", orderId);
-    setBillId(null); setBillLabel(""); setTableNo(""); setWaiterId(""); setPayOpen(false); setShowBill(false);
+    setBillId(null); setBillLabel(""); setTableNo(""); setWaiterId(""); setPayOpen(false); setShowBill(false); setRoomService(false); setRoomStayId("");
+  };
+  const pickRoom = (stayId: string) => {
+    const st = inHouse.find((x) => x.id === stayId);
+    setRoomStayId(st?.id ?? ""); setTableNo(st ? `Room ${st.room_no}` : ""); setBillLabel(st?.guest_name ?? ""); setPayOpen(false);
+  };
+  const toggleRoomService = (on: boolean) => { setRoomService(on); setRoomStayId(""); setTableNo(""); setBillLabel(""); setPayOpen(false); };
+  const doChargeRoom = () => {
+    if (!roomStay) { showToast("Choose the guest's room first"); return; }
+    if (!lines.length) return;
+    const res = chargeToRoom({ stayId: roomStay.id, items: toItems(), kitchen_note: kitchenNote, ...(waiterId ? { waiter_id: waiterId } : {}) });
+    if (!res.ok) { showToast(res.reason); return; }
+    showToast(`Added to Room ${roomStay.room_no} bill`);
+    setLines([]); setKitchenNote(""); resetBill(res.order.id);
   };
   const doSaveBill = () => {
     if (!lines.length) return;
     const res = saveBill({ id: billId ?? undefined, label: billLabel, table_no: tableNo, waiter_id: waiterId || (isWaiter ? currentUser?.id : waiterForTable(tableNo)?.waiter_id), items: toItems(), kitchen_note: kitchenNote });
     if (!res.ok) { showToast(res.reason); return; }
     showToast(`Bill saved · ${res.bill.label}`);
-    setLines([]); setKitchenNote(""); setBillId(null); setBillLabel(""); setTableNo(""); setWaiterId(""); setPayOpen(false); setShowBill(false);
+    setLines([]); setKitchenNote(""); setBillId(null); setBillLabel(""); setTableNo(""); setWaiterId(""); setPayOpen(false); setShowBill(false); setRoomService(false); setRoomStayId("");
   };
   const openSavedBill = (id: string) => {
     const b = openBills.find((x) => x.id === id);
@@ -112,6 +137,8 @@ function POS() {
       next.push({ product: { ...prod, price: it.price }, qty: it.qty });
     }
     setLines(next); setBillId(b.id); setBillLabel(b.label); setTableNo(b.table_no ?? ""); setWaiterId(b.waiter_id ?? ""); setKitchenNote(b.kitchen_note ?? "");
+    const guestRoom = hotel ? inHouse.find((x) => `Room ${x.room_no}` === b.table_no) : undefined;
+    setRoomService(!!guestRoom); setRoomStayId(guestRoom?.id ?? "");
     setShowTabs(false); setShowBill(true);
   };
   const cancelSavedBill = (id: string) => {
@@ -292,7 +319,39 @@ function POS() {
         <h2 className="font-bold text-xl truncate">{billId ? `Bill · ${billLabel}` : "New bill"}</h2>
         {billId && <span className="shrink-0 text-xs font-bold uppercase bg-amber-100 text-amber-800 px-2 py-1 rounded-full">Saved</span>}
       </div>
-      {!retail && <div className="block text-sm font-medium">Table
+      {hotel && !retail && (
+        <label className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border-2 border-primary/30 bg-primary/5 px-3 py-2.5 cursor-pointer">
+          <span className="min-w-0 flex items-center gap-2"><BedDouble className="w-5 h-5 shrink-0 text-primary" /><span className="min-w-0"><span className="block font-semibold text-sm">Room service bill</span><span className="block text-xs text-muted-foreground">Add this bill to a guest's room</span></span></span>
+          <Switch checked={roomService} onCheckedChange={toggleRoomService} aria-label="Room service bill" className="h-7 w-12 [&>span]:h-6 [&>span]:w-6 data-[state=checked]:[&>span]:translate-x-5" />
+        </label>
+      )}
+      {roomService && (
+        <div className="space-y-2">
+          <label className="block text-sm font-medium">Guest room
+            <select aria-label="Guest room" value={roomStayId} onChange={(e) => pickRoom(e.target.value)} className="mt-1 h-12 w-full min-w-0 rounded-md border bg-background px-3 text-base">
+              <option value="">{inHouse.length ? "Choose room…" : "No guests checked in"}</option>
+              {inHouse.map((x) => <option key={x.id} value={x.id}>{x.room_no} · {x.building ? `${x.building} · ` : ""}{x.guest_name}</option>)}
+            </select>
+          </label>
+          {roomStay && (() => {
+            const f = folio(roomStay);
+            const canon = (v: string) => v.replace(/\D/g, "").replace(/^0/, "255");
+            const walletDebt = Math.max(0, -(profiles.find((p) => p.role === "customer" && canon(p.phone) === canon(roomStay.phone))?.wallet_balance ?? 0));
+            return (
+              <div className="rounded-xl border bg-muted/40 text-sm divide-y">
+                <div className="p-3 font-semibold"><span>Everything this guest owes</span></div>
+                <DebtRow k={<><span>Room</span> · <span data-no-translate>{f.nights} × {formatTZS(roomStay.nightly_rate)}</span></>} v={f.room} />
+                <DebtRow k="Room service and other charges" v={f.extras} />
+                <DebtRow k="Paid so far" v={-f.paid} />
+                {walletDebt > 0 && <DebtRow k="Customer account debt" v={walletDebt} />}
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 p-3 font-bold"><span>Owes now</span><span data-no-translate className={f.balance + walletDebt > 0 ? "text-destructive" : ""}>{formatTZS(f.balance + walletDebt)}</span></div>
+                {showRooms && <div className="p-2"><Button variant="outline" className="w-full min-h-11 h-auto whitespace-normal" onClick={() => setRoomBill(true)}>Open room bill · pay or check out</Button></div>}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+      {!retail && !roomService && <div className="block text-sm font-medium">Table
         <div className="mt-1 grid grid-cols-2 gap-2">
           <select
             aria-label="Choose a table"
@@ -318,9 +377,9 @@ function POS() {
           }} placeholder="Or type e.g. 4" className="h-12 text-base" />
         </div>
       </div>}
-      <label className="block text-sm font-medium">Customer name
+      {!roomService && <label className="block text-sm font-medium">Customer name
         <Input value={billLabel} onChange={(e) => setBillLabel(e.target.value)} placeholder="Optional" className="mt-1 h-12 text-base" />
-      </label>
+      </label>}
       {!retail && !isWaiter && (
         <label className="block text-sm font-medium">Waiter who served
           <select value={waiterId} onChange={(e) => setWaiterId(e.target.value)} className="mt-1 w-full h-12 rounded-md border bg-background px-3 text-base">
@@ -368,7 +427,14 @@ function POS() {
         <Button disabled={!lines.length} variant="outline" className="h-14 text-base font-semibold col-span-2 sm:col-span-1" onClick={() => printBill({ items: toItems(), customerName: billLabel || freshCustomer?.full_name || cashName, tableNo, kitchenNote, businessName: store?.name, store })}>
           <Printer className="w-5 h-5 mr-2" /> Print bill
         </Button>
-        {canTakePayment ? (
+        {roomService ? (
+          <>
+            <Button disabled={!lines.length || !roomStay} onClick={doChargeRoom} className="min-h-14 h-auto whitespace-normal text-base font-bold col-span-2 bg-success hover:bg-success/90 text-success-foreground">
+              <BedDouble className="w-5 h-5 mr-2 shrink-0" /> <span>Charge to room</span> · <span data-no-translate>{formatTZS(total)}</span>
+            </Button>
+            <p className="col-span-2 rounded-xl bg-muted px-3 py-2.5 text-sm text-muted-foreground">The guest pays this with the room bill. If they are paying now, switch off Room service bill.</p>
+          </>
+        ) : canTakePayment ? (
           <Button disabled={!lines.length} onClick={() => setPayOpen((v) => !v)} className="h-14 text-base font-bold col-span-2 bg-success hover:bg-success/90 text-success-foreground">
             <Banknote className="w-5 h-5 mr-2" /> {payOpen ? "Hide payment" : `Take payment · ${formatTZS(total)}`}
           </Button>
@@ -378,7 +444,7 @@ function POS() {
       </div>
       {creditedWaiter && <p className="text-sm text-muted-foreground -mt-2">Credited to <b>{creditedWaiter}</b></p>}
 
-      {payOpen && lines.length > 0 && (
+      {payOpen && !roomService && lines.length > 0 && (
         <div className="rounded-2xl border-2 border-success/40 p-3 space-y-3">
           <div className="grid grid-cols-2 gap-1.5 p-1 bg-muted rounded-xl">
             {walletAllowed && <button onClick={() => setMode("wallet")}
@@ -568,24 +634,26 @@ function POS() {
             </Button>
           </div>
 
-          {departments.length > 1 && (
-            <div className="mt-3 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(departments.length + 1, 4)}, minmax(0, 1fr))` }} role="group" aria-label="Product type">
+          {(departments.length > 1 || showRooms) && (
+            <div className="mt-3 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(departments.length + 1 + (showRooms ? 1 : 0), 4)}, minmax(0, 1fr))` }} role="group" aria-label="Product type">
               {(["all", ...departments] as const).map((kind) => (
                 <Button key={kind} variant={productKind === kind ? "default" : "outline"} className="h-11 text-base" onClick={() => { setProductKind(kind); setCategory("All"); }}>
                   {kind === "all" ? "All" : deptLabel(kind)}
                 </Button>
               ))}
+              {showRooms && <Button variant={productKind === "rooms" ? "default" : "outline"} className="h-11 text-base px-2" onClick={() => setProductKind("rooms")}><BedDouble className="w-4 h-4 shrink-0" />Rooms</Button>}
             </div>
           )}
 
-          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+          {productKind === "rooms" && showRooms && <PosRoomBoard onRoomService={(id) => { setProductKind("all"); setCategory("All"); setRoomService(true); const st = hotelStays.find((x) => x.id === id); setRoomStayId(id); setTableNo(st ? `Room ${st.room_no}` : ""); setBillLabel(st?.guest_name ?? ""); setPayOpen(false); }} />}
+          <div className={`mt-3 flex gap-2 overflow-x-auto pb-1 ${productKind === "rooms" ? "hidden" : ""}`}>
             {categories.map((c) => (
               <button key={c} onClick={() => setCategory(c)}
                 className={`h-10 px-4 rounded-full text-sm font-semibold whitespace-nowrap border ${category === c ? "bg-foreground text-background border-foreground" : "bg-surface border-border"}`}>{c}</button>
             ))}
           </div>
 
-          <div className="mt-3 grid grid-cols-2 min-[480px]:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5">
+          <div className={`mt-3 grid grid-cols-2 min-[480px]:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 ${productKind === "rooms" ? "hidden" : ""}`}>
             {filtered.map((p) => {
               const plates = remainingStock(availablePlates(p.id), p.id, lineItems, openBills, billId);
               const soldOut = plates !== null && plates <= 0;
@@ -698,6 +766,7 @@ function POS() {
         />
       )}
 
+      {roomBill && roomStay && <FolioDialog stayId={roomStay.id} onClose={() => setRoomBill(false)} />}
       {toast && (
         <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-[60] bg-foreground text-background px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-sm font-medium">
           <CheckCircle2 className="w-4 h-4 text-success" /> {toast}
@@ -705,6 +774,10 @@ function POS() {
       )}
     </StaffShell>
   );
+}
+
+function DebtRow({ k, v }: { k: React.ReactNode; v: number }) {
+  return <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-3 py-2"><span className="min-w-0 break-words text-muted-foreground">{k}</span><span data-no-translate className="shrink-0 font-medium">{formatTZS(v)}</span></div>;
 }
 
 function TenderPicker({ tender, onChange }: { tender: Tender; onChange: (t: Tender) => void }) {

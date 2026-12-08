@@ -1,22 +1,23 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { BedDouble, LogOut, UserPlus, Crown, Plus, Clock, MonitorSmartphone } from "lucide-react";
+import { BedDouble, LogOut, UserPlus, Crown, Plus, Clock, MonitorSmartphone, Building2, Pencil } from "lucide-react";
 import { useStore, type HotelStay } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { AccessDenied } from "@/components/access-denied";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { FolioDialog } from "@/components/hotel/folio-dialog";
 import { HotelField } from "@/components/hotel/form-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GuestRegisterForm } from "@/components/hotel/guest-register-form";
-import { canCheckOut, canManageHotel, departuresDue, folio, hasRooms, activeMembership, type RoomStatus } from "@/lib/hotel";
+import { canCheckOut, canManageHotel, departuresDue, folio, hasRooms, activeMembership, buildingStats, buildingOf, DAY, type RoomStatus } from "@/lib/hotel";
 
-const TABS = ["rooms", "departures", "register", "members"] as const;
+const TABS = ["rooms", "departures", "register", "members", "buildings"] as const;
+const PERIODS = [7, 30, 90] as const;
 type Tab = (typeof TABS)[number];
 
 export const Route = createFileRoute("/hotel")({
-  validateSearch: (s: Record<string, unknown>): { tab: Tab } => ({ tab: (TABS as readonly string[]).includes(String(s["tab"])) ? (s["tab"] as Tab) : "rooms" }),
+  validateSearch: (s: Record<string, unknown>): { tab: Tab; days?: number } => ({ tab: (TABS as readonly string[]).includes(String(s["tab"])) ? (s["tab"] as Tab) : "rooms", ...((PERIODS as readonly number[]).includes(Number(s["days"])) ? { days: Number(s["days"]) } : {}) }),
   component: HotelPage,
   head: () => ({ meta: [
     { title: "Rooms & guests — BitePay Staff" },
@@ -38,7 +39,7 @@ const STATUS: Record<RoomStatus, { label: string; cls: string }> = {
 function HotelPage() {
   const { currentUser, sessionReady, store } = useStore();
   const navigate = useNavigate();
-  const { tab } = Route.useSearch();
+  const { tab, days } = Route.useSearch();
   useEffect(() => {
     if (sessionReady && !currentUser) navigate({ to: "/" });
     else if (currentUser && currentUser.role !== "staff") navigate({ to: "/dashboard" });
@@ -46,6 +47,7 @@ function HotelPage() {
   if (!currentUser || currentUser.role !== "staff") return null;
   if (!hasRooms(store?.business_type)) return <StaffShell active="hotel"><AccessDenied feature="Rooms & guests (hotel business type)" /></StaffShell>;
   if (!canCheckOut(currentUser.staff_role)) return <StaffShell active="hotel"><AccessDenied feature="Rooms & guests" /></StaffShell>;
+  const manage = canManageHotel(currentUser.staff_role);
 
   return (
     <StaffShell active="hotel">
@@ -55,16 +57,18 @@ function HotelPage() {
           <Button asChild variant="outline" className="h-11 shrink-0"><Link to="/guest-register" aria-label="Guest kiosk" title="Guest kiosk"><MonitorSmartphone className="w-4 h-4" /><span className="hidden sm:inline">Guest kiosk</span></Link></Button>
         </div>
         <Tabs value={tab} onValueChange={(v) => navigate({ to: "/hotel", search: { tab: v as Tab } })}>
-          <TabsList className="w-full grid grid-cols-4 h-auto gap-1">
+          <TabsList className={`w-full grid h-auto gap-1 ${manage ? "grid-cols-5" : "grid-cols-4"}`}>
             <TabsTrigger value="rooms" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><BedDouble className="w-4 h-4" />Rooms</TabsTrigger>
             <TabsTrigger value="departures" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><LogOut className="w-4 h-4" />Check-outs</TabsTrigger>
             <TabsTrigger value="register" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><UserPlus className="w-4 h-4" />Check-in</TabsTrigger>
             <TabsTrigger value="members" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><Crown className="w-4 h-4" />Members</TabsTrigger>
+            {manage && <TabsTrigger value="buildings" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><Building2 className="w-4 h-4" />Buildings</TabsTrigger>}
           </TabsList>
           <TabsContent value="rooms"><RoomsTab /></TabsContent>
           <TabsContent value="departures"><DeparturesTab /></TabsContent>
           <TabsContent value="register"><section className="max-w-3xl py-3 sm:py-5"><h2 className="text-lg font-semibold mb-4">Guest details</h2><GuestRegisterForm /></section></TabsContent>
           <TabsContent value="members"><MembersTab /></TabsContent>
+          {manage && <TabsContent value="buildings"><BuildingsTab days={days ?? 30} onDays={(d) => navigate({ to: "/hotel", search: { tab: "buildings", days: d } })} /></TabsContent>}
         </Tabs>
       </div>
     </StaffShell>
@@ -75,6 +79,8 @@ function RoomsTab() {
   const { hotelRooms, hotelStays, saveRoom, setRoomStatus, currentUser } = useStore();
   const manage = canManageHotel(currentUser?.staff_role);
   const [no, setNo] = useState(""); const [type, setType] = useState("Standard"); const [rate, setRate] = useState(0); const [msg, setMsg] = useState("");
+  const [place, setPlace] = useState(""); const [editId, setEditId] = useState<string | null>(null);
+  const places = useMemo(() => Array.from(new Set(hotelRooms.map((r) => r.building).filter((b): b is string => !!b))).sort(), [hotelRooms]);
   const [open, setOpen] = useState<HotelStay | null>(null);
   const counts = useMemo(() => hotelRooms.reduce<Record<string, number>>((a, r) => ({ ...a, [r.status]: (a[r.status] ?? 0) + 1 }), {}), [hotelRooms]);
   const stayFor = (roomId: string) => hotelStays.find((s) => s.room_id === roomId && s.status === "checked_in");
@@ -89,21 +95,30 @@ function RoomsTab() {
           const s = stayFor(r.id); const bal = s ? folio(s).balance : 0;
           return (
             <div key={r.id} className={`min-w-0 rounded-lg border p-3 space-y-2 ${STATUS[r.status].cls}`}>
-              <div className="min-w-0"><span className="block text-lg font-bold break-words">{r.room_no}</span><span className="block text-xs text-muted-foreground break-words">{r.room_type}</span></div>
+              <div className="min-w-0"><span className="block text-lg font-bold break-words">{r.room_no}</span><span data-no-translate className="block text-xs text-muted-foreground break-words">{r.room_type}{r.building ? ` · ${r.building}` : ""}</span></div>
               <div className="text-xs">{STATUS[r.status].label}</div>
               {s ? <Button variant="ghost" type="button" onClick={() => setOpen(s)} aria-label={`Open folio for ${s.guest_name}`} className="w-full h-auto min-h-12 flex-col items-start text-left text-xs bg-background/70 rounded-md p-2 min-w-0 whitespace-normal"><span data-no-translate className="font-medium break-words text-left">{s.guest_name}</span><span className="break-words">{bal > 0 ? `Owes ${bal.toLocaleString()}` : "Paid up"}</span></Button>
                 : r.status === "cleaning" || r.status === "maintenance" ? <Button size="sm" variant="outline" className="w-full min-h-11 h-auto text-xs whitespace-normal" onClick={() => setRoomStatus(r.id, "available")}>Mark ready</Button>
                 : manage ? <Button size="sm" variant="ghost" className="w-full min-h-11 h-auto text-xs whitespace-normal" onClick={() => setRoomStatus(r.id, "maintenance")}>Maintenance</Button> : null}
+              {manage && <Button size="sm" variant="ghost" className="w-full min-h-11 h-auto text-xs whitespace-normal" aria-label={`Edit room ${r.room_no}`} onClick={() => { setEditId(r.id); setNo(r.room_no); setType(r.room_type); setRate(r.nightly_rate); setPlace(r.building ?? ""); setMsg(""); }}><Pencil className="w-3.5 h-3.5" />Edit</Button>}
             </div>
           );
         })}
       </div>
-      {manage && <div className="border-t pt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-end">
-        <HotelField label="Room number"><Input aria-label="Room number" placeholder="Room no. e.g. 101" value={no} onChange={(e) => setNo(e.target.value)} className="h-12" /></HotelField>
-        <HotelField label="Room type"><Input aria-label="Room type" placeholder="Type" value={type} onChange={(e) => setType(e.target.value)} className="h-12" /></HotelField>
-        <HotelField label="Nightly rate"><Input aria-label="Nightly rate" type="number" min={0} inputMode="numeric" placeholder="Rate per night" value={rate || ""} onChange={(e) => setRate(Math.max(0, Number(e.target.value) || 0))} className="h-12" /></HotelField>
-        <Button className="h-12" onClick={() => { const r = saveRoom({ room_no: no, room_type: type, nightly_rate: rate }); setMsg(r.ok ? `Room ${no} added` : r.reason); if (r.ok) setNo(""); }}><Plus className="w-4 h-4" />Add room</Button>
-        {msg && <p className="text-sm text-muted-foreground sm:col-span-2 lg:col-span-4" role="status">{msg}</p>}
+      {manage && <div className="border-t pt-5 space-y-3">
+        <h2 className="font-bold">{editId ? "Edit room" : "Add a room"}</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
+          <HotelField label="Building name"><Input aria-label="Building name" list="hotel-buildings" placeholder="e.g. Block A" value={place} onChange={(e) => setPlace(e.target.value)} className="h-12" /><datalist id="hotel-buildings">{places.map((b) => <option key={b} value={b} />)}</datalist></HotelField>
+          <HotelField label="Room number"><Input aria-label="Room number" placeholder="Room no. e.g. 101" value={no} onChange={(e) => setNo(e.target.value)} className="h-12" /></HotelField>
+          <HotelField label="Room type"><Input aria-label="Room type" placeholder="Type" value={type} onChange={(e) => setType(e.target.value)} className="h-12" /></HotelField>
+          <HotelField label="Nightly rate"><Input aria-label="Nightly rate" type="number" min={0} inputMode="numeric" placeholder="Rate per night" value={rate || ""} onChange={(e) => setRate(Math.max(0, Number(e.target.value) || 0))} className="h-12" /></HotelField>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-[auto_auto_minmax(0,1fr)] items-center">
+          <Button className="h-12" onClick={() => { const r = saveRoom({ ...(editId ? { id: editId } : {}), room_no: no, room_type: type, building: place, nightly_rate: rate }); setMsg(r.ok ? "Room saved" : r.reason); if (r.ok) { setNo(""); setEditId(null); } }}><Plus className="w-4 h-4" />{editId ? "Save room" : "Add room"}</Button>
+          {editId && <Button variant="ghost" className="h-12" onClick={() => { setEditId(null); setNo(""); setMsg(""); }}>Cancel</Button>}
+          {msg && <p className="text-sm text-muted-foreground" role="status">{msg}</p>}
+        </div>
+        <p className="text-xs text-muted-foreground">The building name lets you compare which building brings in the most guests and money.</p>
       </div>}
       {open && <FolioDialog stayId={open.id} onClose={() => setOpen(null)} />}
     </div>
@@ -142,58 +157,6 @@ function StayRow({ stay, balance, overdue, onOpen }: { stay: HotelStay; balance:
     </li>
   );
 }
-
-function FolioDialog({ stayId, onClose }: { stayId: string; onClose: () => void }) {
-  const { hotelStays, addFolioCharge, payFolio, checkOutGuest, grantLateCheckout, currentUser, store } = useStore();
-  const stay = hotelStays.find((s) => s.id === stayId);
-  const [label, setLabel] = useState(""); const [amt, setAmt] = useState(0);
-  const [pay, setPay] = useState(0); const [tender, setTender] = useState<"cash" | "mobile">("cash"); const [ref, setRef] = useState("");
-  const [msg, setMsg] = useState("");
-  if (!stay) return null;
-  const f = folio(stay); const cur = store?.currency ?? "TZS"; const sup = canManageHotel(currentUser?.staff_role);
-  const out = (override: boolean) => { const r = checkOutGuest(stay.id, override); if (r.ok) onClose(); else setMsg(r.reason); };
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="w-[calc(100%-1.5rem)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-lg p-4 sm:p-6 data-[state=open]:animate-none data-[state=closed]:animate-none">
-        <div className="pr-6 min-w-0"><DialogTitle className="text-lg font-bold leading-snug break-words">Room {stay.room_no} · {stay.guest_name}</DialogTitle><DialogDescription className="text-xs mt-2 break-words">{stay.phone} · ID {stay.id_number}{stay.email ? ` · ${stay.email}` : ""}{stay.status === "checked_out" ? " · Checked out" : ""}</DialogDescription></div>
-        <dl className="rounded-xl border divide-y text-sm">
-          <Line k={`Room: ${f.nights} night(s) × ${stay.nightly_rate.toLocaleString()}`} v={f.room} />
-          {stay.charges.map((c) => <Line key={c.id} k={c.label} v={c.amount} />)}
-          {stay.payments.map((p) => <Line key={p.id} k={`Paid · ${p.tender === "mobile" ? "Mobile/Lipa" : "Cash"}${p.reference ? ` ${p.reference}` : ""}`} v={-p.amount} />)}
-          <div className="flex justify-between p-3 font-bold"><dt>Balance</dt><dd>{cur} {f.balance.toLocaleString()}</dd></div>
-        </dl>
-        {stay.status === "checked_in" && <>
-          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_7rem_auto] items-end gap-2">
-            <HotelField label="Charge description"><Input aria-label="Charge description" placeholder="Charge e.g. Laundry" value={label} onChange={(e) => setLabel(e.target.value)} className="h-11" /></HotelField>
-            <HotelField label="Charge amount"><Input aria-label="Charge amount" type="number" min={0} inputMode="numeric" value={amt || ""} onChange={(e) => setAmt(Number(e.target.value) || 0)} className="h-11" /></HotelField>
-            <Button variant="outline" className="h-11 w-full sm:w-auto" onClick={() => { const r = addFolioCharge(stay.id, label, amt); setMsg(r.ok ? "Charge added" : r.reason); if (r.ok) { setLabel(""); setAmt(0); } }}>Add</Button>
-          </div>
-          {f.balance > 0 && <div className="space-y-2 rounded-xl border p-3">
-            <div className="font-medium text-sm">Take payment</div>
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant={tender === "cash" ? "default" : "outline"} className="h-11" onClick={() => setTender("cash")}>Cash</Button>
-              <Button variant={tender === "mobile" ? "default" : "outline"} className="h-11" onClick={() => setTender("mobile")}>Mobile / Lipa</Button>
-            </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-              <HotelField label="Payment amount"><Input aria-label="Payment amount" type="number" min={0} inputMode="numeric" value={pay || ""} placeholder={String(f.balance)} onChange={(e) => setPay(Number(e.target.value) || 0)} className="h-11" /></HotelField>
-              <Button variant="outline" className="h-11" onClick={() => setPay(f.balance)}>Full</Button>
-            </div>
-            {tender === "mobile" && <HotelField label="Payment reference"><Input aria-label="Payment reference" placeholder="Lipa / mobile reference" value={ref} onChange={(e) => setRef(e.target.value)} className="h-11" /></HotelField>}
-            <Button className="w-full h-11" onClick={() => { const r = payFolio(stay.id, pay || f.balance, tender, ref); setMsg(r.ok ? "Payment recorded" : r.reason); if (r.ok) { setPay(0); setRef(""); } }}>Record payment</Button>
-          </div>}
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Button className="h-12" disabled={f.balance > 0} onClick={() => out(false)}>Check out</Button>
-            {sup && <Button variant="outline" className="h-12" onClick={() => { const r = grantLateCheckout(stay.id, 3); setMsg(r.ok ? "Late check-out allowed for 3 hours" : r.reason); }}>Allow late check-out</Button>}
-            {sup && f.balance > 0 && <Button variant="destructive" className="h-auto min-h-12 whitespace-normal sm:col-span-2" onClick={() => out(true)}>Force check-out with balance (supervisor)</Button>}
-          </div>
-        </>}
-        {msg && <p className="text-sm text-muted-foreground" role="status">{msg}</p>}
-        <Button variant="ghost" className="w-full min-h-11" onClick={onClose}>Close</Button>
-      </DialogContent>
-    </Dialog>
-  );
-}
-function Line({ k, v }: { k: string; v: number }) { return <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 p-3"><dt className="min-w-0 break-words">{k}</dt><dd className="shrink-0">{v.toLocaleString()}</dd></div>; }
 
 function MembersTab() {
   const { membershipPackages, members, saveMembershipPackage, sellMembership, currentUser, store } = useStore();
@@ -240,3 +203,42 @@ function MembersTab() {
     </div>
   );
 }
+
+function BuildingsTab({ days, onDays }: { days: number; onDays: (d: number) => void }) {
+  const { hotelRooms, hotelStays, store } = useStore();
+  const cur = store?.currency ?? "TZS";
+  const [now] = useState(() => Date.now());
+  const rows = useMemo(() => buildingStats(hotelRooms, hotelStays, now - days * DAY, now), [hotelRooms, hotelStays, days, now]);
+  const top = Math.max(1, ...rows.map((r) => r.collected));
+  const unnamed = hotelRooms.filter((r) => !r.building).length;
+  return (
+    <div className="mt-3 space-y-4 min-w-0">
+      <div className="grid grid-cols-1 min-[480px]:grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+        <div className="min-w-0"><h2 className="font-bold">Compare buildings</h2><p className="text-sm text-muted-foreground">Guests, nights and money for stays that began in this period.</p></div>
+        <div className="grid grid-cols-3 gap-1 p-1 bg-muted rounded-xl" role="group" aria-label="Period">{PERIODS.map((d) => <button key={d} type="button" aria-pressed={days === d} onClick={() => onDays(d)} className={`h-10 px-3 rounded-lg text-sm font-semibold ${days === d ? "bg-background shadow-sm" : "text-muted-foreground"}`}><span data-no-translate>{d}</span> <span>days</span></button>)}</div>
+      </div>
+      {rows.length === 0 && <p className="text-sm text-muted-foreground bg-surface border rounded-xl p-4">No rooms yet.</p>}
+      <ul className="grid gap-3 lg:grid-cols-2">
+        {rows.map((r, i) => (
+          <li key={r.building} className={`min-w-0 rounded-2xl border-2 bg-surface p-4 space-y-3 ${i === 0 && r.stays > 0 ? "border-primary" : "border-border"}`}>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+              <div className="min-w-0 flex items-center gap-2"><Building2 className="w-5 h-5 shrink-0 text-primary" /><span className="font-bold text-lg truncate">{r.building === buildingOf(null) ? r.building : <span data-no-translate>{r.building}</span>}</span></div>
+              {i === 0 && r.stays > 0 && rows.length > 1 && <span className="shrink-0 rounded-full bg-primary text-primary-foreground text-xs font-bold px-2.5 py-1">Busiest</span>}
+            </div>
+            <div className="h-2 rounded-full bg-muted overflow-hidden"><div className="h-full bg-primary rounded-full" style={{ width: `${Math.round((r.collected / top) * 100)}%` }} /></div>
+            <dl className="grid grid-cols-2 min-[480px]:grid-cols-3 gap-2 text-sm">
+              <Stat k="Guests checked in" v={String(r.stays)} />
+              <Stat k="Nights sold" v={String(r.nights)} />
+              <Stat k="Rooms in use now" v={`${r.occupied} / ${r.rooms} (${r.occupancy}%)`} />
+              <Stat k="Money collected" v={`${cur} ${r.collected.toLocaleString()}`} />
+              <Stat k="Total billed" v={`${cur} ${r.billed.toLocaleString()}`} />
+              <Stat k="Still owed" v={`${cur} ${Math.max(0, r.billed - r.collected).toLocaleString()}`} />
+            </dl>
+          </li>
+        ))}
+      </ul>
+      {unnamed > 0 && <p className="text-sm rounded-lg border border-warning/40 bg-warning/10 p-3"><b data-no-translate>{unnamed}</b> <span>room(s) have no building name yet. Open Rooms, tap Edit on each room and add its building.</span></p>}
+    </div>
+  );
+}
+function Stat({ k, v }: { k: string; v: string }) { return <div className="min-w-0 rounded-lg bg-muted/60 p-2.5"><dt className="text-xs text-muted-foreground">{k}</dt><dd data-no-translate className="font-semibold break-words">{v}</dd></div>; }

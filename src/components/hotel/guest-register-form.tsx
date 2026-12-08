@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScanLine, CheckCircle2 } from "lucide-react";
 import { useStore } from "@/lib/store";
-import type { IdType } from "@/lib/hotel";
+import { buildingOf, canCheckOut, type IdType } from "@/lib/hotel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HotelField as Field } from "./form-field";
@@ -10,10 +10,17 @@ import { IdScannerModal } from "./id-scanner-modal";
 const ID_TYPES: { v: IdType; l: string }[] = [{ v: "nida", l: "National ID (NIDA)" }, { v: "passport", l: "Passport" }, { v: "driving", l: "Driving licence" }, { v: "voter", l: "Voter ID" }, { v: "other", l: "Other" }];
 
 /** Guest check-in form used by reception and the guest self-registration kiosk. */
-export function GuestRegisterForm({ selfService = false, onDone }: { selfService?: boolean; onDone?: () => void }) {
-  const { hotelRooms, registerGuest, store } = useStore();
+type PayNow = "later" | "deposit" | "full";
+export function GuestRegisterForm({ selfService = false, roomId, onDone }: { selfService?: boolean; roomId?: string; onDone?: () => void }) {
+  const { hotelRooms, registerGuest, store, currentUser } = useStore();
+  const desk = !selfService && canCheckOut(currentUser?.staff_role);
+  const [arrived, setArrived] = useState("");
+  const [payNow, setPayNow] = useState<PayNow>("later");
+  const [deposit, setDeposit] = useState(0);
+  const [tender, setTender] = useState<"cash" | "mobile">("cash");
+  const [payRef, setPayRef] = useState("");
   const free = hotelRooms.filter((r) => r.status === "available");
-  const empty = { guest_name: "", phone: "", id_type: "nida" as IdType, id_number: "", email: "", occupation: "", nationality: "", room_id: "", guests: 1, nights: 1 };
+  const empty = { guest_name: "", phone: "", id_type: "nida" as IdType, id_number: "", email: "", occupation: "", nationality: "", room_id: roomId ?? "", guests: 1, nights: 1 };
   const [f, setF] = useState(empty);
   const [scan, setScan] = useState(false);
   const [err, setErr] = useState("");
@@ -24,8 +31,13 @@ export function GuestRegisterForm({ selfService = false, onDone }: { selfService
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
-    const r = registerGuest({ ...f, self_registered: selfService });
+    const cost = (room?.nightly_rate ?? 0) * f.nights;
+    const amount = payNow === "full" ? cost : payNow === "deposit" ? deposit : 0;
+    if (desk && payNow === "deposit" && amount <= 0) { setErr("Enter the deposit amount"); return; }
+    const at = desk && arrived ? new Date(arrived).getTime() : NaN;
+    const r = registerGuest({ ...f, self_registered: selfService, ...(Number.isFinite(at) ? { check_in_at: at } : {}), ...(desk && amount > 0 ? { advance: { amount, tender, ...(payRef.trim() ? { reference: payRef.trim() } : {}) } } : {}) });
     if (!r.ok) { setErr(r.reason); return; }
+    setPayNow("later"); setDeposit(0); setPayRef(""); setArrived("");
     setDone(`${f.guest_name} — Room ${room?.room_no ?? ""}`); setF(empty); onDone?.();
   };
 
@@ -51,7 +63,7 @@ export function GuestRegisterForm({ selfService = false, onDone }: { selfService
         <Field label="Room *">
           <select aria-label="Room" value={f.room_id} onChange={(e) => set("room_id", e.target.value)} className="h-12 w-full min-w-0 rounded-md border bg-background px-3">
             <option value="">{free.length ? "Choose a room…" : "No rooms available"}</option>
-            {free.map((r) => <option key={r.id} value={r.id}>Room {r.room_no} · {r.room_type} · {cur} {r.nightly_rate.toLocaleString()}/night</option>)}
+            {free.map((r) => <option key={r.id} value={r.id}>Room {r.room_no} · {r.building ? `${buildingOf(r)} · ` : ""}{r.room_type} · {cur} {r.nightly_rate.toLocaleString()}/night</option>)}
           </select>
         </Field>
         <div className="grid grid-cols-2 gap-3">
@@ -59,6 +71,19 @@ export function GuestRegisterForm({ selfService = false, onDone }: { selfService
           <Field label="Guests"><Input aria-label="Guests" type="number" min={1} inputMode="numeric" value={f.guests} onChange={(e) => set("guests", Math.max(1, Math.floor(Number(e.target.value) || 1)))} className="h-12" /></Field>
         </div>
       </div>
+      {desk && <Field label="Check-in time"><Input aria-label="Check-in time" type="datetime-local" value={arrived} onChange={(e) => setArrived(e.target.value)} className="h-12" /><span className="block mt-1 text-xs font-normal text-muted-foreground">Leave empty if the guest is arriving now.</span></Field>}
+      {desk && <fieldset className="rounded-xl border-2 border-success/40 p-3 sm:p-4 space-y-3">
+        <legend className="px-1 text-sm font-semibold">Payment now</legend>
+        <div className="grid grid-cols-3 gap-1.5 p-1 bg-muted rounded-xl" role="group" aria-label="Payment now">
+          {([["later", "Not yet paid"], ["deposit", "Deposit"], ["full", "Paid in full"]] as const).map(([v, l]) => <button key={v} type="button" aria-pressed={payNow === v} onClick={() => setPayNow(v)} className={`min-h-11 px-1 rounded-lg text-xs sm:text-sm font-semibold leading-tight ${payNow === v ? "bg-background shadow-sm" : "text-muted-foreground"}`}>{l}</button>)}
+        </div>
+        {payNow !== "later" && <div className="grid gap-3 sm:grid-cols-2">
+          {payNow === "deposit" && <Field label="Deposit amount"><Input aria-label="Deposit amount" type="number" min={0} inputMode="numeric" value={deposit || ""} onChange={(e) => setDeposit(Math.max(0, Number(e.target.value) || 0))} className="h-12" /></Field>}
+          <Field label="Paid by"><select aria-label="Paid by" value={tender} onChange={(e) => setTender(e.target.value as "cash" | "mobile")} className="h-12 w-full min-w-0 rounded-md border bg-background px-3"><option value="cash">Cash</option><option value="mobile">Mobile / Lipa</option></select></Field>
+          {tender === "mobile" && <Field label="Payment reference"><Input aria-label="Payment reference" placeholder="Lipa / mobile reference" value={payRef} onChange={(e) => setPayRef(e.target.value)} className="h-12" /></Field>}
+        </div>}
+        {room && payNow !== "later" && room.nightly_rate > 0 && <p className="text-sm text-muted-foreground"><span>Nights paid for:</span> <b data-no-translate>{Math.min(f.nights, Math.floor((payNow === "full" ? room.nightly_rate * f.nights : deposit) / room.nightly_rate))} / {f.nights}</b></p>}
+      </fieldset>}
       <details className="rounded-xl border p-4">
         <summary className="cursor-pointer font-medium">Optional details</summary>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 mt-4">
