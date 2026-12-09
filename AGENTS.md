@@ -47,3 +47,5 @@
 - Safe custody (supervisor→owner) derives expected safe cash from closed-shift drops minus out-of-shift cash expenses, bank deposits and owner handovers (safe-custody); owner handovers need the owner's PIN and move custody, not revenue.
 - Kitchen staff log shared cooked pots (cooked-availability derives dish plates from pot portions); extra pots add to open ones instead of replacing them, so rush top-ups never lose remaining portions.
 - Kitchen cooks only via manager pot recipes (no manual pot/raw form) so stock follows official ratios.
+- Room-service bills are unpaid orders linked by room_stay_id and mirrored as folio charges; folio payments settle those orders first (allocateFolioPayment) and only the remainder becomes a room sale, so revenue and cash are never counted twice.
+- Hotel nights are the booked nights plus one per day past check-out grace (nightsFor); check-in screens (POS board, Rooms page, kiosk) share GuestRegisterForm and FolioDialog so billing stays identical.

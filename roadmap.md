@@ -118,3 +118,10 @@
 ## New requests (Nov 10)
 - [x] Supplier pack (crate/carton/box…) and pieces-per-pack on Raw Materials, edit action included
 - [x] Raw Materials screen redesigned: summary tiles, search + status filter, ledger table, phone cards
+
+## Hotel front desk on POS (Dec 6)
+- [x] Rooms section on POS beside Food/Drinks: room board, building filter, quick check-in with check-in time, nights and paid / deposit / not yet paid
+- [x] Room service bill switch on the POS bill: pick guest room, see all debts, charge to room
+- [x] Room bill with pay-all-and-check-out from POS
+- [x] Building name on rooms (add + edit) and Buildings comparison for supervisor/owner
+- [ ] Try with a real cashier account, a real Lipa payment and the receipt printer (needs live staff access)
