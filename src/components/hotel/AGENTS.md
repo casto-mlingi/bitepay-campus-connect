@@ -1,2 +1,4 @@
 - Hospitality forms use HotelField for persistent, associated labels and minimum-width-safe controls; this keeps fields readable after entry on phones.
 - Keep staff navigation in its own scroll row, not beside the brand and account actions, so tablet controls cannot crowd page content.
+- Room-service bills are unpaid orders linked by room_stay_id and mirrored as folio charges; folio payments settle those orders first (allocateFolioPayment) and only the remainder becomes a room sale, so revenue and cash are never counted twice.
+- Hotel nights are the booked nights plus one per day past check-out grace (nightsFor); check-in screens (POS board, Rooms page, kiosk) share GuestRegisterForm and FolioDialog so billing stays identical.
