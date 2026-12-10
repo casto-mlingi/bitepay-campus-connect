@@ -1,18 +1,20 @@
 import { useState } from "react";
-import { ScanLine, CheckCircle2 } from "lucide-react";
+import { ScanLine, CheckCircle2, UserCheck, AlertTriangle } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { buildingOf, canCheckOut, type IdType } from "@/lib/hotel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HotelField as Field } from "./form-field";
 import { IdScannerModal } from "./id-scanner-modal";
+import { guestMatch } from "@/lib/guest-register";
+import { formatNida, readableDate } from "@/lib/nida-ocr";
 
 const ID_TYPES: { v: IdType; l: string }[] = [{ v: "nida", l: "National ID (NIDA)" }, { v: "passport", l: "Passport" }, { v: "driving", l: "Driving licence" }, { v: "voter", l: "Voter ID" }, { v: "other", l: "Other" }];
 
 /** Guest check-in form used by reception and the guest self-registration kiosk. */
 type PayNow = "later" | "deposit" | "full";
 export function GuestRegisterForm({ selfService = false, roomId, onDone }: { selfService?: boolean; roomId?: string; onDone?: () => void }) {
-  const { hotelRooms, registerGuest, store, currentUser } = useStore();
+  const { hotelRooms, hotelStays, registerGuest, store, currentUser } = useStore();
   const desk = !selfService && canCheckOut(currentUser?.staff_role);
   const [arrived, setArrived] = useState("");
   const [payNow, setPayNow] = useState<PayNow>("later");
@@ -20,11 +22,18 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
   const [tender, setTender] = useState<"cash" | "mobile">("cash");
   const [payRef, setPayRef] = useState("");
   const free = hotelRooms.filter((r) => r.status === "available");
-  const empty = { guest_name: "", phone: "", id_type: "nida" as IdType, id_number: "", email: "", occupation: "", nationality: "", room_id: roomId ?? "", guests: 1, nights: 1 };
+  const empty = { guest_name: "", phone: "", id_type: "nida" as IdType, id_number: "", email: "", occupation: "", nationality: "", room_id: roomId ?? "", guests: 1, nights: 1, given_names: "", last_name: "", dob: "", sex: "" as "" | "M" | "F", id_expiry: "" };
   const [f, setF] = useState(empty);
   const [scan, setScan] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
+  const [ref, setRef] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [allowDup, setAllowDup] = useState(false);
+  const [more, setMore] = useState(false);
+  const match = guestMatch(hotelStays, f.id_number);
+  const earlier = match.visits.filter((v) => v.status === "checked_out");
+  const today = new Date().toISOString().slice(0, 10);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
   const room = free.find((r) => r.id === f.room_id);
   const cur = store?.currency ?? "TZS";
@@ -35,9 +44,12 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
     const amount = payNow === "full" ? cost : payNow === "deposit" ? deposit : 0;
     if (desk && payNow === "deposit" && amount <= 0) { setErr("Enter the deposit amount"); return; }
     const at = desk && arrived ? new Date(arrived).getTime() : NaN;
-    const r = registerGuest({ ...f, self_registered: selfService, ...(Number.isFinite(at) ? { check_in_at: at } : {}), ...(desk && amount > 0 ? { advance: { amount, tender, ...(payRef.trim() ? { reference: payRef.trim() } : {}) } } : {}) });
+    if (!consent) { setErr("Ask the guest to agree to their ID details being kept"); return; }
+    const { sex, dob, id_expiry, given_names, last_name, ...base } = f;
+    const r = registerGuest({ ...base, consent, ...(desk && allowDup ? { allow_duplicate: true } : {}), ...(given_names ? { given_names } : {}), ...(last_name ? { last_name } : {}), ...(dob ? { dob } : {}), ...(sex ? { sex } : {}), ...(id_expiry ? { id_expiry } : {}), self_registered: selfService, ...(Number.isFinite(at) ? { check_in_at: at } : {}), ...(desk && amount > 0 ? { advance: { amount, tender, ...(payRef.trim() ? { reference: payRef.trim() } : {}) } } : {}) });
     if (!r.ok) { setErr(r.reason); return; }
     setPayNow("later"); setDeposit(0); setPayRef(""); setArrived("");
+    setRef(r.value.reg_no); setConsent(false); setAllowDup(false); setMore(false);
     setDone(`${f.guest_name} — Room ${room?.room_no ?? ""}`); setF(empty); onDone?.();
   };
 
@@ -46,6 +58,7 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
       <CheckCircle2 className="w-14 h-14 text-primary mx-auto" />
       <h2 className="text-xl font-bold">Checked in</h2>
       <p className="text-muted-foreground">{done}. {selfService ? "Please collect your key at reception." : ""}</p>
+      {ref && <p className="text-sm"><span>Registration number:</span> <b data-no-translate className="font-mono">{ref}</b></p>}
       <Button className="h-12" onClick={() => setDone("")}>Register another guest</Button>
     </div>
   );
@@ -59,7 +72,7 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
         <Field label="ID type *">
           <select aria-label="ID type" value={f.id_type} onChange={(e) => set("id_type", e.target.value as IdType)} className="h-12 w-full min-w-0 rounded-md border bg-background px-3">{ID_TYPES.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}</select>
         </Field>
-        <Field label="ID / passport number *"><Input aria-label="ID or passport number" value={f.id_number} onChange={(e) => set("id_number", e.target.value)} className="h-12" /></Field>
+        <Field label="ID / passport number *"><Input aria-label="ID or passport number" value={f.id_number} onChange={(e) => { set("id_number", e.target.value); setAllowDup(false); }} onBlur={() => { if (f.id_type === "nida") set("id_number", formatNida(f.id_number)); }} className="h-12" /></Field>
         <Field label="Room *">
           <select aria-label="Room" value={f.room_id} onChange={(e) => set("room_id", e.target.value)} className="h-12 w-full min-w-0 rounded-md border bg-background px-3">
             <option value="">{free.length ? "Choose a room…" : "No rooms available"}</option>
@@ -71,6 +84,16 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
           <Field label="Guests"><Input aria-label="Guests" type="number" min={1} inputMode="numeric" value={f.guests} onChange={(e) => set("guests", Math.max(1, Math.floor(Number(e.target.value) || 1)))} className="h-12" /></Field>
         </div>
       </div>
+      {match.active && <div role="alert" className="rounded-xl border-2 border-destructive/40 bg-destructive/10 p-3 space-y-2 text-sm">
+        <p className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 font-medium"><AlertTriangle className="w-4 h-4 mt-0.5 text-destructive" /><span><span>This guest is already checked in. Room:</span> <b data-no-translate>{match.active.room_no}</b></span></p>
+        {desk && <label className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2"><input type="checkbox" className="mt-1 h-4 w-4" checked={allowDup} onChange={(e) => setAllowDup(e.target.checked)} /><span>The same guest is taking another room</span></label>}
+      </div>}
+      {!match.active && earlier.length > 0 && (desk && match.last ? <div className="rounded-xl border-2 border-primary/40 bg-primary/5 p-3 space-y-2 text-sm">
+        <p className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 font-semibold"><UserCheck className="w-4 h-4 mt-0.5 text-primary" /><span><span>Returning guest. Earlier stays:</span> <b data-no-translate>{earlier.length}</b></span></p>
+        <p className="text-muted-foreground"><b data-no-translate className="text-foreground">{match.last.guest_name}</b> · <span>Last stay:</span> <span data-no-translate>{new Date(match.last.check_in_at).toLocaleDateString()} · {match.last.room_no}</span></p>
+        <Button type="button" variant="outline" className="h-11 w-full sm:w-auto whitespace-normal" onClick={() => { const l = match.last; if (!l) return; setF((p) => ({ ...p, guest_name: p.guest_name || l.guest_name, phone: l.phone, email: l.email ?? p.email, occupation: l.occupation ?? p.occupation, nationality: l.nationality ?? p.nationality, given_names: p.given_names || (l.given_names ?? ""), last_name: p.last_name || (l.last_name ?? ""), dob: p.dob || (l.dob ?? ""), sex: p.sex || (l.sex ?? ""), id_expiry: p.id_expiry || (l.id_expiry ?? "") })); setMore(true); }}>Fill saved phone and details</Button>
+      </div> : <p className="rounded-xl border-2 border-primary/40 bg-primary/5 p-3 text-sm font-medium">Welcome back.</p>)}
+      {f.id_expiry !== "" && f.id_expiry < today && <p role="alert" className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm"><AlertTriangle className="w-4 h-4 mt-0.5 text-destructive" /><span><span>This ID card has expired.</span> <span data-no-translate>{readableDate(f.id_expiry)}</span></span></p>}
       {desk && <Field label="Check-in time"><Input aria-label="Check-in time" type="datetime-local" value={arrived} onChange={(e) => setArrived(e.target.value)} className="h-12" /><span className="block mt-1 text-xs font-normal text-muted-foreground">Leave empty if the guest is arriving now.</span></Field>}
       {desk && <fieldset className="rounded-xl border-2 border-success/40 p-3 sm:p-4 space-y-3">
         <legend className="px-1 text-sm font-semibold">Payment now</legend>
@@ -84,18 +107,25 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
         </div>}
         {room && payNow !== "later" && room.nightly_rate > 0 && <p className="text-sm text-muted-foreground"><span>Nights paid for:</span> <b data-no-translate>{Math.min(f.nights, Math.floor((payNow === "full" ? room.nightly_rate * f.nights : deposit) / room.nightly_rate))} / {f.nights}</b></p>}
       </fieldset>}
-      <details className="rounded-xl border p-4">
+      <details className="rounded-xl border p-4" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
         <summary className="cursor-pointer font-medium">Optional details</summary>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 mt-4">
           <Field label="Email"><Input aria-label="Email" type="email" value={f.email} onChange={(e) => set("email", e.target.value)} className="h-12" /></Field>
           <Field label="Work / occupation"><Input aria-label="Work or occupation" value={f.occupation} onChange={(e) => set("occupation", e.target.value)} className="h-12" /></Field>
           <Field label="Nationality"><Input aria-label="Nationality" value={f.nationality} onChange={(e) => set("nationality", e.target.value)} className="h-12" /></Field>
+          <Field label="Date of birth"><Input aria-label="Date of birth" type="date" max={today} value={f.dob} onChange={(e) => set("dob", e.target.value)} className="h-12" /></Field>
+          <Field label="Sex"><select aria-label="Sex" value={f.sex} onChange={(e) => set("sex", e.target.value as "" | "M" | "F")} className="h-12 w-full min-w-0 rounded-md border bg-background px-3"><option value="">—</option><option value="M">Male</option><option value="F">Female</option></select></Field>
+          <Field label="ID expiry date"><Input aria-label="ID expiry date" type="date" value={f.id_expiry} onChange={(e) => set("id_expiry", e.target.value)} className="h-12" /></Field>
         </div>
       </details>
       {room && <p className="text-sm bg-muted rounded-lg p-3">Estimated room cost: <b>{cur} {(room.nightly_rate * f.nights).toLocaleString()}</b> for {f.nights} night{f.nights > 1 ? "s" : ""}. Check-out is at 11:00 and only the cashier can check you out.</p>}
+      <label className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-xl border p-3 text-sm">
+        <input type="checkbox" aria-label="Guest agrees" className="mt-0.5 h-5 w-5" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+        <span>{selfService ? "I agree that the hotel keeps my ID details in its guest register." : "The guest agrees that the hotel keeps their ID details in its guest register."}</span>
+      </label>
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
       <Button type="submit" className="w-full h-14 text-base font-semibold">Check in</Button>
-      {scan && <IdScannerModal onClose={() => setScan(false)} onScan={(r) => { setScan(false); setF((p) => ({ ...p, ...(r.name ? { guest_name: r.name } : {}), ...(r.id_number ? { id_number: r.id_number } : {}), ...(r.id_type ? { id_type: r.id_type } : {}) })); }} />}
+      {scan && <IdScannerModal onClose={() => setScan(false)} onScan={(r) => { setScan(false); setAllowDup(false); if (r.dob || r.sex || r.id_expiry) setMore(true); setF((p) => ({ ...p, ...(r.name ? { guest_name: r.name } : {}), ...(r.id_number ? { id_number: r.id_number } : {}), ...(r.id_type ? { id_type: r.id_type } : {}), ...(r.given_names ? { given_names: r.given_names } : {}), ...(r.last_name ? { last_name: r.last_name } : {}), ...(r.dob ? { dob: r.dob } : {}), ...(r.sex ? { sex: r.sex } : {}), ...(r.id_expiry ? { id_expiry: r.id_expiry } : {}) })); }} />}
     </form>
   );
 }

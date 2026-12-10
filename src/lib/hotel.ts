@@ -11,6 +11,10 @@ export type HotelStay = {
   id: string; store_id: string; room_id: string; room_no: string; building?: string;
   guest_name: string; phone: string; id_type: IdType; id_number: string;
   email?: string; occupation?: string; nationality?: string;
+  /** Read from the guest's ID card and confirmed by staff. Dates are YYYY-MM-DD. */
+  given_names?: string; last_name?: string; dob?: string; sex?: "M" | "F"; id_expiry?: string;
+  /** Registration reference given to the guest, who registered them, and when the guest agreed to their ID details being kept. */
+  reg_no?: string; registered_by?: string; consent_at?: number;
   guests: number; nightly_rate: number;
   check_in_at: number; expected_check_out_at: number;
   status: "checked_in" | "checked_out";

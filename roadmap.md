@@ -1,5 +1,13 @@
 # Roadmap
 
+## Smart Guest Registration (NIDA scan, Dec 10)
+- [x] Read NIDA number, names, birth date, sex and expiry with staff review, flags for doubtful fields, and no guessing.
+- [x] Camera frame with the colour guide, light/focus hints, automatic and manual reading, photo upload.
+- [x] Consent, returning-guest lookup, duplicate warning, registration number and Guests register with hidden ID numbers.
+- [x] 212 tests; in-app check with the sample card as a camera feed read all six fields and completed check-in.
+- [ ] Try real NIDA cards on a phone and adjust line positions (blocked: needs physical cards; only the owner's sample picture was available).
+- [ ] Not built: saving the signature picture, back-of-card scan, access log for opened ID numbers, automatic deletion after a set time, official NIDA verification (needs an authorised service).
+
 ## Hospitality device layouts
 - [x] Preserve all existing screens and improve shared staff navigation on phone, tablet and desktop.
 - [x] Make hotel rooms, guest registration, folios, memberships, tables and settings fit narrow screens with readable labels.

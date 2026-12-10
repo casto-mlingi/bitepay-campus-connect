@@ -7,6 +7,8 @@ export type { StaffDebtPayment } from "./staff-debts";
 import { safeBalance, validMovement, type SafeMovement } from "./safe-custody";
 import { canCheckOut, canManageHotel, checkOutBlock, folio, validateRegistration, allocateFolioPayment, plannedCheckOut, checkInTime, DAY, type HotelRoom, type HotelStay, type BuffetRate, type MembershipPackage, type Member, type RoomStatus, type IdType } from "./hotel";
 export type { HotelRoom, HotelStay, BuffetRate, MembershipPackage, Member } from "./hotel";
+import { duplicateBlock, guestRef } from "./guest-register";
+import { formatNida } from "./nida-ocr";
 export type { SafeMovement } from "./safe-custody";
 import { cashSettlement, walletSettlement, validWalletPayout, debtSince } from "./pos-payments";
 import { billBalance, dueDate, validPayment, type Vendor, type VendorPayment } from "./payables";
@@ -825,7 +827,7 @@ type Ctx = {
   members: Member[];
   saveRoom: (input: { id?: string; room_no: string; room_type: string; building?: string; nightly_rate: number }) => Ok | Fail;
   setRoomStatus: (id: string, status: RoomStatus) => Ok | Fail;
-  registerGuest: (input: { room_id: string; guest_name: string; phone: string; id_type: IdType; id_number: string; email?: string; occupation?: string; nationality?: string; guests: number; nights: number; self_registered?: boolean; check_in_at?: number; advance?: { amount: number; tender: "cash" | "mobile"; reference?: string } }) => Ok | Fail;
+  registerGuest: (input: { room_id: string; guest_name: string; phone: string; id_type: IdType; id_number: string; email?: string; occupation?: string; nationality?: string; guests: number; nights: number; self_registered?: boolean; check_in_at?: number; advance?: { amount: number; tender: "cash" | "mobile"; reference?: string }; given_names?: string; last_name?: string; dob?: string; sex?: "M" | "F"; id_expiry?: string; consent?: boolean; allow_duplicate?: boolean }) => Ok<{ reg_no: string }> | Fail;
   addFolioCharge: (stayId: string, label: string, amount: number) => Ok | Fail;
   payFolio: (stayId: string, amount: number, tender: "cash" | "mobile", reference?: string) => Ok | Fail;
   chargeToRoom: (input: { stayId: string; items: OrderItem[]; kitchen_note?: string; waiter_id?: string }) => SaleResult;
@@ -2763,6 +2765,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!currentStoreId || currentUser?.role !== "staff") return { ok: false, reason: "Open this screen on a signed-in staff device" };
       const err = validateRegistration(input);
       if (err) return { ok: false, reason: err };
+      if (!input.consent) return { ok: false, reason: "Ask the guest to agree to their ID details being kept" };
+      const mine = hotelStays.filter((x) => x.store_id === currentStoreId);
+      const dup = duplicateBlock(mine, input.id_number, !!input.allow_duplicate && !input.self_registered && canCheckOut(currentUser?.staff_role));
+      if (dup) return { ok: false, reason: dup };
       const room = hotelRooms.find((r) => r.id === input.room_id && r.store_id === currentStoreId);
       if (!room || room.status !== "available") return { ok: false, reason: "That room is not available" };
       const now = Date.now();
@@ -2779,16 +2785,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!res.ok) return res;
         payments.push({ id: res.order.id, amount: amt, tender: adv.tender, ...(adv.reference?.trim() ? { reference: adv.reference.trim() } : {}), at: now, ...(currentUser?.full_name ? { by_name: currentUser.full_name } : {}) });
       }
+      const stayId = crypto.randomUUID();
+      const reg_no = guestRef(stayId, now);
+      const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+      const dob = day(input.dob), idExpiry = day(input.id_expiry);
       const stay: HotelStay = {
-        id: crypto.randomUUID(), store_id: currentStoreId, room_id: room.id, room_no: room.room_no, ...(room.building ? { building: room.building } : {}),
-        guest_name: input.guest_name.trim(), phone: input.phone.trim(), id_type: input.id_type, id_number: input.id_number.trim(),
+        id: stayId, store_id: currentStoreId, room_id: room.id, room_no: room.room_no, ...(room.building ? { building: room.building } : {}),
+        guest_name: input.guest_name.trim(), phone: input.phone.trim(), id_type: input.id_type, id_number: input.id_type === "nida" ? formatNida(input.id_number) : input.id_number.trim(),
+        ...(input.given_names?.trim() ? { given_names: input.given_names.trim() } : {}), ...(input.last_name?.trim() ? { last_name: input.last_name.trim() } : {}),
+        ...(dob ? { dob } : {}), ...(input.sex === "M" || input.sex === "F" ? { sex: input.sex } : {}), ...(idExpiry ? { id_expiry: idExpiry } : {}),
+        reg_no, consent_at: now, ...(currentUser?.full_name ? { registered_by: currentUser.full_name } : {}),
         ...(input.email?.trim() ? { email: input.email.trim() } : {}), ...(input.occupation?.trim() ? { occupation: input.occupation.trim() } : {}), ...(input.nationality?.trim() ? { nationality: input.nationality.trim() } : {}),
         guests: Math.max(1, Math.floor(input.guests || 1)), nightly_rate: room.nightly_rate, check_in_at: arrived, expected_check_out_at: checkout,
         status: "checked_in", ...(input.self_registered ? { self_registered: true } : {}), charges: [], payments, created_at: now, updated_at: now,
       };
       setHotelStays((prev) => [stay, ...prev]);
       setHotelRooms((prev) => prev.map((r) => r.id === room.id ? { ...r, status: "occupied", updated_at: now } : r));
-      return { ok: true };
+      return { ok: true, value: { reg_no } };
     },
     addFolioCharge(stayId, label, amount) {
       if (!currentStoreId || !can("pos.sell")) return { ok: false, reason: "Not allowed" };

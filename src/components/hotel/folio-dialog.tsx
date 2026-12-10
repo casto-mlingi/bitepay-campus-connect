@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { HotelField } from "./form-field";
+import { maskId } from "@/lib/guest-register";
 import { bookingStatus, canCheckOut, canManageHotel, folio, nightsCovered, type BookingStatus } from "@/lib/hotel";
 
 const PAID: Record<BookingStatus, { label: string; cls: string }> = {
@@ -69,7 +70,7 @@ export function FolioDialog({ stayId, onClose, onRoomService }: { stayId: string
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <PaidBadge status={bookingStatus(stay)} />
-            <span>ID <span data-no-translate>{stay.id_number}</span></span>
+            <span>ID <span data-no-translate>{sup ? stay.id_number : maskId(stay.id_number)}</span></span>
             {stay.late_checkout_until && stay.late_checkout_until > Date.now() && <span>Late check-out allowed</span>}
           </div>
           <dl className="rounded-xl border divide-y text-sm">

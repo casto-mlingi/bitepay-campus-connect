@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { BedDouble, LogOut, UserPlus, Crown, Plus, Clock, MonitorSmartphone, Building2, Pencil } from "lucide-react";
+import { BedDouble, LogOut, UserPlus, Crown, Plus, Clock, MonitorSmartphone, Building2, Pencil, ContactRound } from "lucide-react";
 import { useStore, type HotelStay } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { AccessDenied } from "@/components/access-denied";
@@ -10,18 +10,21 @@ import { FolioDialog } from "@/components/hotel/folio-dialog";
 import { HotelField } from "@/components/hotel/form-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GuestRegisterForm } from "@/components/hotel/guest-register-form";
+import { GuestRegisterTab } from "@/components/hotel/guest-register-tab";
+import type { GuestPeriod } from "@/lib/guest-register";
 import { canCheckOut, canManageHotel, departuresDue, folio, hasRooms, activeMembership, buildingStats, buildingOf, DAY, type RoomStatus } from "@/lib/hotel";
 
-const TABS = ["rooms", "departures", "register", "members", "buildings"] as const;
+const TABS = ["rooms", "departures", "register", "guests", "members", "buildings"] as const;
+const GUEST_PERIODS: readonly string[] = ["today", "week", "month", "all"];
 const PERIODS = [7, 30, 90] as const;
 type Tab = (typeof TABS)[number];
 
 export const Route = createFileRoute("/hotel")({
-  validateSearch: (s: Record<string, unknown>): { tab: Tab; days?: number } => ({ tab: (TABS as readonly string[]).includes(String(s["tab"])) ? (s["tab"] as Tab) : "rooms", ...((PERIODS as readonly number[]).includes(Number(s["days"])) ? { days: Number(s["days"]) } : {}) }),
+  validateSearch: (s: Record<string, unknown>): { tab: Tab; days?: number; q?: string; period?: GuestPeriod } => ({ tab: (TABS as readonly string[]).includes(String(s["tab"])) ? (s["tab"] as Tab) : "rooms", ...((PERIODS as readonly number[]).includes(Number(s["days"])) ? { days: Number(s["days"]) } : {}), ...(typeof s["q"] === "string" && s["q"] ? { q: s["q"].slice(0, 60) } : {}), ...(GUEST_PERIODS.includes(String(s["period"])) ? { period: s["period"] as GuestPeriod } : {}) }),
   component: HotelPage,
   head: () => ({ meta: [
     { title: "Rooms & guests — BitePay Staff" },
-    { name: "description", content: "Room board, guest check-in with ID scan, departures queue and membership packages." },
+    { name: "description", content: "Room board, guest check-in with NIDA card scan, guest register, departures queue and membership packages." },
     { property: "og:title", content: "Rooms & guests — BitePay Staff" },
     { property: "og:description", content: "Run hotel rooms, guest folios, check-outs and memberships." },
     { property: "og:type", content: "website" },
@@ -39,7 +42,7 @@ const STATUS: Record<RoomStatus, { label: string; cls: string }> = {
 function HotelPage() {
   const { currentUser, sessionReady, store } = useStore();
   const navigate = useNavigate();
-  const { tab, days } = Route.useSearch();
+  const { tab, days, q, period } = Route.useSearch();
   useEffect(() => {
     if (sessionReady && !currentUser) navigate({ to: "/" });
     else if (currentUser && currentUser.role !== "staff") navigate({ to: "/dashboard" });
@@ -57,16 +60,18 @@ function HotelPage() {
           <Button asChild variant="outline" className="h-11 shrink-0"><Link to="/guest-register" aria-label="Guest kiosk" title="Guest kiosk"><MonitorSmartphone className="w-4 h-4" /><span className="hidden sm:inline">Guest kiosk</span></Link></Button>
         </div>
         <Tabs value={tab} onValueChange={(v) => navigate({ to: "/hotel", search: { tab: v as Tab } })}>
-          <TabsList className={`w-full grid h-auto gap-1 ${manage ? "grid-cols-5" : "grid-cols-4"}`}>
+          <TabsList className={`w-full grid h-auto gap-1 grid-cols-3 ${manage ? "sm:grid-cols-6" : "sm:grid-cols-5"}`}>
             <TabsTrigger value="rooms" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><BedDouble className="w-4 h-4" />Rooms</TabsTrigger>
             <TabsTrigger value="departures" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><LogOut className="w-4 h-4" />Check-outs</TabsTrigger>
             <TabsTrigger value="register" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><UserPlus className="w-4 h-4" />Check-in</TabsTrigger>
+            <TabsTrigger value="guests" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><ContactRound className="w-4 h-4" />Guests</TabsTrigger>
             <TabsTrigger value="members" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><Crown className="w-4 h-4" />Members</TabsTrigger>
             {manage && <TabsTrigger value="buildings" className="min-w-0 min-h-14 sm:min-h-12 px-1 py-2 flex-col sm:flex-row gap-1 text-xs sm:text-sm whitespace-normal leading-tight"><Building2 className="w-4 h-4" />Buildings</TabsTrigger>}
           </TabsList>
           <TabsContent value="rooms"><RoomsTab /></TabsContent>
           <TabsContent value="departures"><DeparturesTab /></TabsContent>
           <TabsContent value="register"><section className="max-w-3xl py-3 sm:py-5"><h2 className="text-lg font-semibold mb-4">Guest details</h2><GuestRegisterForm /></section></TabsContent>
+          <TabsContent value="guests"><GuestRegisterTab q={q ?? ""} period={period ?? "month"} onScan={() => navigate({ to: "/hotel", search: { tab: "register" } })} onFilter={(f) => navigate({ to: "/hotel", replace: true, search: { tab: "guests", period: f.period, ...(f.q ? { q: f.q } : {}) } })} /></TabsContent>
           <TabsContent value="members"><MembersTab /></TabsContent>
           {manage && <TabsContent value="buildings"><BuildingsTab days={days ?? 30} onDays={(d) => navigate({ to: "/hotel", search: { tab: "buildings", days: d } })} /></TabsContent>}
         </Tabs>

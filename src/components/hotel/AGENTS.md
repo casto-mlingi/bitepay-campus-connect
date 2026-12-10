@@ -2,3 +2,6 @@
 - Keep staff navigation in its own scroll row, not beside the brand and account actions, so tablet controls cannot crowd page content.
 - Room-service bills are unpaid orders linked by room_stay_id and mirrored as folio charges; folio payments settle those orders first (allocateFolioPayment) and only the remainder becomes a room sale, so revenue and cash are never counted twice.
 - Hotel nights are the booked nights plus one per day past check-out grace (nightsFor); check-in screens (POS board, Rooms page, kiosk) share GuestRegisterForm and FolioDialog so billing stays identical.
+- NIDA card reading is pure text rules in nida-ocr (parse, second-read regions, flags); the scanner modal only captures and shows them, so reading rules stay testable without a camera. Unread fields stay empty and second-read values are always flagged.
+- Guest identity is the ID number (guest-register idKey): returning-guest lookup, duplicate check-in warning and register counts all derive from stays, with no separate guest table to drift.
+- Lists and the folio show ID numbers through maskId; only supervisors/owners reveal a full number. ID pictures and signatures are never stored.
