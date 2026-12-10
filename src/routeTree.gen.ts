@@ -28,6 +28,7 @@ import { Route as MenuRouteImport } from './routes/menu'
 import { Route as MyPerformanceRouteImport } from './routes/my-performance'
 import { Route as PosRouteImport } from './routes/pos'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as RefundRouteImport } from './routes/refund'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as ShiftRouteImport } from './routes/shift'
@@ -36,6 +37,7 @@ import { Route as StoresRouteImport } from './routes/stores'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as TablesRouteImport } from './routes/tables'
 import { Route as TeamRouteImport } from './routes/team'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TopupRouteImport } from './routes/topup'
 import { Route as TopupsRouteImport } from './routes/topups'
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known/assetlinks[.]json'
@@ -141,6 +143,11 @@ const PrivacyRoute = PrivacyRouteImport.update({
   path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RefundRoute = RefundRouteImport.update({
+  id: '/refund',
+  path: '/refund',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -179,6 +186,11 @@ const TablesRoute = TablesRouteImport.update({
 const TeamRoute = TeamRouteImport.update({
   id: '/team',
   path: '/team',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TopupRoute = TopupRouteImport.update({
@@ -248,6 +260,7 @@ export interface FileRoutesByFullPath {
   '/my-performance': typeof MyPerformanceRoute
   '/pos': typeof PosRoute
   '/privacy': typeof PrivacyRoute
+  '/refund': typeof RefundRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/shift': typeof ShiftRoute
@@ -256,6 +269,7 @@ export interface FileRoutesByFullPath {
   '/support': typeof SupportRoute
   '/tables': typeof TablesRoute
   '/team': typeof TeamRoute
+  '/terms': typeof TermsRoute
   '/topup': typeof TopupRoute
   '/topups': typeof TopupsRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
@@ -286,6 +300,7 @@ export interface FileRoutesByTo {
   '/my-performance': typeof MyPerformanceRoute
   '/pos': typeof PosRoute
   '/privacy': typeof PrivacyRoute
+  '/refund': typeof RefundRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/shift': typeof ShiftRoute
@@ -294,6 +309,7 @@ export interface FileRoutesByTo {
   '/support': typeof SupportRoute
   '/tables': typeof TablesRoute
   '/team': typeof TeamRoute
+  '/terms': typeof TermsRoute
   '/topup': typeof TopupRoute
   '/topups': typeof TopupsRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
@@ -325,6 +341,7 @@ export interface FileRoutesById {
   '/my-performance': typeof MyPerformanceRoute
   '/pos': typeof PosRoute
   '/privacy': typeof PrivacyRoute
+  '/refund': typeof RefundRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/shift': typeof ShiftRoute
@@ -333,6 +350,7 @@ export interface FileRoutesById {
   '/support': typeof SupportRoute
   '/tables': typeof TablesRoute
   '/team': typeof TeamRoute
+  '/terms': typeof TermsRoute
   '/topup': typeof TopupRoute
   '/topups': typeof TopupsRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
@@ -365,6 +383,7 @@ export interface FileRouteTypes {
     | '/my-performance'
     | '/pos'
     | '/privacy'
+    | '/refund'
     | '/settings'
     | '/setup'
     | '/shift'
@@ -373,6 +392,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/tables'
     | '/team'
+    | '/terms'
     | '/topup'
     | '/topups'
     | '/.well-known/assetlinks.json'
@@ -403,6 +423,7 @@ export interface FileRouteTypes {
     | '/my-performance'
     | '/pos'
     | '/privacy'
+    | '/refund'
     | '/settings'
     | '/setup'
     | '/shift'
@@ -411,6 +432,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/tables'
     | '/team'
+    | '/terms'
     | '/topup'
     | '/topups'
     | '/.well-known/assetlinks.json'
@@ -441,6 +463,7 @@ export interface FileRouteTypes {
     | '/my-performance'
     | '/pos'
     | '/privacy'
+    | '/refund'
     | '/settings'
     | '/setup'
     | '/shift'
@@ -449,6 +472,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/tables'
     | '/team'
+    | '/terms'
     | '/topup'
     | '/topups'
     | '/.well-known/assetlinks.json'
@@ -480,6 +504,7 @@ export interface RootRouteChildren {
   MyPerformanceRoute: typeof MyPerformanceRoute
   PosRoute: typeof PosRoute
   PrivacyRoute: typeof PrivacyRoute
+  RefundRoute: typeof RefundRoute
   SettingsRoute: typeof SettingsRoute
   SetupRoute: typeof SetupRoute
   ShiftRoute: typeof ShiftRoute
@@ -488,6 +513,7 @@ export interface RootRouteChildren {
   SupportRoute: typeof SupportRoute
   TablesRoute: typeof TablesRoute
   TeamRoute: typeof TeamRoute
+  TermsRoute: typeof TermsRoute
   TopupRoute: typeof TopupRoute
   TopupsRoute: typeof TopupsRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
@@ -634,6 +660,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/refund': {
+      id: '/refund'
+      path: '/refund'
+      fullPath: '/refund'
+      preLoaderRoute: typeof RefundRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -688,6 +721,13 @@ declare module '@tanstack/react-router' {
       path: '/team'
       fullPath: '/team'
       preLoaderRoute: typeof TeamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/topup': {
@@ -776,6 +816,7 @@ const rootRouteChildren: RootRouteChildren = {
   MyPerformanceRoute: MyPerformanceRoute,
   PosRoute: PosRoute,
   PrivacyRoute: PrivacyRoute,
+  RefundRoute: RefundRoute,
   SettingsRoute: SettingsRoute,
   SetupRoute: SetupRoute,
   ShiftRoute: ShiftRoute,
@@ -784,6 +825,7 @@ const rootRouteChildren: RootRouteChildren = {
   SupportRoute: SupportRoute,
   TablesRoute: TablesRoute,
   TeamRoute: TeamRoute,
+  TermsRoute: TermsRoute,
   TopupRoute: TopupRoute,
   TopupsRoute: TopupsRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,

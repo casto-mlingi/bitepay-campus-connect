@@ -355,4 +355,6 @@ export const FR_APP: Record<string, string> = {
   "Compare with the passport.": "Comparez avec le passeport.",
   "Compare with the licence.": "Comparez avec le permis.",
   "Only one of the two dates was read. Compare with the licence.": "Une seule des deux dates a été lue. Comparez avec le permis.",
+  "Terms": "Conditions",
+  "Refunds": "Remboursements",
 };

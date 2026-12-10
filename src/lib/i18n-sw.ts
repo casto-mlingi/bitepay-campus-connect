@@ -349,4 +349,6 @@ export const SW_APP: Record<string, string> = {
   "Compare with the passport.": "Linganisha na pasipoti.",
   "Compare with the licence.": "Linganisha na leseni.",
   "Only one of the two dates was read. Compare with the licence.": "Tarehe moja tu kati ya mbili imesomeka. Linganisha na leseni.",
+  "Terms": "Masharti",
+  "Refunds": "Marejesho ya pesa",
 };

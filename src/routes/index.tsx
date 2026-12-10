@@ -232,10 +232,12 @@ function HomePage() {
             <span className="font-semibold text-foreground">BitePay</span>
             <span>© {new Date().getFullYear()}</span>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
             <Link to="/admin" className="inline-flex items-center gap-1 hover:text-foreground"><ShieldCheck className="w-3.5 h-3.5" /> Admin</Link>
             <Link to="/support" className="inline-flex items-center gap-1 hover:text-foreground"><LifeBuoy className="w-3.5 h-3.5" /> Support</Link>
             <Link to="/privacy" className="inline-flex items-center gap-1 hover:text-foreground">Privacy</Link>
+            <Link to="/terms" className="inline-flex items-center gap-1 hover:text-foreground">Terms</Link>
+            <Link to="/refund" className="inline-flex items-center gap-1 hover:text-foreground">Refunds</Link>
             <Link to="/login" className="inline-flex items-center gap-1 hover:text-foreground">Sign in</Link>
           </div>
         </div>
