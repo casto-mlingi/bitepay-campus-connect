@@ -111,7 +111,7 @@ function DocScannerModal({ type, switcher, onClose, onScan }: { type: DocType; s
 
   const onQr = useCallback((decoded: string): boolean => {
     const found = parseVoterQr(decoded);
-    if (!found.found) { setError("This QR code is not from a voter card. Point the camera at the code on the voter card."); return false; }
+    if (!found.found) { setError(found.reviewMessage ?? "This QR code is not from a voter card. Point the camera at the code on the voter card."); return false; }
     show(found, null, decoded);
     return true;
   }, [show]);
@@ -241,6 +241,7 @@ function DocScannerModal({ type, switcher, onClose, onScan }: { type: DocType; s
 
         {reviewing && <div className="space-y-3">
           <p className="text-sm text-muted-foreground">Compare each line with the document and correct anything that is wrong. Empty lines could not be read.</p>
+          {scan.reviewMessage && <p role="alert" className="text-sm text-destructive">{scan.reviewMessage}</p>}
           {shot && <div className="relative w-full overflow-hidden rounded-lg border" style={{ aspectRatio: `${shot.width} / ${shot.height}` }}>
             <img src={shot.url} alt="The document as it was read, with the values that were found marked" className="absolute inset-0 w-full h-full" />
             {shot.boxes.map((b) => <span key={b.key} aria-hidden className="absolute rounded-xs" style={{ left: `${(b.x / shot.width) * 100}%`, top: `${(b.y / shot.height) * 100}%`, width: `${(b.w / shot.width) * 100}%`, height: `${(b.h / shot.height) * 100}%`, outline: `2px solid ${b.color}`, outlineOffset: "2px" }} />)}

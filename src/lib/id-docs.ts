@@ -8,7 +8,7 @@ import type { IdType } from "./hotel";
 
 export type DocType = "passport" | "voter" | "driving";
 export type DocField = { value: string; state: FieldState; note?: string; /** Text as printed, used to mark the value on the picture. */ raw?: string; /** Reader confidence, 0 to 100. */ confidence?: number };
-export type DocScan = { found: boolean; fields: Record<string, DocField> };
+export type DocScan = { found: boolean; fields: Record<string, DocField>; reviewMessage?: string; metadata?: { qrTimestamp: string } };
 export type DocFieldDef = { key: string; label: string; kind: "text" | "date" | "sex"; color: string };
 /** What a scanned document hands to guest registration. Only fields the document carries are set. */
 export type GuestScan = {
@@ -88,21 +88,36 @@ function wordRun(text: string, stop: Set<string>, max: number, shape = /^[A-Z][A
 const AUTHORITY_WORD = /^[A-Z][A-Z'’-]+$/;
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (c) => c.toUpperCase()).replace(/\s+/g, " ").trim();
 
-/* ---------- Tanzanian voter card: the QR code carries nine values separated by semicolons ---------- */
+/* ---------- Tanzanian voter card: eight personal values, a voter number and optional QR metadata ---------- */
 
-const VOTER_KEYS = ["first_name", "second_name", "last_name", "sex", "dob", "region", "district", "ward", "number"] as const;
-export const isVoterNumber = (s: string) => /^T[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{3}[-\s]?\d$/i.test(s.trim());
+const VOTER_KEYS = ["first_name", "second_name", "last_name", "sex", "dob", "region", "district", "ward"] as const;
+export const isVoterNumber = (s: string) => /^T-\d{4}-\d{4}-\d{3}-\d$/.test(s.trim());
+const QR_TIMESTAMP = /^\d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2}$/i;
+const VOTER_REVIEW = "Please review the voter card details. The QR format is incomplete or unrecognized; check all nine fields against the card.";
 
-/** First name; second name; last name; sex; date of birth; home region; district or council; ward; voter number. */
+/** The first eight values are personal fields; find the unique voter number, never infer it from its position. */
 export function parseVoterQr(text: string, today = todayIso()): DocScan {
   const parts = text.trim().split(";").map((p) => p.trim());
   const fields = blank("voter");
-  const number = parts[8] ?? "", born = parseCardDate(parts[4] ?? "");
-  if (parts.length < 9 || !(isVoterNumber(number) || born)) return { found: false, fields };
-  VOTER_KEYS.forEach((k, i) => { const v = parts[i] ?? ""; if (v) fields[k] = { value: v, state: "ok" }; });
+  const numbers = parts.filter(isVoterNumber);
+  const dob = parts[4] ?? "";
+  const born = /^\d{2}([/-])\d{2}\1\d{4}$/.test(dob) ? parseCardDate(dob) : null;
+  if (parts.length < 9 || !(numbers.length || born)) return { found: false, fields, reviewMessage: VOTER_REVIEW };
+  VOTER_KEYS.forEach((k, i) => {
+    const v = parts[i] ?? "";
+    if (v && !isVoterNumber(v) && !QR_TIMESTAMP.test(v)) fields[k] = { value: v, state: "ok" };
+  });
   fields["dob"] = born ? { value: born, state: born <= today ? "ok" : "check" } : missing();
-  if (number && !isVoterNumber(number)) fields["number"] = { value: number, state: "check", note: "This does not look like a voter number. Compare with the card." };
-  return { found: true, fields };
+  const number = numbers.length === 1 ? numbers[0] : undefined;
+  if (number) fields["number"] = { value: number, state: "ok" };
+  const extra = parts.slice(8);
+  const timestamps = extra.filter((p) => QR_TIMESTAMP.test(p));
+  const qrTimestamp = timestamps.length === 1 ? timestamps[0] : undefined;
+  const recognized = (parts.length === 9 || parts.length === 10)
+    && extra.every((p) => isVoterNumber(p) || QR_TIMESTAMP.test(p))
+    && timestamps.length <= 1;
+  const complete = recognized && number != null && DOC_FIELDS.voter.every((f) => fields[f.key]?.state === "ok");
+  return { found: true, fields, ...(!complete ? { reviewMessage: VOTER_REVIEW } : {}), ...(qrTimestamp ? { metadata: { qrTimestamp } } : {}) };
 }
 
 /* ---------- International passport: machine-readable lines first, printed labels for the rest ---------- */

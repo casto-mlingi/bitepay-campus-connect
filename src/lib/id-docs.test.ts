@@ -17,11 +17,51 @@ test("voter card QR code maps its nine values in order", () => {
   assert.equal(g.residence, "BANGWE, MANISPAA YA KIGOMA UJIJI, KIGOMA"); assert.equal(g.id_details?.["sex_on_id"], "ME"); assert.equal(g.id_expiry, undefined);
 });
 
+test("voter Format A fills all nine guest fields with a slash-separated birth date", () => {
+  const r = parseVoterQr("BAHATI;JOHN;FEDHA;KE;01/01/1998;KIGOMA;MANISPAA YA KIGOMA UJIJI;BANGWE;T-1308-3986-121-0", TODAY);
+  assert.deepEqual(values(r), { first_name: "BAHATI", second_name: "JOHN", last_name: "FEDHA", sex: "KE", dob: "1998-01-01", region: "KIGOMA", district: "MANISPAA YA KIGOMA UJIJI", ward: "BANGWE", number: "T-1308-3986-121-0" });
+  assert.equal(r.reviewMessage, undefined);
+  assert.equal(guestFromDoc("voter", values(r)).id_number, "T-1308-3986-121-0");
+});
+
+test("voter Format B separates QR timestamp from all nine guest fields", () => {
+  const r = parseVoterQr("CASTO;ALOYCE;MLINGI;ME;04-02-1994;ARUSHA;WILAYA YA ARUSHA;OLMOTONYI;20-Jul-19 13:14:11;T-6093-1194-842-8", TODAY);
+  assert.deepEqual(values(r), { first_name: "CASTO", second_name: "ALOYCE", last_name: "MLINGI", sex: "ME", dob: "1994-02-04", region: "ARUSHA", district: "WILAYA YA ARUSHA", ward: "OLMOTONYI", number: "T-6093-1194-842-8" });
+  assert.equal(r.reviewMessage, undefined);
+  assert.deepEqual(r.metadata, { qrTimestamp: "20-Jul-19 13:14:11" });
+  const g = guestFromDoc("voter", values(r));
+  assert.equal(g.id_number, "T-6093-1194-842-8"); assert.equal(g.dob, "1994-02-04");
+  assert.equal(g.id_issue, undefined); assert.equal(g.id_details?.["qrTimestamp"], undefined);
+});
+
+test("voter number detection is independent of timestamp order", () => {
+  const r = parseVoterQr("CASTO;ALOYCE;MLINGI;ME;04-02-1994;ARUSHA;WILAYA YA ARUSHA;OLMOTONYI;T-6093-1194-842-8;20-Jul-19 13:14:11", TODAY);
+  assert.equal(val(r, "number"), "T-6093-1194-842-8"); assert.equal(r.reviewMessage, undefined);
+});
+
+test("missing or malformed voter numbers never become timestamps or guesses", () => {
+  for (const extra of ["20-Jul-19 13:14:11", "T-6093-1194-842", "T609311948428", "T-6093-1194-842-8;T-1308-3986-121-0", "unexpected;T-6093-1194-842-8"]) {
+    const r = parseVoterQr(`CASTO;ALOYCE;MLINGI;ME;04-02-1994;ARUSHA;WILAYA YA ARUSHA;OLMOTONYI;${extra}`, TODAY);
+    assert.equal(typeof r.reviewMessage, "string");
+    if (extra !== "unexpected;T-6093-1194-842-8") assert.equal(val(r, "number"), "");
+    assert.equal(val(r, "first_name"), "CASTO");
+  }
+});
+
+test("invalid, future and timestamp birth dates require review", () => {
+  for (const dob of ["31/02/1990", "31-02-1990", "01-01-2099", "20-Jul-19 13:14:11"]) {
+    const r = parseVoterQr(`ASHA;JANE;JUMA;KE;${dob};DODOMA;DODOMA;WARD;T-1000-2000-300-4`, TODAY);
+    assert.equal(typeof r.reviewMessage, "string"); assert.notEqual(state(r, "dob"), "ok");
+    assert.equal(val(r, "number"), "T-1000-2000-300-4");
+  }
+});
+
 test("a QR code that is not a voter card is refused, and empty values stay empty", () => {
   assert.equal(parseVoterQr("https://example.com/pay?x=1", TODAY).found, false);
   assert.equal(parseVoterQr("BITEPAY:customer:123", TODAY).found, false);
   const r = parseVoterQr("ASHA;;JUMA;KE;31/02/1990;DODOMA;;;T-1000-2000-300-4", TODAY);
   assert.equal(r.found, true); assert.equal(state(r, "second_name"), "missing"); assert.equal(state(r, "dob"), "missing");
+  assert.equal(typeof r.reviewMessage, "string");
   assert.equal(guestFromDoc("voter", values(r)).sex, "F");
 });
 
