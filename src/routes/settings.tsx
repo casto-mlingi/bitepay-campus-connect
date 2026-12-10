@@ -4,6 +4,12 @@ import { DEFAULT_RETAIL_MARKUP, DEFAULT_FOOD_MARGIN, DEFAULT_FOOD_FLOOR } from "
 import { LipaNumbersManager } from "@/components/lipa-numbers";
 import { waiterPaymentMode, type WaiterPaymentMode } from "@/lib/business-rules";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { CreditCard } from "lucide-react";
+import { CARD_PRICE_USD, CARD_PRICE_ID, CARD_RANK, type CardPlan } from "@/lib/card-billing";
+import { getCardBilling, changeCardPlan, openCardPortal } from "@/lib/payments.functions";
+import { getPaddleEnvironment, cardPaymentsConfigured, openCardCheckout } from "@/lib/paddle";
+import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
 import { useEffect, useState } from "react";
 import { Settings as SettingsIcon, Save, Store as StoreIcon, Sparkles, ArrowUpRight, Clock, Smartphone, X, CheckCircle2 } from "lucide-react";
 import { useStore, PLAN_LABEL, PLAN_PRICE, PLAN_FEATURES, BILLING_LIPA, formatTZS, type SubscriptionPlan } from "@/lib/store";
@@ -32,11 +38,26 @@ export const Route = createFileRoute("/settings")({
 });
 
 function SettingsPage() {
-  const { currentUser, sessionReady, store, can, updateStore, subscriptionDaysLeft, submitSubscriptionPayment, subscriptionPayments, stores } = useStore();
+  const { currentUser, sessionReady, store, can, updateStore, subscriptionDaysLeft, submitSubscriptionPayment, subscriptionPayments, stores, sync } = useStore();
   const navigate = useNavigate();
   const [toast, setToast] = useState("");
   const [showPlans, setShowPlans] = useState(false);
   const [payPlan, setPayPlan] = useState<SubscriptionPlan | null>(null);
+  const [card, setCard] = useState<CardBilling>(null);
+  const [changeTo, setChangeTo] = useState<CardPlan | null>(null);
+  const [cardBusy, setCardBusy] = useState(false);
+  const fetchCard = useServerFn(getCardBilling);
+  const changePlan = useServerFn(changeCardPlan);
+  const openPortal = useServerFn(openCardPortal);
+  const cardReady = cardPaymentsConfigured();
+  const isOwner = can("settings.manage");
+  const storeId = store?.id;
+  const flash = (m: string) => { setToast(m); setTimeout(() => setToast(""), 3200); };
+  const loadCard = () => {
+    if (!cardReady || !storeId || !isOwner) return;
+    fetchCard({ data: { store_id: storeId, environment: getPaddleEnvironment() } }).then(setCard).catch(() => { /* offline or not the owner */ });
+  };
+  useEffect(loadCard, [storeId, isOwner, cardReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   useEffect(() => {
@@ -106,13 +127,54 @@ function SettingsPage() {
   const expiresOn = sub ? new Date(sub.expires_at).toLocaleDateString() : "";
 
   const pickPlan = (p: SubscriptionPlan) => {
-    setPayPlan(p);
+    if (card?.live && p !== "trial") setChangeTo(p);
+    else setPayPlan(p);
+  };
+  const payByCard = async (p: CardPlan) => {
+    if (!store) return;
+    setCardBusy(true);
+    try {
+      const refresh = () => { setTimeout(() => { void sync.pullNow().catch(() => {}); loadCard(); }, 5000); };
+      await openCardCheckout({
+        priceId: CARD_PRICE_ID[p],
+        ...(store.admin_email ? { email: store.admin_email } : {}),
+        customData: { orgId: store.owner_user_id ?? store.id, storeId: account.billing?.id ?? store.id, userId: currentUser?.id ?? "" },
+        successUrl: `${window.location.origin}/settings`,
+        onCompleted: refresh,
+      });
+      setPayPlan(null); setShowPlans(false);
+    } catch (e) {
+      flash(e instanceof Error ? e.message : "Card payment could not start. Try again.");
+    } finally { setCardBusy(false); }
+  };
+  const confirmChange = async () => {
+    if (!store || !changeTo) return;
+    setCardBusy(true);
+    try {
+      const r = await changePlan({ data: { store_id: store.id, plan: changeTo, environment: getPaddleEnvironment() } });
+      if (!r.ok) { flash(r.reason); return; }
+      setCard(r.billing);
+      flash(r.upgrade ? "Package upgraded" : "Package will change at your next renewal");
+      setChangeTo(null); setShowPlans(false);
+      void sync.pullNow().catch(() => {});
+    } catch { flash("The package could not be changed. Check your internet and try again."); }
+    finally { setCardBusy(false); }
+  };
+  const manageCard = async () => {
+    if (!store) return;
+    setCardBusy(true);
+    try {
+      const r = await openPortal({ data: { store_id: store.id, environment: getPaddleEnvironment() } });
+      if (r.url) window.open(r.url, "_blank", "noopener"); else flash("Card payment details are not available yet.");
+    } catch { flash("Could not open card payment details. Check your internet."); }
+    finally { setCardBusy(false); }
   };
 
   const pendingPayment = subscriptionPayments.find((x) => x.store_id === store?.id && x.status === "pending");
 
   return (
     <StaffShell active="settings">
+      {isOwner && <div className="mb-4 rounded-xl overflow-hidden empty:hidden"><PaymentTestModeBanner /></div>}
       <div className="mb-6">
         <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2"><SettingsIcon className="w-7 h-7 text-primary" /> Store settings</h1>
         <p className="text-muted-foreground">{can("settings.manage") ? "Store profile and payment settings" : "Customer debt limit"}</p>
@@ -144,13 +206,28 @@ function SettingsPage() {
                 <Button variant="outline" key={p} onClick={() => pickPlan(p)} disabled={sub.plan === p}
                   className={`h-auto block text-left bg-primary text-primary-foreground disabled:opacity-60 rounded-lg p-4 border ${sub.plan === p ? "ring-2 ring-primary-foreground" : ""}`}>
                   <div className="font-bold">{PLAN_LABEL[p]}</div>
-                  <div className="text-xs opacity-90 mt-0.5">TZS {PLAN_PRICE[p].toLocaleString()} / month</div>
+                  <div className="text-xs opacity-90 mt-0.5">TZS {PLAN_PRICE[p].toLocaleString()} / month{cardReady && p !== "trial" ? ` · $${CARD_PRICE_USD[p]} by card` : ""}</div>
                   <ul className="mt-2 space-y-1 text-xs opacity-90">
                     {PLAN_FEATURES[p].map((f) => <li key={f}>· {f}</li>)}
                   </ul>
                   <div className="mt-2 text-xs font-semibold">{sub.plan === p ? "Current plan" : "Choose"}</div>
                 </Button>
               ))}
+            </div>
+          )}
+          {card && (card.live || (card.status === "canceled" && daysLeft > 0)) && (
+            <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-sm bg-primary-foreground/15 rounded-xl px-3 py-2">
+              <div className="min-w-0 flex items-start gap-2">
+                <CreditCard className="w-4 h-4 mt-0.5 shrink-0" />
+                <div className="min-w-0 break-words">
+                  {card.status === "canceled" ? <span>Card payment cancelled. Your package stays active until {expiresOn}.</span>
+                    : card.cancel_at_period_end ? <span>Card payment will stop. Your package stays active until {card.period_end ? new Date(card.period_end).toLocaleDateString() : expiresOn}.</span>
+                    : card.status === "past_due" ? <span>The last card payment failed. Update your card to keep your package.</span>
+                    : <span>Paid by card. Renews automatically on {card.period_end ? new Date(card.period_end).toLocaleDateString() : expiresOn}.</span>}
+                  {card.live && card.pending_plan && <div className="text-xs opacity-90 mt-0.5">Changes to {PLAN_LABEL[card.pending_plan]} at the next renewal.</div>}
+                </div>
+              </div>
+              {card.live && <Button type="button" onClick={manageCard} disabled={cardBusy} className="h-9 rounded-lg bg-surface text-primary hover:bg-surface/90 text-xs font-semibold shrink-0">Manage card payment</Button>}
             </div>
           )}
           {pendingPayment && (
@@ -282,6 +359,8 @@ function SettingsPage() {
       {payPlan && (
         <PaymentDialog
           plan={payPlan}
+          onCard={cardReady && payPlan !== "trial" ? () => payByCard(payPlan as CardPlan) : undefined}
+          cardBusy={cardBusy}
           onClose={() => setPayPlan(null)}
           onSubmit={(receipt, payer) => {
             const r = submitSubscriptionPayment({ plan: payPlan, storeId: account.billing?.id, receipt_no: receipt, payer_name: payer });
@@ -292,6 +371,23 @@ function SettingsPage() {
             setTimeout(() => setToast(""), 2600);
           }}
         />
+      )}
+
+      {changeTo && card && (
+        <div className="fixed inset-0 z-50 bg-foreground/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setChangeTo(null)}>
+          <div role="dialog" aria-label="Change package" onClick={(e) => e.stopPropagation()} className="bg-background w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl p-6">
+            <h3 className="text-xl font-bold">Change to {PLAN_LABEL[changeTo]}</h3>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {CARD_RANK[changeTo] > CARD_RANK[card.plan]
+                ? <span>Your package upgrades now. Your card is charged only the difference for the rest of this month, then ${CARD_PRICE_USD[changeTo]} each month.</span>
+                : <span>Nothing is charged now. You keep {PLAN_LABEL[card.plan]} until your next renewal, then pay ${CARD_PRICE_USD[changeTo]} each month.</span>}
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <Button type="button" variant="outline" onClick={() => setChangeTo(null)} className="h-11">Cancel</Button>
+              <Button type="button" onClick={confirmChange} disabled={cardBusy} className="h-11">{cardBusy ? "Please wait…" : "Confirm change"}</Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 max-w-[calc(100%-1.5rem)] w-max bg-foreground text-background text-sm px-4 py-2 rounded-lg shadow-lg">{toast}</div>}
@@ -309,7 +405,9 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function PaymentDialog({ plan, onClose, onSubmit }: { plan: SubscriptionPlan; onClose: () => void; onSubmit: (receipt: string, payer: string) => void }) {
+type CardBilling = Awaited<ReturnType<typeof getCardBilling>>;
+
+function PaymentDialog({ plan, onClose, onSubmit, onCard, cardBusy }: { plan: SubscriptionPlan; onClose: () => void; onSubmit: (receipt: string, payer: string) => void; onCard?: (() => void) | undefined; cardBusy?: boolean }) {
   const [receipt, setReceipt] = useState("");
   const [payer, setPayer] = useState("");
   return (
@@ -323,8 +421,18 @@ function PaymentDialog({ plan, onClose, onSubmit }: { plan: SubscriptionPlan; on
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted"><X className="w-5 h-5" /></button>
         </div>
 
+        {onCard && plan !== "trial" && (
+          <div className="mt-4 rounded-2xl border bg-surface p-4">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground"><CreditCard className="w-4 h-4 text-primary" /> Pay by card</div>
+            <p className="mt-2 text-sm"><b className="text-base">${CARD_PRICE_USD[plan]}</b> <span>/ month</span></p>
+            <p className="mt-1 text-xs text-muted-foreground">Your package starts as soon as the payment goes through and renews automatically each month. Cancel any time.</p>
+            <Button type="button" onClick={onCard} disabled={cardBusy} className="mt-3 w-full h-11">{cardBusy ? "Please wait…" : "Pay by card"}</Button>
+            <p className="mt-2 text-[11px] text-muted-foreground">By paying you agree to our <Link to="/terms" className="underline">Terms</Link> and <Link to="/refund" className="underline">Refund Policy</Link>.</p>
+          </div>
+        )}
+
         <div className="mt-4 rounded-2xl border bg-surface p-4">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground"><Smartphone className="w-4 h-4 text-primary" /> How to pay</div>
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground"><Smartphone className="w-4 h-4 text-primary" /> {onCard ? "Or pay by Lipa Namba" : "How to pay"}</div>
           <ol className="mt-3 space-y-2 text-sm">
             <li>1. Dial your mobile-money menu and choose <b>Lipa kwa Simu</b>.</li>
             <li>2. Select network <b>{BILLING_LIPA.provider}</b>.</li>

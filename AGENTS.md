@@ -47,3 +47,4 @@
 - Safe custody (supervisor→owner) derives expected safe cash from closed-shift drops minus out-of-shift cash expenses, bank deposits and owner handovers (safe-custody); owner handovers need the owner's PIN and move custody, not revenue.
 - Kitchen staff log shared cooked pots (cooked-availability derives dish plates from pot portions); extra pots add to open ones instead of replacing them, so rush top-ups never lose remaining portions.
 - Kitchen cooks only via manager pot recipes (no manual pot/raw form) so stock follows official ratios.
+- Card billing for account packages lives in card-billing (pure rules) and card-billing.server; only signature-verified payment events or the owner's own server call write store subscriptions, under the snapshot row lock, so clients can never self-upgrade. Card prices and price IDs are constants there and must match the payment catalog.

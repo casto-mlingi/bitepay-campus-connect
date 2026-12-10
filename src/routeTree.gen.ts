@@ -46,6 +46,7 @@ import { Route as ApiPublicGatewayPendingRouteImport } from './routes/api/public
 import { Route as ApiPublicGatewaySmsRouteImport } from './routes/api/public/gateway/sms'
 import { Route as ApiPublicHealthDbRouteImport } from './routes/api/public/health/db'
 import { Route as ApiPublicImagesIdRouteImport } from './routes/api/public/images/$id'
+import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
 import { Route as ApiPublicSelcomWebhookRouteImport } from './routes/api/public/selcom/webhook'
 
 const IndexRoute = IndexRouteImport.update({
@@ -234,6 +235,12 @@ const ApiPublicImagesIdRoute = ApiPublicImagesIdRouteImport.update({
   path: '/api/public/images/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicPaymentsWebhookRoute =
+  ApiPublicPaymentsWebhookRouteImport.update({
+    id: '/api/public/payments/webhook',
+    path: '/api/public/payments/webhook',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicSelcomWebhookRoute = ApiPublicSelcomWebhookRouteImport.update({
   id: '/api/public/selcom/webhook',
   path: '/api/public/selcom/webhook',
@@ -278,6 +285,7 @@ export interface FileRoutesByFullPath {
   '/api/public/gateway/sms': typeof ApiPublicGatewaySmsRoute
   '/api/public/health/db': typeof ApiPublicHealthDbRoute
   '/api/public/images/$id': typeof ApiPublicImagesIdRoute
+  '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/selcom/webhook': typeof ApiPublicSelcomWebhookRoute
 }
 export interface FileRoutesByTo {
@@ -318,6 +326,7 @@ export interface FileRoutesByTo {
   '/api/public/gateway/sms': typeof ApiPublicGatewaySmsRoute
   '/api/public/health/db': typeof ApiPublicHealthDbRoute
   '/api/public/images/$id': typeof ApiPublicImagesIdRoute
+  '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/selcom/webhook': typeof ApiPublicSelcomWebhookRoute
 }
 export interface FileRoutesById {
@@ -359,6 +368,7 @@ export interface FileRoutesById {
   '/api/public/gateway/sms': typeof ApiPublicGatewaySmsRoute
   '/api/public/health/db': typeof ApiPublicHealthDbRoute
   '/api/public/images/$id': typeof ApiPublicImagesIdRoute
+  '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/selcom/webhook': typeof ApiPublicSelcomWebhookRoute
 }
 export interface FileRouteTypes {
@@ -401,6 +411,7 @@ export interface FileRouteTypes {
     | '/api/public/gateway/sms'
     | '/api/public/health/db'
     | '/api/public/images/$id'
+    | '/api/public/payments/webhook'
     | '/api/public/selcom/webhook'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -441,6 +452,7 @@ export interface FileRouteTypes {
     | '/api/public/gateway/sms'
     | '/api/public/health/db'
     | '/api/public/images/$id'
+    | '/api/public/payments/webhook'
     | '/api/public/selcom/webhook'
   id:
     | '__root__'
@@ -481,6 +493,7 @@ export interface FileRouteTypes {
     | '/api/public/gateway/sms'
     | '/api/public/health/db'
     | '/api/public/images/$id'
+    | '/api/public/payments/webhook'
     | '/api/public/selcom/webhook'
   fileRoutesById: FileRoutesById
 }
@@ -522,6 +535,7 @@ export interface RootRouteChildren {
   ApiPublicGatewaySmsRoute: typeof ApiPublicGatewaySmsRoute
   ApiPublicHealthDbRoute: typeof ApiPublicHealthDbRoute
   ApiPublicImagesIdRoute: typeof ApiPublicImagesIdRoute
+  ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicSelcomWebhookRoute: typeof ApiPublicSelcomWebhookRoute
 }
 
@@ -786,6 +800,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicImagesIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/payments/webhook': {
+      id: '/api/public/payments/webhook'
+      path: '/api/public/payments/webhook'
+      fullPath: '/api/public/payments/webhook'
+      preLoaderRoute: typeof ApiPublicPaymentsWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/selcom/webhook': {
       id: '/api/public/selcom/webhook'
       path: '/api/public/selcom/webhook'
@@ -834,6 +855,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicGatewaySmsRoute: ApiPublicGatewaySmsRoute,
   ApiPublicHealthDbRoute: ApiPublicHealthDbRoute,
   ApiPublicImagesIdRoute: ApiPublicImagesIdRoute,
+  ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicSelcomWebhookRoute: ApiPublicSelcomWebhookRoute,
 }
 export const routeTree = rootRouteImport
