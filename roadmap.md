@@ -135,6 +135,6 @@
 - [ ] Try with a real cashier account, a real Lipa payment and the receipt printer (needs live staff access)
 
 ## Card payments for BitePay packages (in progress)
-- [ ] Add the four packages to payments (USD monthly) and a card pay button in Settings
+- [ ] Add the four packages to payments (USD monthly) — waits for the owner's approval; then set CARD_CHECKOUT_ENABLED to true and test a card payment in the preview
 - [x] Activate / renew / cancel / change package from verified payment events
 - [x] Policy pages for payments readiness: update Privacy; add Terms and Refund policy (seller: Computerized Africa Company Limited)

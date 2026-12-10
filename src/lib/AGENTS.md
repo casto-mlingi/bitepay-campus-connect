@@ -1,0 +1,1 @@
+- Card billing: card-billing rules + card-billing.server; only verified payment events or the owner's server call write subscriptions (snapshot lock). CARD_CHECKOUT_ENABLED stays false until the catalog has the packages.

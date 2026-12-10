@@ -8,6 +8,8 @@
  */
 import { PLAN_PRICE, PLAN_LABEL, type SubscriptionPlan } from "./subscription-rules";
 
+/** Off until the four packages exist in the payment catalog; the card option stays hidden meanwhile. */
+export const CARD_CHECKOUT_ENABLED = false;
 export type CardPlan = Exclude<SubscriptionPlan, "trial">;
 export type CardEnv = "sandbox" | "live";
 /** Monthly card price in US dollars; must match the prices in the payment catalog. */

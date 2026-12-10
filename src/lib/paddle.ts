@@ -1,4 +1,5 @@
 import { resolvePaddlePrice } from "@/lib/payments.functions";
+import { CARD_CHECKOUT_ENABLED } from "@/lib/card-billing";
 
 const clientToken = import.meta.env.VITE_PAYMENTS_CLIENT_TOKEN as string | undefined;
 
@@ -13,7 +14,7 @@ declare global {
 export function getPaddleEnvironment(): "sandbox" | "live" {
   return clientToken?.startsWith("test_") ? "sandbox" : "live";
 }
-export const cardPaymentsConfigured = () => !!clientToken;
+export const cardPaymentsConfigured = () => CARD_CHECKOUT_ENABLED && !!clientToken;
 
 let ready: Promise<void> | null = null;
 let onCompleted: (() => void) | null = null;
