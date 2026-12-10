@@ -5,3 +5,5 @@
 - NIDA card reading is pure text rules in nida-ocr (parse, second-read regions, flags); the scanner modal only captures and shows them, so reading rules stay testable without a camera. Unread fields stay empty and second-read values are always flagged.
 - Guest identity is the ID number (guest-register idKey): returning-guest lookup, duplicate check-in warning and register counts all derive from stays, with no separate guest table to drift.
 - Lists and the folio show ID numbers through maskId; only supervisors/owners reveal a full number. ID pictures and signatures are never stored.
+- SmartIdScanner picks the scanner for the chosen document: the NIDA card keeps id-scanner-modal untouched, while passport, voter card (QR code) and driving licence share doc-scanner-modal with pure reading rules in id-docs, so every document feeds the same GuestRegisterForm.
+- Document-specific values (passport type, home ward, vehicle classes) live in the stay's id_details map instead of new columns or tables, so adding a document never changes the guest record shape.

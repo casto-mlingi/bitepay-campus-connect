@@ -13,6 +13,8 @@ export type HotelStay = {
   email?: string; occupation?: string; nationality?: string;
   /** Read from the guest's ID card and confirmed by staff. Dates are YYYY-MM-DD. */
   given_names?: string; last_name?: string; dob?: string; sex?: "M" | "F"; id_expiry?: string;
+  /** From the scanned document, only where it carries them: issue date, issuing country code, address, and document-specific details such as passport type or home ward. */
+  id_issue?: string; id_country?: string; residence?: string; id_details?: Record<string, string>;
   /** Registration reference given to the guest, who registered them, and when the guest agreed to their ID details being kept. */
   reg_no?: string; registered_by?: string; consent_at?: number;
   guests: number; nightly_rate: number;

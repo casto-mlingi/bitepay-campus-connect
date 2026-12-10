@@ -827,7 +827,7 @@ type Ctx = {
   members: Member[];
   saveRoom: (input: { id?: string; room_no: string; room_type: string; building?: string; nightly_rate: number }) => Ok | Fail;
   setRoomStatus: (id: string, status: RoomStatus) => Ok | Fail;
-  registerGuest: (input: { room_id: string; guest_name: string; phone: string; id_type: IdType; id_number: string; email?: string; occupation?: string; nationality?: string; guests: number; nights: number; self_registered?: boolean; check_in_at?: number; advance?: { amount: number; tender: "cash" | "mobile"; reference?: string }; given_names?: string; last_name?: string; dob?: string; sex?: "M" | "F"; id_expiry?: string; consent?: boolean; allow_duplicate?: boolean }) => Ok<{ reg_no: string }> | Fail;
+  registerGuest: (input: { room_id: string; guest_name: string; phone: string; id_type: IdType; id_number: string; email?: string; occupation?: string; nationality?: string; guests: number; nights: number; self_registered?: boolean; check_in_at?: number; advance?: { amount: number; tender: "cash" | "mobile"; reference?: string }; given_names?: string; last_name?: string; dob?: string; sex?: "M" | "F"; id_expiry?: string; id_issue?: string; id_country?: string; residence?: string; id_details?: Record<string, string>; consent?: boolean; allow_duplicate?: boolean }) => Ok<{ reg_no: string }> | Fail;
   addFolioCharge: (stayId: string, label: string, amount: number) => Ok | Fail;
   payFolio: (stayId: string, amount: number, tender: "cash" | "mobile", reference?: string) => Ok | Fail;
   chargeToRoom: (input: { stayId: string; items: OrderItem[]; kitchen_note?: string; waiter_id?: string }) => SaleResult;
@@ -2789,11 +2789,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const reg_no = guestRef(stayId, now);
       const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
       const dob = day(input.dob), idExpiry = day(input.id_expiry);
+      const idIssue = day(input.id_issue);
+      const idDetails = Object.fromEntries(Object.entries(input.id_details ?? {}).map(([k, v]) => [k, String(v).trim().slice(0, 80)] as const).filter(([, v]) => v !== "").slice(0, 12));
       const stay: HotelStay = {
         id: stayId, store_id: currentStoreId, room_id: room.id, room_no: room.room_no, ...(room.building ? { building: room.building } : {}),
         guest_name: input.guest_name.trim(), phone: input.phone.trim(), id_type: input.id_type, id_number: input.id_type === "nida" ? formatNida(input.id_number) : input.id_number.trim(),
         ...(input.given_names?.trim() ? { given_names: input.given_names.trim() } : {}), ...(input.last_name?.trim() ? { last_name: input.last_name.trim() } : {}),
         ...(dob ? { dob } : {}), ...(input.sex === "M" || input.sex === "F" ? { sex: input.sex } : {}), ...(idExpiry ? { id_expiry: idExpiry } : {}),
+        ...(idIssue ? { id_issue: idIssue } : {}), ...(input.id_country?.trim() ? { id_country: input.id_country.trim().toUpperCase().slice(0, 40) } : {}), ...(input.residence?.trim() ? { residence: input.residence.trim().slice(0, 120) } : {}), ...(Object.keys(idDetails).length ? { id_details: idDetails } : {}),
         reg_no, consent_at: now, ...(currentUser?.full_name ? { registered_by: currentUser.full_name } : {}),
         ...(input.email?.trim() ? { email: input.email.trim() } : {}), ...(input.occupation?.trim() ? { occupation: input.occupation.trim() } : {}), ...(input.nationality?.trim() ? { nationality: input.nationality.trim() } : {}),
         guests: Math.max(1, Math.floor(input.guests || 1)), nightly_rate: room.nightly_rate, check_in_at: arrived, expected_check_out_at: checkout,

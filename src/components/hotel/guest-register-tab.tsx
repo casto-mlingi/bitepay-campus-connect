@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { canManageHotel } from "@/lib/hotel";
 import { guestRegisterStats, guestRows, maskId, type GuestPeriod } from "@/lib/guest-register";
 import { readableDate, sexLabel } from "@/lib/nida-ocr";
+import { DETAIL_LABELS } from "@/lib/id-docs";
 import { HotelField } from "./form-field";
 
 const PERIODS: { v: GuestPeriod; l: string }[] = [{ v: "today", l: "Today" }, { v: "week", l: "This week" }, { v: "month", l: "This month" }, { v: "all", l: "All" }];
@@ -24,7 +25,7 @@ export function GuestRegisterTab({ q, period, onFilter, onScan }: { q: string; p
     <div className="mt-3 space-y-4 min-w-0">
       <div className="grid grid-cols-1 min-[480px]:grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <div className="min-w-0"><h2 className="font-bold">Smart Guest Registration</h2><p className="text-sm text-muted-foreground">Every guest registered, who registered them and how often they return.</p></div>
-        <Button className="h-12" onClick={onScan}><ScanLine className="w-4 h-4" />Scan NIDA card</Button>
+        <Button className="h-12" onClick={onScan}><ScanLine className="w-4 h-4" />Scan ID document</Button>
       </div>
       <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
         {kpis.map(([k, v]) => <div key={k} className="min-w-0 rounded-lg bg-muted/60 p-3"><dd data-no-translate className="text-2xl font-bold">{v}</dd><dt className="text-xs text-muted-foreground">{k}</dt></div>)}
@@ -52,6 +53,11 @@ export function GuestRegisterTab({ q, period, onFilter, onScan }: { q: string; p
               {s.dob && <span><span>Born:</span> <span data-no-translate>{readableDate(s.dob)}</span></span>}
               {s.sex && <span>{sexLabel(s.sex)}</span>}
               {s.id_expiry && <span className={s.id_expiry < new Date(s.check_in_at).toISOString().slice(0, 10) ? "text-destructive font-medium" : ""}><span>ID expires:</span> <span data-no-translate>{readableDate(s.id_expiry)}</span></span>}
+              {s.id_issue && <span><span>ID issued:</span> <span data-no-translate>{readableDate(s.id_issue)}</span></span>}
+              {s.id_country && <span><span>Issuing country:</span> <span data-no-translate>{s.id_country}</span></span>}
+              {s.nationality && <span><span>Nationality:</span> <span data-no-translate>{s.nationality}</span></span>}
+              {s.residence && <span><span>Residence:</span> <span data-no-translate>{s.residence}</span></span>}
+              {Object.entries(s.id_details ?? {}).map(([k, v]) => <span key={k}><span>{DETAIL_LABELS[k] ?? k}</span>: <span data-no-translate>{k === "identity_no" && !(shown === s.id && manage) ? maskId(v) : v}</span></span>)}
             </div>
           </li>
         ))}

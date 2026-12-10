@@ -5,11 +5,14 @@ import { buildingOf, canCheckOut, type IdType } from "@/lib/hotel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HotelField as Field } from "./form-field";
-import { IdScannerModal } from "./id-scanner-modal";
+import { SmartIdScanner } from "./doc-scanner-modal";
+import { DETAIL_LABELS } from "@/lib/id-docs";
 import { guestMatch } from "@/lib/guest-register";
 import { formatNida, readableDate } from "@/lib/nida-ocr";
 
-const ID_TYPES: { v: IdType; l: string }[] = [{ v: "nida", l: "National ID (NIDA)" }, { v: "passport", l: "Passport" }, { v: "driving", l: "Driving licence" }, { v: "voter", l: "Voter ID" }, { v: "other", l: "Other" }];
+/** The four documents with a scanner of their own. Choosing one opens that scanner. */
+const SCAN_DOCS: { v: IdType; l: string }[] = [{ v: "nida", l: "Tanzania NIDA Card" }, { v: "passport", l: "International Passport" }, { v: "voter", l: "Tanzania Voter ID" }, { v: "driving", l: "Tanzania Driving Licence" }];
+const ID_TYPES: { v: IdType; l: string }[] = [...SCAN_DOCS, { v: "other", l: "Other" }];
 
 /** Guest check-in form used by reception and the guest self-registration kiosk. */
 type PayNow = "later" | "deposit" | "full";
@@ -22,9 +25,9 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
   const [tender, setTender] = useState<"cash" | "mobile">("cash");
   const [payRef, setPayRef] = useState("");
   const free = hotelRooms.filter((r) => r.status === "available");
-  const empty = { guest_name: "", phone: "", id_type: "nida" as IdType, id_number: "", email: "", occupation: "", nationality: "", room_id: roomId ?? "", guests: 1, nights: 1, given_names: "", last_name: "", dob: "", sex: "" as "" | "M" | "F", id_expiry: "" };
+  const empty = { guest_name: "", phone: "", id_type: "nida" as IdType, id_number: "", email: "", occupation: "", nationality: "", room_id: roomId ?? "", guests: 1, nights: 1, given_names: "", last_name: "", dob: "", sex: "" as "" | "M" | "F", id_expiry: "", id_issue: "", id_country: "", residence: "", id_details: {} as Record<string, string> };
   const [f, setF] = useState(empty);
-  const [scan, setScan] = useState(false);
+  const [scan, setScan] = useState<IdType | null>(null);
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
   const [ref, setRef] = useState("");
@@ -35,6 +38,8 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
   const earlier = match.visits.filter((v) => v.status === "checked_out");
   const today = new Date().toISOString().slice(0, 10);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
+  /** Details read from one kind of document do not belong to another. */
+  const pickType = (t: IdType) => setF((p) => (p.id_type === t ? p : { ...p, id_type: t, id_expiry: "", id_issue: "", id_country: "", id_details: {} }));
   const room = free.find((r) => r.id === f.room_id);
   const cur = store?.currency ?? "TZS";
 
@@ -45,8 +50,8 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
     if (desk && payNow === "deposit" && amount <= 0) { setErr("Enter the deposit amount"); return; }
     const at = desk && arrived ? new Date(arrived).getTime() : NaN;
     if (!consent) { setErr("Ask the guest to agree to their ID details being kept"); return; }
-    const { sex, dob, id_expiry, given_names, last_name, ...base } = f;
-    const r = registerGuest({ ...base, consent, ...(desk && allowDup ? { allow_duplicate: true } : {}), ...(given_names ? { given_names } : {}), ...(last_name ? { last_name } : {}), ...(dob ? { dob } : {}), ...(sex ? { sex } : {}), ...(id_expiry ? { id_expiry } : {}), self_registered: selfService, ...(Number.isFinite(at) ? { check_in_at: at } : {}), ...(desk && amount > 0 ? { advance: { amount, tender, ...(payRef.trim() ? { reference: payRef.trim() } : {}) } } : {}) });
+    const { sex, dob, id_expiry, given_names, last_name, id_issue, id_country, residence, id_details, ...base } = f;
+    const r = registerGuest({ ...base, consent, ...(desk && allowDup ? { allow_duplicate: true } : {}), ...(given_names ? { given_names } : {}), ...(last_name ? { last_name } : {}), ...(dob ? { dob } : {}), ...(sex ? { sex } : {}), ...(id_expiry ? { id_expiry } : {}), ...(id_issue ? { id_issue } : {}), ...(id_country ? { id_country } : {}), ...(residence ? { residence } : {}), ...(Object.keys(id_details).length ? { id_details } : {}), self_registered: selfService, ...(Number.isFinite(at) ? { check_in_at: at } : {}), ...(desk && amount > 0 ? { advance: { amount, tender, ...(payRef.trim() ? { reference: payRef.trim() } : {}) } } : {}) });
     if (!r.ok) { setErr(r.reason); return; }
     setPayNow("later"); setDeposit(0); setPayRef(""); setArrived("");
     setRef(r.value.reg_no); setConsent(false); setAllowDup(false); setMore(false);
@@ -65,12 +70,17 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
 
   return (
     <form onSubmit={submit} className="min-w-0 space-y-5">
-      <Button type="button" variant="outline" className="w-full min-h-14 h-auto whitespace-normal text-sm sm:text-base px-3" onClick={() => setScan(true)}><ScanLine className="w-5 h-5" /> Scan ID or passport to fill details</Button>
+      <fieldset className="min-w-0 rounded-xl border p-3 space-y-2">
+        <legend className="px-1 text-sm font-semibold">Scan an ID document to fill details</legend>
+        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
+          {SCAN_DOCS.map((d) => <Button key={d.v} type="button" variant="outline" aria-pressed={f.id_type === d.v} className={`min-h-12 h-auto justify-start whitespace-normal text-left px-3 ${f.id_type === d.v ? "border-primary border-2" : ""}`} onClick={() => { pickType(d.v); setScan(d.v); }}><ScanLine className="w-5 h-5 shrink-0" /><span className="min-w-0">{d.l}</span></Button>)}
+        </div>
+      </fieldset>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Full name *"><Input aria-label="Full name" value={f.guest_name} onChange={(e) => set("guest_name", e.target.value)} className="h-12" autoComplete="name" /></Field>
         <Field label="Phone number *"><Input aria-label="Phone number" type="tel" inputMode="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} className="h-12" placeholder="07xx xxx xxx" /></Field>
         <Field label="ID type *">
-          <select aria-label="ID type" value={f.id_type} onChange={(e) => set("id_type", e.target.value as IdType)} className="h-12 w-full min-w-0 rounded-md border bg-background px-3">{ID_TYPES.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}</select>
+          <select aria-label="ID type" value={f.id_type} onChange={(e) => pickType(e.target.value as IdType)} className="h-12 w-full min-w-0 rounded-md border bg-background px-3">{ID_TYPES.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}</select>
         </Field>
         <Field label="ID / passport number *"><Input aria-label="ID or passport number" value={f.id_number} onChange={(e) => { set("id_number", e.target.value); setAllowDup(false); }} onBlur={() => { if (f.id_type === "nida") set("id_number", formatNida(f.id_number)); }} className="h-12" /></Field>
         <Field label="Room *">
@@ -116,7 +126,14 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
           <Field label="Date of birth"><Input aria-label="Date of birth" type="date" max={today} value={f.dob} onChange={(e) => set("dob", e.target.value)} className="h-12" /></Field>
           <Field label="Sex"><select aria-label="Sex" value={f.sex} onChange={(e) => set("sex", e.target.value as "" | "M" | "F")} className="h-12 w-full min-w-0 rounded-md border bg-background px-3"><option value="">—</option><option value="M">Male</option><option value="F">Female</option></select></Field>
           <Field label="ID expiry date"><Input aria-label="ID expiry date" type="date" value={f.id_expiry} onChange={(e) => set("id_expiry", e.target.value)} className="h-12" /></Field>
+          <Field label="ID issue date"><Input aria-label="ID issue date" type="date" max={today} value={f.id_issue} onChange={(e) => set("id_issue", e.target.value)} className="h-12" /></Field>
+          <Field label="Issuing country"><Input aria-label="Issuing country" value={f.id_country} onChange={(e) => set("id_country", e.target.value)} className="h-12" /></Field>
+          <Field label="Address / residence"><Input aria-label="Address or residence" value={f.residence} onChange={(e) => set("residence", e.target.value)} className="h-12" /></Field>
         </div>
+        {Object.keys(f.id_details).length > 0 && <dl className="mt-4 grid gap-x-4 gap-y-1 sm:grid-cols-2 rounded-lg bg-muted p-3 text-sm">
+          <div className="sm:col-span-2 text-xs font-semibold text-muted-foreground">Also read from the document</div>
+          {Object.entries(f.id_details).map(([k, v]) => <div key={k} className="min-w-0 flex flex-wrap gap-x-2"><dt className="text-muted-foreground">{DETAIL_LABELS[k] ?? k}</dt><dd data-no-translate className="font-medium break-words">{v}</dd></div>)}
+        </dl>}
       </details>
       {room && <p className="text-sm bg-muted rounded-lg p-3">Estimated room cost: <b>{cur} {(room.nightly_rate * f.nights).toLocaleString()}</b> for {f.nights} night{f.nights > 1 ? "s" : ""}. Check-out is at 11:00 and only the cashier can check you out.</p>}
       <label className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 rounded-xl border p-3 text-sm">
@@ -125,7 +142,13 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
       </label>
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
       <Button type="submit" className="w-full h-14 text-base font-semibold">Check in</Button>
-      {scan && <IdScannerModal onClose={() => setScan(false)} onScan={(r) => { setScan(false); setAllowDup(false); if (r.dob || r.sex || r.id_expiry) setMore(true); setF((p) => ({ ...p, ...(r.name ? { guest_name: r.name } : {}), ...(r.id_number ? { id_number: r.id_number } : {}), ...(r.id_type ? { id_type: r.id_type } : {}), ...(r.given_names ? { given_names: r.given_names } : {}), ...(r.last_name ? { last_name: r.last_name } : {}), ...(r.dob ? { dob: r.dob } : {}), ...(r.sex ? { sex: r.sex } : {}), ...(r.id_expiry ? { id_expiry: r.id_expiry } : {}) })); }} />}
+      {scan && <SmartIdScanner type={scan} onClose={() => setScan(null)} onScan={(r) => {
+        setScan(null); setAllowDup(false);
+        if (r.dob || r.sex || r.id_expiry || r.id_issue || r.nationality || r.residence || r.id_details) setMore(true);
+        // A passport, voter card or licence scan replaces what an earlier document filled in.
+        const clean = r.id_type != null && r.id_type !== "nida" ? { given_names: "", last_name: "", dob: "", sex: "" as const, id_expiry: "", id_issue: "", id_country: "", residence: "", nationality: "" } : {};
+        setF((p) => ({ ...p, ...clean, ...(r.name ? { guest_name: r.name } : {}), ...(r.id_number ? { id_number: r.id_number } : {}), ...(r.id_type ? { id_type: r.id_type } : {}), ...(r.given_names ? { given_names: r.given_names } : {}), ...(r.last_name ? { last_name: r.last_name } : {}), ...(r.dob ? { dob: r.dob } : {}), ...(r.sex ? { sex: r.sex } : {}), ...(r.id_expiry ? { id_expiry: r.id_expiry } : {}), ...(r.nationality ? { nationality: r.nationality } : {}), ...(r.id_issue ? { id_issue: r.id_issue } : {}), ...(r.id_country ? { id_country: r.id_country } : {}), ...(r.residence ? { residence: r.residence } : {}), id_details: r.id_details ?? {} }));
+      }} />}
     </form>
   );
 }
