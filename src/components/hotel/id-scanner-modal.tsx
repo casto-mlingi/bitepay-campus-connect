@@ -31,7 +31,7 @@ type Draft = Record<NidaKey, string>;
 type CardRect = { x: number; y: number; w: number; h: number };
 
 /** Reads a guest's NIDA card (or a passport or licence) with the camera, then lets staff check every field before it is used. */
-export function IdScannerModal({ onClose, onScan }: { onClose: () => void; onScan: (r: IdScan) => void }) {
+export function IdScannerModal({ onClose, onScan, switcher }: { onClose: () => void; onScan: (r: IdScan) => void; /** Document choice shown above the camera. */ switcher?: React.ReactNode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const guideRef = useRef<HTMLDivElement>(null);
@@ -195,13 +195,14 @@ export function IdScannerModal({ onClose, onScan }: { onClose: () => void; onSca
 
   return (
     <div className="fixed inset-0 z-[60] bg-foreground/70 grid place-items-center p-3" onClick={onClose}>
-      <div role="dialog" aria-label="Scan ID or passport" className="bg-background rounded-lg w-full max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-4" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-label="Scan NIDA card" className="bg-background rounded-lg w-full max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-4" onClick={(e) => e.stopPropagation()}>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 mb-3">
-          <h3 className="font-bold flex items-center gap-2 min-w-0"><Camera className="w-5 h-5 shrink-0 text-primary" /><span className="truncate">{reviewing ? "Check the details" : "Scan ID or passport"}</span></h3>
+          <h3 className="font-bold flex items-center gap-2 min-w-0"><Camera className="w-5 h-5 shrink-0 text-primary" /><span className="truncate">{reviewing ? "Check the details" : "Scan NIDA card"}</span></h3>
           <Button variant="ghost" size="icon" aria-label="Close ID scanner" onClick={onClose}><X className="w-4 h-4" /></Button>
         </div>
 
         {!reviewing && <>
+          {switcher}
           <div ref={boxRef} className="relative w-full aspect-[4/3] bg-muted rounded-xl overflow-hidden">
             <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
             <div ref={guideRef} className="pointer-events-none absolute left-[4%] right-[4%] top-1/2 -translate-y-1/2 aspect-[1.586] rounded-xl border-2 border-primary shadow-[0_0_0_9999px_rgb(0_0_0/0.35)]">

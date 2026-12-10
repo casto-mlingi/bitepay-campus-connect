@@ -312,6 +312,8 @@ export const SW_APP: Record<string, string> = {
   "Residence:": "Makazi:",
   "Scan international passport": "Scan pasipoti ya kimataifa",
   "Scan voter ID": "Scan kadi ya mpiga kura",
+  "Scan this document": "Scan hati hii",
+  "Document type": "Aina ya hati",
   "Scan driving licence": "Scan leseni ya udereva",
   "Hold the photo page flat. Keep the two lines of letters at the bottom in the picture.": "Shika ukurasa wenye picha ukiwa umenyooka. Mistari miwili ya herufi iliyo chini ionekane kwenye picha.",
   "Point the camera at the QR code on the front of the voter card.": "Elekeza kamera kwenye QR code iliyo mbele ya kadi ya mpiga kura.",

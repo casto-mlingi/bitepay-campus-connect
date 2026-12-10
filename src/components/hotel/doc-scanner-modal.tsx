@@ -1,17 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { X, Camera, Loader2, ImageUp, SwitchCamera, RotateCcw, CheckCircle2, AlertTriangle, ShieldAlert, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { IdType } from "@/lib/hotel";
 import type { FieldState, OcrWord } from "@/lib/nida-ocr";
-import { DOC_FIELDS, guestFromDoc, isDocType, parseDrivingLicence, parsePassport, parseVoterQr, valueBox, type DocScan, type DocType, type GuestScan } from "@/lib/id-docs";
+import { DOC_FIELDS, SCAN_DOCS, guestFromDoc, isDocType, parseDrivingLicence, parsePassport, parseVoterQr, valueBox, type DocScan, type DocType, type GuestScan } from "@/lib/id-docs";
 import { scanBeep } from "@/lib/scan-feedback";
 import { IdScannerModal } from "./id-scanner-modal";
 
-/** Opens the scanner made for the chosen document. The NIDA card keeps its own scanner. */
+/** Opens the scanner made for the chosen document and lets staff change the document without closing it. The NIDA card keeps its own scanner. */
 export function SmartIdScanner({ type, onClose, onScan }: { type: IdType; onClose: () => void; onScan: (r: GuestScan) => void }) {
-  if (isDocType(type)) return <DocScannerModal type={type} onClose={onClose} onScan={onScan} />;
-  return <IdScannerModal onClose={onClose} onScan={onScan} />;
+  const [doc, setDoc] = useState<IdType>(type);
+  const switcher = (
+    <div role="group" aria-label="Document type" className="grid grid-cols-2 gap-1.5 mb-3">
+      {SCAN_DOCS.map((d) => <button key={d.v} type="button" aria-pressed={doc === d.v} onClick={() => setDoc(d.v)} className={`min-h-11 px-2 py-1 rounded-lg border-2 text-xs sm:text-sm font-semibold leading-tight ${doc === d.v ? "border-primary bg-primary/10" : "border-border text-muted-foreground"}`}>{d.l}</button>)}
+    </div>
+  );
+  // The key gives each document a fresh camera and reader.
+  if (isDocType(doc)) return <DocScannerModal key={doc} type={doc} switcher={switcher} onClose={onClose} onScan={onScan} />;
+  return <IdScannerModal switcher={switcher} onClose={onClose} onScan={onScan} />;
 }
 
 const TITLE: Record<DocType, string> = { passport: "Scan international passport", voter: "Scan voter ID", driving: "Scan driving licence" };
@@ -62,7 +69,7 @@ async function qrPictures(file: File): Promise<File[]> {
 }
 
 /** Reads a passport or driving licence with the text reader, or a voter card from its QR code, then lets staff check every field. */
-function DocScannerModal({ type, onClose, onScan }: { type: DocType; onClose: () => void; onScan: (r: GuestScan) => void }) {
+function DocScannerModal({ type, switcher, onClose, onScan }: { type: DocType; switcher?: ReactNode; onClose: () => void; onScan: (r: GuestScan) => void }) {
   const defs = DOC_FIELDS[type];
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -212,6 +219,7 @@ function DocScannerModal({ type, onClose, onScan }: { type: DocType; onClose: ()
         </div>
 
         {!reviewing && <>
+          {switcher}
           {type === "voter" ? <div className="relative w-full aspect-square bg-muted rounded-xl overflow-hidden"><div id={QR_ID} key={round} className="w-full h-full" /></div> : <div className="relative w-full aspect-[4/3] bg-muted rounded-xl overflow-hidden">
             <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
             <div aria-hidden className={`pointer-events-none absolute left-[4%] right-[4%] top-1/2 -translate-y-1/2 rounded-xl border-2 border-primary shadow-[0_0_0_9999px_rgb(0_0_0/0.35)] ${type === "passport" ? "aspect-[1.42]" : "aspect-[1.586]"}`} />

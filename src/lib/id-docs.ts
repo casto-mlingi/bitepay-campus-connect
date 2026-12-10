@@ -17,6 +17,8 @@ export type GuestScan = {
 };
 
 export const isDocType = (t: string): t is DocType => t === "passport" || t === "voter" || t === "driving";
+/** The four documents with a scanner of their own, in the order staff see them. */
+export const SCAN_DOCS: { v: IdType; l: string }[] = [{ v: "nida", l: "Tanzania NIDA Card" }, { v: "passport", l: "International Passport" }, { v: "voter", l: "Tanzania Voter ID" }, { v: "driving", l: "Tanzania Driving Licence" }];
 
 /** Fields shown for checking, in the order and colours of the hotel's document guides. */
 export const DOC_FIELDS: Record<DocType, DocFieldDef[]> = {

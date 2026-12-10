@@ -6,12 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HotelField as Field } from "./form-field";
 import { SmartIdScanner } from "./doc-scanner-modal";
-import { DETAIL_LABELS } from "@/lib/id-docs";
+import { DETAIL_LABELS, SCAN_DOCS } from "@/lib/id-docs";
 import { guestMatch } from "@/lib/guest-register";
 import { formatNida, readableDate } from "@/lib/nida-ocr";
 
-/** The four documents with a scanner of their own. Choosing one opens that scanner. */
-const SCAN_DOCS: { v: IdType; l: string }[] = [{ v: "nida", l: "Tanzania NIDA Card" }, { v: "passport", l: "International Passport" }, { v: "voter", l: "Tanzania Voter ID" }, { v: "driving", l: "Tanzania Driving Licence" }];
 const ID_TYPES: { v: IdType; l: string }[] = [...SCAN_DOCS, { v: "other", l: "Other" }];
 
 /** Guest check-in form used by reception and the guest self-registration kiosk. */
@@ -80,7 +78,10 @@ export function GuestRegisterForm({ selfService = false, roomId, onDone }: { sel
         <Field label="Full name *"><Input aria-label="Full name" value={f.guest_name} onChange={(e) => set("guest_name", e.target.value)} className="h-12" autoComplete="name" /></Field>
         <Field label="Phone number *"><Input aria-label="Phone number" type="tel" inputMode="tel" value={f.phone} onChange={(e) => set("phone", e.target.value)} className="h-12" placeholder="07xx xxx xxx" /></Field>
         <Field label="ID type *">
-          <select aria-label="ID type" value={f.id_type} onChange={(e) => pickType(e.target.value as IdType)} className="h-12 w-full min-w-0 rounded-md border bg-background px-3">{ID_TYPES.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}</select>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+            <select aria-label="ID type" value={f.id_type} onChange={(e) => pickType(e.target.value as IdType)} className="h-12 w-full min-w-0 rounded-md border bg-background px-3">{ID_TYPES.map((t) => <option key={t.v} value={t.v}>{t.l}</option>)}</select>
+            {f.id_type !== "other" && <Button type="button" variant="outline" aria-label="Scan this document" className="h-12 shrink-0 px-3" onClick={() => setScan(f.id_type)}><ScanLine className="w-5 h-5" /><span>Scan</span></Button>}
+          </div>
         </Field>
         <Field label="ID / passport number *"><Input aria-label="ID or passport number" value={f.id_number} onChange={(e) => { set("id_number", e.target.value); setAllowDup(false); }} onBlur={() => { if (f.id_type === "nida") set("id_number", formatNida(f.id_number)); }} className="h-12" /></Field>
         <Field label="Room *">
