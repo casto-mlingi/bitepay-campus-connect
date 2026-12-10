@@ -27,6 +27,7 @@ import { normalizePack } from "./pack-units";
 import { scalePotRecipe, type CookedPotRecipe, type FrozenIngredient } from "./pot-recipes";
 import { applyRawChanges, rawStock, type RawStockMovement } from "./raw-stock";
 export type { CookedPotRecipe } from "./pot-recipes";
+import { normalizeCommercial, regionFor, findItem, makeBilling, subscriptionAfterBilling, type CommercialConfig, type BillingRecord, type BillingInput, type Currency, type Cycle, type Region } from "./commercial";
 export { PLAN_PRICE, PLAN_LABEL, PLAN_FEATURES, type SubscriptionPlan } from "./subscription-rules";
 
 export type Role = "customer" | "staff";
@@ -75,6 +76,8 @@ export type Subscription = {
   expires_at: number;
   status: SubscriptionStatus;
   monthly_price: number;
+  /** Price snapshot from the sale: catalog edits never change what this customer pays. */
+  product?: string; currency?: Currency; price?: number; cycle?: Cycle; catalog?: Region;
 };
 
 export type Store = {
@@ -967,6 +970,12 @@ type Ctx = {
   subscriptionPayments: SubscriptionPayment[];
   submitSubscriptionPayment: (input: { plan: SubscriptionPlan; receipt_no: string; payer_name?: string; amount?: number; storeId?: string }) => Ok | Fail;
   reviewSubscriptionPayment: (id: string, action: "approve" | "reject", note?: string) => Ok | Fail;
+  /** Price catalogs, fees, currencies, taxes and offers. Only the platform admin can change them. */
+  commercial: CommercialConfig;
+  saveCommercial: (next: CommercialConfig, summary: string) => Ok | Fail;
+  billingRecords: BillingRecord[];
+  recordBilling: (input: Omit<BillingInput, "id" | "number" | "now">) => Ok<{ number: string }> | Fail;
+  voidBilling: (id: string, note: string) => Ok | Fail;
   subscriptionDaysLeft: () => number;
   isSubscriptionBlocked: () => boolean;
 };
@@ -1068,6 +1077,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [superAdminSignedIn, setSuperAdminSignedIn] = useState(false);
   const [adminAuditLog, setAdminAuditLog] = useState<AdminAuditLog[]>([]);
   const [subscriptionPayments, setSubscriptionPayments] = useState<SubscriptionPayment[]>([]);
+  const [commercialConfig, setCommercialConfig] = useState<CommercialConfig[]>([]);
+  const [billingRecords, setBillingRecords] = useState<BillingRecord[]>([]);
+  const commercial = useMemo(() => normalizeCommercial(commercialConfig[0]), [commercialConfig]);
   const superAdmin: SuperAdmin = { username: "admin", full_name: "BitePay Admin" };
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator === "undefined" ? true : navigator.onLine);
 
@@ -1130,13 +1142,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
       smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
       tableAssignments, commissionPayouts, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
-      adminAuditLog, subscriptionPayments, receiptSeq,
+      adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq,
     }),
     [profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
      purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
      smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
      tableAssignments, commissionPayouts, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
-     adminAuditLog, subscriptionPayments, receiptSeq],
+     adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq],
   );
   type Snapshot = typeof snapshot;
 
@@ -1186,6 +1198,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (s.tickets) setTickets(s.tickets);
     if (s.adminAuditLog) setAdminAuditLog(s.adminAuditLog);
     if (s.subscriptionPayments) setSubscriptionPayments(s.subscriptionPayments);
+    if (s.commercialConfig) setCommercialConfig(s.commercialConfig);
+    if (s.billingRecords) setBillingRecords(s.billingRecords);
     if (s.receiptSeq) setReceiptSeq(s.receiptSeq);
   }, []);
 
@@ -3724,7 +3738,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const targetId = storeId ?? currentStoreId;
       if (!targetId) return;
       const target = stores.find((s) => s.id === targetId);
-      setStores((prev) => prev.map((s) => target && orgIdOf(s) === orgIdOf(target) ? { ...s, subscription: { ...s.subscription, plan, monthly_price: PLAN_PRICE[plan] } } : s));
+      setStores((prev) => prev.map((s) => target && orgIdOf(s) === orgIdOf(target) ? { ...s, subscription: (({ product: _p, currency: _c, price: _pr, cycle: _cy, catalog: _ca, ...rest }) => ({ ...rest, plan, monthly_price: PLAN_PRICE[plan] }))(s.subscription) } : s));
       setAdminAuditLog((prev) => [{ id: uid("au"), action: "change_plan", detail: `Plan → ${PLAN_LABEL[plan]}`, created_at: Date.now() }, ...prev]);
     },
     setSubscriptionStatus(status, storeId) {
@@ -3746,7 +3760,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       const row: SubscriptionPayment = {
         id: uid("sp"), store_id: target.id, store_name: target.name, plan,
-        amount: amount ?? PLAN_PRICE[plan], receipt_no: receipt_no.trim(),
+        amount: amount ?? findItem(commercial.catalogs.local, plan)?.price ?? PLAN_PRICE[plan], receipt_no: receipt_no.trim(),
         payer_name: (payer_name ?? currentUser?.full_name ?? "").trim(),
         submitted_by_id: currentUser?.id ?? "", submitted_by_name: currentUser?.full_name ?? "Owner",
         status: "pending", created_at: Date.now(),
@@ -3765,10 +3779,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const target = prev.find((x) => x.id === row.store_id);
           if (!target || orgIdOf(s) !== orgIdOf(target)) return s;
           const base = Math.max(s.subscription.expires_at, nowMs);
-          return { ...s, subscription: { ...s.subscription, plan: row.plan, monthly_price: PLAN_PRICE[row.plan], expires_at: base + 30 * 86400000, status: "active" } };
+          const { product: _p, ...rest } = s.subscription;
+          return { ...s, subscription: { ...rest, plan: row.plan, monthly_price: row.amount || PLAN_PRICE[row.plan], expires_at: base + 30 * 86400000, status: "active", currency: "TZS", price: row.amount || PLAN_PRICE[row.plan], cycle: "monthly", catalog: "local" } };
         }));
       }
       setAdminAuditLog((prev) => [{ id: uid("au"), action: action === "approve" ? "subscription_payment_approved" : "subscription_payment_rejected", detail: `${row.store_name} · ${PLAN_LABEL[row.plan]} · receipt ${row.receipt_no}`, created_at: Date.now() }, ...prev]);
+      return { ok: true };
+    },
+    commercial,
+    saveCommercial(next, summary) {
+      if (!superAdminSignedIn) return { ok: false, reason: "Only the platform admin can change pricing" };
+      setCommercialConfig([{ ...next, id: "commercial", updated_at: Date.now() }]);
+      setAdminAuditLog((prev) => [{ id: uid("au"), action: "pricing_updated", detail: summary.slice(0, 200), created_at: Date.now() }, ...prev]);
+      return { ok: true };
+    },
+    billingRecords,
+    recordBilling(input) {
+      if (!superAdminSignedIn) return { ok: false, reason: "Only the platform admin can record billing" };
+      if (input.reference.trim() && billingRecords.some((b) => b.status === "paid" && b.reference.trim().toLowerCase() === input.reference.trim().toLowerCase())) return { ok: false, reason: "That payment reference is already recorded" };
+      const nowMs = Date.now();
+      const number = `INV-${new Date(nowMs).getFullYear()}-${String(billingRecords.length + 1).padStart(4, "0")}`;
+      const made = makeBilling(commercial, { ...input, id: uid("bill"), number, now: nowMs });
+      if (!made.ok) return made;
+      const rec = made.record;
+      setBillingRecords((prev) => [rec, ...prev]);
+      setStores((prev) => prev.map((s) => orgIdOf(s) === rec.org_id ? { ...s, subscription: subscriptionAfterBilling(s.subscription, rec, nowMs) } : s));
+      setAdminAuditLog((prev) => [{ id: uid("au"), action: "billing_recorded", detail: `${rec.number} · ${rec.customer_name} · ${rec.currency} ${rec.total} · ${rec.region}`, created_at: nowMs }, ...prev]);
+      return { ok: true, value: { number } };
+    },
+    voidBilling(id, note) {
+      if (!superAdminSignedIn) return { ok: false, reason: "Only the platform admin can cancel billing" };
+      if (!note.trim()) return { ok: false, reason: "Enter the reason" };
+      const row = billingRecords.find((b) => b.id === id);
+      if (!row || row.status !== "paid") return { ok: false, reason: "Record not found" };
+      setBillingRecords((prev) => prev.map((b) => b.id === id ? { ...b, status: "void", note: note.trim(), updated_at: Date.now() } : b));
+      setAdminAuditLog((prev) => [{ id: uid("au"), action: "billing_voided", detail: `${row.number} · ${row.customer_name} · ${note.trim().slice(0, 120)}`, created_at: Date.now() }, ...prev]);
       return { ok: true };
     },
     subscriptionDaysLeft() {
@@ -3782,7 +3827,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members]);
+  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is

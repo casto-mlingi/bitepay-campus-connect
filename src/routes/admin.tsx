@@ -3,7 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
   ShieldCheck, ArrowLeft, LogOut, Store as StoreIcon, Users, Wallet, TrendingUp, Ticket as TicketIcon,
   Plus, Minus, Pause, Play, CheckCircle2, AlertTriangle, ChefHat, Database, RefreshCw, LayoutGrid,
-  CreditCard, MoreHorizontal, Search, Download, Gift, Clock, CalendarClock, Boxes, History, Building2,
+  CreditCard, MoreHorizontal, Search, Download, Gift, Clock, CalendarClock, Boxes, History, Building2, Globe,
 } from "lucide-react";
 import { STORE_LIMIT, PLAN_FEATURES } from "@/lib/subscription-rules";
 import { useStore, formatTZS, PLAN_LABEL, PLAN_PRICE, type SubscriptionPlan, type TicketStatus } from "@/lib/store";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { verifyAdminLogin } from "@/lib/admin-auth.functions";
 import { VirtualList } from "@/components/admin/virtual-list";
+import { CommercialPanel } from "@/components/admin/commercial-panel";
 import { activeDbProfile, DB_PROFILE_KEY, type DbProfileId } from "@/lib/use-snapshot-sync";
 
 export const Route = createFileRoute("/admin")({
@@ -94,11 +95,12 @@ function AdminLogin({ onLogin }: { onLogin: (verified: boolean, token?: string |
 
 /* ------------------------------------------------------------------ shell */
 
-type Section = "home" | "payments" | "users" | "stores" | "tickets" | "more";
+type Section = "home" | "payments" | "pricing" | "users" | "stores" | "tickets" | "more";
 
 const NAV: { id: Section; label: string; icon: ReactIcon }[] = [
   { id: "home", label: "Home", icon: LayoutGrid },
   { id: "payments", label: "Payments", icon: CreditCard },
+  { id: "pricing", label: "Pricing", icon: Globe },
   { id: "users", label: "Users", icon: Users },
   { id: "stores", label: "Stores", icon: Boxes },
   { id: "tickets", label: "Tickets", icon: TicketIcon },
@@ -276,6 +278,8 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
             subPayments={subscriptionPayments} onReview={reviewSubscriptionPayment} />
         )}
 
+        {section === "pricing" && <CommercialPanel />}
+
         {section === "users" && <UsersSection profiles={allProfiles} storeName={storeName} />}
 
         {section === "stores" && (
@@ -298,7 +302,7 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
 
       {/* mobile bottom nav */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t">
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-7">
           {NAV.map((n) => {
             const Icon = n.icon;
             const on = section === n.id;
@@ -755,7 +759,7 @@ function PlanPricingPanel() {
   return (
     <div className="bg-white border rounded-2xl p-5">
       <h3 className="font-bold">Plan pricing</h3>
-      <p className="text-xs text-muted-foreground mb-3">Rates applied to every new subscription and renewal.</p>
+      <p className="text-xs text-muted-foreground mb-3">Starting Tanzania rates. Edit Tanzania and international prices under Pricing.</p>
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {plans.map((p) => (
           <div key={p} className="border rounded-xl p-4">

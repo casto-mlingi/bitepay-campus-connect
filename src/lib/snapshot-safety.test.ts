@@ -1,8 +1,16 @@
 import { describe, it } from "node:test";
 import { strict as assert } from "node:assert";
-import { assertPreservesRecords, isLocalSyncHost, scopedSnapshotUpdate } from "./snapshot-safety";
+import { adminSnapshotUpdate, assertPreservesRecords, isLocalSyncHost, scopedSnapshotUpdate } from "./snapshot-safety";
 
 describe("customer data preservation", () => {
+  it("owners cannot change price catalogs or billing records through sync, the admin can", () => {
+    const base = { stores: [{ id: "a", owner_user_id: "p" }], profiles: [{ id: "p", role: "staff", staff_role: "owner", store_id: "a" }], commercialConfig: [{ id: "commercial", updated_at: 1, rates: { TZS: 2500 } }], billingRecords: [{ id: "b1", org_id: "p", store_id: "a", total: 39 }] };
+    const hacked = { commercialConfig: [{ id: "commercial", updated_at: 9, rates: { TZS: 1 } }], billingRecords: [{ id: "b1", org_id: "p", store_id: "a", total: 0 }, { id: "b2", org_id: "p", store_id: "a", total: 1 }] };
+    const next = scopedSnapshotUpdate(base, hacked, "p", new Set(["a"]));
+    assert.deepEqual(next.commercialConfig, base.commercialConfig); assert.deepEqual(next.billingRecords, base.billingRecords);
+    const admin = adminSnapshotUpdate(base, hacked);
+    assert.equal((admin.commercialConfig as typeof hacked.commercialConfig)[0].updated_at, 9); assert.equal((admin.billingRecords as unknown[]).length, 2);
+  });
   it("owner cannot self-upgrade a subscription through sync", () => {
     const base = { stores: [{ id: "a", owner_user_id: "p", subscription: { plan: "starter", expires_at: 9999999999999, status: "active" } }], profiles: [{ id: "p", role: "staff", staff_role: "owner", store_id: "a" }] };
     const next = scopedSnapshotUpdate(base, { stores: [{ ...base.stores[0], subscription: { ...base.stores[0].subscription, plan: "enterprise" } }] }, "p", new Set(["a"]));

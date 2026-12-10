@@ -12,8 +12,8 @@ import { PLAN_PRICE, PLAN_LABEL, type SubscriptionPlan } from "./subscription-ru
 export const CARD_CHECKOUT_ENABLED = false;
 export type CardPlan = Exclude<SubscriptionPlan, "trial">;
 export type CardEnv = "sandbox" | "live";
-/** Monthly card price in US dollars; must match the prices in the payment catalog. */
-export const CARD_PRICE_USD: Record<CardPlan, number> = { starter: 4, growth: 12, pro: 20, enterprise: 40 };
+/** Monthly card price in US dollars: the international catalog's default; must match the prices in the payment catalog. */
+export const CARD_PRICE_USD: Record<CardPlan, number> = { starter: 19, growth: 39, pro: 79, enterprise: 149 };
 export const CARD_PRICE_ID: Record<CardPlan, string> = { starter: "starter_monthly", growth: "growth_monthly", pro: "pro_monthly", enterprise: "enterprise_monthly" };
 export const CARD_RANK: Record<CardPlan, number> = { starter: 0, growth: 1, pro: 2, enterprise: 3 };
 /** Renewal events can arrive a little after the period ends; never lock a paying owner out meanwhile. */

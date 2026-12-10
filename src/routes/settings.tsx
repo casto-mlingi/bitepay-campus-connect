@@ -6,6 +6,7 @@ import { waiterPaymentMode, type WaiterPaymentMode } from "@/lib/business-rules"
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { CreditCard } from "lucide-react";
+import { regionFor, findItem, formatMoney } from "@/lib/commercial";
 import { CARD_PRICE_USD, CARD_PRICE_ID, CARD_RANK, type CardPlan } from "@/lib/card-billing";
 import { getCardBilling, changeCardPlan, openCardPortal } from "@/lib/payments.functions";
 import { getPaddleEnvironment, cardPaymentsConfigured, openCardCheckout } from "@/lib/paddle";
@@ -38,7 +39,7 @@ export const Route = createFileRoute("/settings")({
 });
 
 function SettingsPage() {
-  const { currentUser, sessionReady, store, can, updateStore, subscriptionDaysLeft, submitSubscriptionPayment, subscriptionPayments, stores, sync } = useStore();
+  const { currentUser, sessionReady, store, can, updateStore, subscriptionDaysLeft, submitSubscriptionPayment, subscriptionPayments, stores, sync, commercial } = useStore();
   const navigate = useNavigate();
   const [toast, setToast] = useState("");
   const [showPlans, setShowPlans] = useState(false);
@@ -126,8 +127,15 @@ function SettingsPage() {
   const sub = account.billing?.subscription ?? store?.subscription;
   const expiresOn = sub ? new Date(sub.expires_at).toLocaleDateString() : "";
 
+  // Prices come from the catalog of the account's registered billing country.
+  const region = regionFor(commercial, store?.owner_user_id ?? store?.id ?? "");
+  const catalog = commercial.catalogs[region];
+  const priceOf = (p: SubscriptionPlan) => findItem(catalog, p)?.price ?? PLAN_PRICE[p];
+  const currentPrice = sub?.price != null && sub.currency ? `${formatMoney(sub.price, sub.currency)} / ${sub.cycle === "annual" ? "year" : "month"}` : sub ? `${formatMoney(priceOf(sub.plan), catalog.currency)} / month` : "";
+
   const pickPlan = (p: SubscriptionPlan) => {
     if (card?.live && p !== "trial") setChangeTo(p);
+    else if (region === "international" && !cardReady) { setToast("International packages are invoiced by BitePay. Tap Contact billing to request yours."); setTimeout(() => setToast(""), 4000); }
     else setPayPlan(p);
   };
   const payByCard = async (p: CardPlan) => {
@@ -185,8 +193,8 @@ function SettingsPage() {
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider opacity-90"><Sparkles className="w-4 h-4" /> Subscription</div>
           <div className="mt-2 flex items-end justify-between gap-4 flex-wrap">
             <div>
-              <div className="text-3xl font-extrabold">{PLAN_LABEL[sub.plan]}</div>
-              <p className="text-sm mt-1">{account.owned.length} / {account.limit === Infinity ? "Unlimited" : account.limit} stores · {PLAN_PRICE[sub.plan].toLocaleString()} / month</p>
+              <div className="text-3xl font-extrabold">{sub.product ?? PLAN_LABEL[sub.plan]}</div>
+              <p className="text-sm mt-1">{account.owned.length} / {account.limit === Infinity ? "Unlimited" : account.limit} stores · {currentPrice}</p>
               <p className="text-xs mt-1">Customer credit & debt · Suppliers · Inventory · Shift reports{features.prepaidWallet ? " · Prepaid wallets" : ""}{features.kitchen ? " · Hospitality tools" : ""}</p>
               <div className="text-sm opacity-90 flex items-center gap-1.5 mt-1"><Clock className="w-3.5 h-3.5" />
                 {sub.status === "suspended" ? "Suspended — contact support" :
@@ -206,7 +214,7 @@ function SettingsPage() {
                 <Button variant="outline" key={p} onClick={() => pickPlan(p)} disabled={sub.plan === p}
                   className={`h-auto block text-left bg-primary text-primary-foreground disabled:opacity-60 rounded-lg p-4 border ${sub.plan === p ? "ring-2 ring-primary-foreground" : ""}`}>
                   <div className="font-bold">{PLAN_LABEL[p]}</div>
-                  <div className="text-xs opacity-90 mt-0.5">TZS {PLAN_PRICE[p].toLocaleString()} / month{cardReady && p !== "trial" ? ` · $${CARD_PRICE_USD[p]} by card` : ""}</div>
+                  <div className="text-xs opacity-90 mt-0.5">{formatMoney(priceOf(p), catalog.currency)} / month{region === "local" && cardReady && p !== "trial" ? ` · $${CARD_PRICE_USD[p]} by card` : ""}</div>
                   <ul className="mt-2 space-y-1 text-xs opacity-90">
                     {PLAN_FEATURES[p].map((f) => <li key={f}>· {f}</li>)}
                   </ul>
@@ -359,6 +367,7 @@ function SettingsPage() {
       {payPlan && (
         <PaymentDialog
           plan={payPlan}
+          amount={priceOf(payPlan)}
           onCard={cardReady && payPlan !== "trial" ? () => payByCard(payPlan as CardPlan) : undefined}
           cardBusy={cardBusy}
           onClose={() => setPayPlan(null)}
@@ -407,7 +416,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 type CardBilling = Awaited<ReturnType<typeof getCardBilling>>;
 
-function PaymentDialog({ plan, onClose, onSubmit, onCard, cardBusy }: { plan: SubscriptionPlan; onClose: () => void; onSubmit: (receipt: string, payer: string) => void; onCard?: (() => void) | undefined; cardBusy?: boolean }) {
+function PaymentDialog({ plan, amount, onClose, onSubmit, onCard, cardBusy }: { plan: SubscriptionPlan; amount: number; onClose: () => void; onSubmit: (receipt: string, payer: string) => void; onCard?: (() => void) | undefined; cardBusy?: boolean }) {
   const [receipt, setReceipt] = useState("");
   const [payer, setPayer] = useState("");
   return (
@@ -416,7 +425,7 @@ function PaymentDialog({ plan, onClose, onSubmit, onCard, cardBusy }: { plan: Su
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="text-xl font-bold">Pay for {PLAN_LABEL[plan]}</h3>
-            <p className="text-sm text-muted-foreground">Amount due: <span className="font-semibold text-foreground">{PLAN_PRICE[plan] === 0 ? "Free" : formatTZS(PLAN_PRICE[plan])}</span> / month</p>
+            <p className="text-sm text-muted-foreground">Amount due: <span className="font-semibold text-foreground">{amount === 0 ? "Free" : formatTZS(amount)}</span> / month</p>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted"><X className="w-5 h-5" /></button>
         </div>
@@ -438,7 +447,7 @@ function PaymentDialog({ plan, onClose, onSubmit, onCard, cardBusy }: { plan: Su
             <li>2. Select network <b>{BILLING_LIPA.provider}</b>.</li>
             <li>3. Enter Lipa number <b className="text-primary text-base">{BILLING_LIPA.number}</b>.</li>
             <li>4. Confirm the name shows <b>{BILLING_LIPA.account_name}</b>.</li>
-            <li>5. Enter {PLAN_PRICE[plan] === 0 ? "the amount" : formatTZS(PLAN_PRICE[plan])} and complete with your PIN.</li>
+            <li>5. Enter {amount === 0 ? "the amount" : formatTZS(amount)} and complete with your PIN.</li>
             <li>6. Copy the receipt number from the confirmation SMS and paste it below.</li>
           </ol>
         </div>

@@ -71,6 +71,8 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
           if (staffRole !== "owner" && staffRole !== "supervisor") throw new Error("Only the store owner or manager may change the customer debt limit");
           if (!Number.isSafeInteger(row.customer_debt_limit) || Number(row.customer_debt_limit) < 0) throw new Error("Invalid customer debt limit");
         }
+        // Price catalogs and billing records belong to the platform admin only.
+        if (field === "commercialConfig" || field === "billingRecords") continue;
         const allowed = (r: Record<string, unknown>) => role === "customer"
           ? field === "profiles" ? r.id === userId : ["orders", "topUpRequests", "notifications", "payLaterRequests"].includes(field) && (r.customer_id === userId || r.user_id === userId)
           : field === "stores" ? authorizedStores.has(String(r.id))
@@ -118,7 +120,7 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
 
 /**
  * Platform admin uploads: only subscription/billing fields on stores plus the
- * admin log, billing payments and support tickets. Store business data
+ * admin log, billing payments, price catalogs, billing records and support tickets. Store business data
  * (sales, wallets, stock, treasuries) is never taken from an admin device.
  */
 export function adminSnapshotUpdate(previous: SnapshotData, incoming: SnapshotData): SnapshotData {
@@ -139,6 +141,8 @@ export function adminSnapshotUpdate(previous: SnapshotData, incoming: SnapshotDa
   merge("stores", (oldRow, row) => ({ ...oldRow, subscription: row.subscription ?? oldRow.subscription }));
   merge("adminAuditLog");
   merge("subscriptionPayments");
+  merge("commercialConfig");
+  merge("billingRecords");
   merge("tickets");
   assertPreservesRecords(previous, result);
   return result;

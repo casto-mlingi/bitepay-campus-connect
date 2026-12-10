@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 import {
   ArrowRight, Wallet, ClipboardList, ShieldCheck, LifeBuoy, Store as StoreIcon, Utensils, BarChart3,
   Sparkles, Check, Smartphone, RefreshCw, ShoppingBasket, Hammer, Warehouse, BedDouble, Wine, Coffee,
@@ -10,6 +11,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useT } from "@/lib/i18n";
 import { PLAN_PRICE, STORE_LIMIT } from "@/lib/subscription-rules";
+import { REGIONS, REGION_LABEL, findItem, formatMoney, cyclePrice, type Region } from "@/lib/commercial";
 
 export const Route = createFileRoute("/")({
   component: HomePage,
@@ -26,7 +28,9 @@ export const Route = createFileRoute("/")({
 const fmt = (n: number) => n.toLocaleString("en-US");
 
 function HomePage() {
-  const { hasOwner } = useStore();
+  const { hasOwner, commercial } = useStore();
+  const [priceRegion, setPriceRegion] = useState<Region>("local");
+  const priceCat = commercial.catalogs[priceRegion];
   const { t } = useT();
   const startHref = hasOwner ? "/login" : "/setup";
 
@@ -183,15 +187,23 @@ function HomePage() {
 
       {/* Pricing */}
       <section id="pricing" className="max-w-6xl mx-auto px-5 py-16 text-center">
-        <h2 className="text-3xl font-extrabold tracking-tight">Simple monthly pricing (TZS).</h2>
-        <p className="text-muted-foreground mt-2">Start with a 14-day free trial. Upgrade with mobile money — no card, no paperwork.</p>
+        <h2 className="text-3xl font-extrabold tracking-tight">Simple monthly pricing ({priceCat.currency}).</h2>
+        <p className="text-muted-foreground mt-2">{priceRegion === "local" ? "Start with a 14-day free trial. Upgrade with mobile money — no card, no paperwork." : "Start with a 14-day free trial. Prices for businesses registered outside Tanzania."}</p>
+        <div role="group" aria-label="Pricing region" className="mt-5 inline-flex rounded-xl border bg-surface p-1">
+          {REGIONS.map((r) => (
+            <button key={r} type="button" aria-pressed={priceRegion === r} onClick={() => setPriceRegion(r)}
+              className={`h-9 px-4 rounded-lg text-sm font-semibold ${priceRegion === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{REGION_LABEL[r]}</button>
+          ))}
+        </div>
         <div className="mt-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-left">
           {plans.map((p) => {
             const limit = STORE_LIMIT[p.key];
+            const listed = findItem(priceCat, p.key);
             return (
               <div key={p.key} className={`p-6 rounded-2xl border bg-surface ${p.highlight ? "border-primary shadow-lg ring-2 ring-primary/20" : ""}`}>
                 <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">{p.name}</p>
-                <p className="text-2xl font-extrabold mt-2">{fmt(PLAN_PRICE[p.key])}<span className="text-sm font-medium text-muted-foreground"> / mo</span></p>
+                <p className="text-2xl font-extrabold mt-2">{priceRegion === "local" ? fmt(listed?.price ?? PLAN_PRICE[p.key]) : formatMoney(listed?.price ?? 0, priceCat.currency)}<span className="text-sm font-medium text-muted-foreground"> / mo</span></p>
+                {listed && priceCat.annual_months < 12 && <p className="text-xs text-muted-foreground mt-0.5">{formatMoney(cyclePrice(priceCat, listed, "annual"), priceCat.currency)} / year</p>}
                 <p className="text-xs font-semibold text-primary mt-1">{limit === Infinity ? "Unlimited stores" : `${limit} store${limit > 1 ? "s" : ""}`}</p>
                 <p className="text-sm text-muted-foreground mt-2">{p.body}</p>
               </div>
