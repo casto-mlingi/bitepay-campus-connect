@@ -5,6 +5,7 @@ import {
   Plus, Minus, Pause, Play, CheckCircle2, AlertTriangle, ChefHat, Database, RefreshCw, LayoutGrid,
   CreditCard, MoreHorizontal, Search, Download, Gift, Clock, CalendarClock, Boxes, History, Building2, Globe,
 } from "lucide-react";
+import { regionFor } from "@/lib/commercial";
 import { STORE_LIMIT, PLAN_FEATURES } from "@/lib/subscription-rules";
 import { useStore, formatTZS, PLAN_LABEL, PLAN_PRICE, type SubscriptionPlan, type TicketStatus } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -115,7 +116,7 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
   const {
     stores, allProfiles, adminData, tickets,
     addSubscriptionDays, changePlan, setSubscriptionStatus,
-    superAdmin, adminAuditLog, subscriptionPayments, reviewSubscriptionPayment,
+    superAdmin, adminAuditLog, subscriptionPayments, reviewSubscriptionPayment, commercial, billingRecords,
   } = useStore();
 
   const [section, setSection] = useState<Section>("home");
@@ -147,6 +148,7 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
       } else if (!p.disabled) staff++;
     }
     const now = Date.now();
+    const countedOwners = new Set<string>();
     for (const s of stores) {
       const left = s.subscription.expires_at - now;
       if (s.subscription.status === "suspended") suspended++;
@@ -154,13 +156,17 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
       else {
         activeSubs++;
         if (s.subscription.plan === "trial") onTrial++;
-        mrr += PLAN_PRICE[s.subscription.plan];
+        const owner = s.owner_user_id ?? s.id;
+        if (!countedOwners.has(owner) && regionFor(commercial, owner) === "local" && (!s.subscription.currency || s.subscription.currency === "TZS")) {
+          countedOwners.add(owner);
+          mrr += s.subscription.price != null ? s.subscription.price / (s.subscription.cycle === "annual" ? 12 : 1) : s.subscription.monthly_price;
+        }
       }
     }
     let gross = 0;
     for (const o of adminData.orders) if (!o.is_reversal) gross += o.total_amount;
     return { customers, staff, activeSubs, onTrial, expired, suspended, mrr, walletLiability, gross };
-  }, [allProfiles, stores, adminData.orders]);
+  }, [allProfiles, stores, adminData.orders, commercial]);
 
   /* ---- subscription payment ledger, derived from the admin audit log --- */
   const payments = useMemo(() => {
@@ -171,25 +177,29 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
         const days = m ? Number(m[1]) : 0;
         const target = m ? m[2] : "Platform";
         const store = stores.find((s) => s.name === target);
-        const rate = store ? PLAN_PRICE[store.subscription.plan] : 0;
-        const amount = a.action === "extend_subscription" && days > 0 ? Math.round((rate / 30) * days) : 0;
+        // Granting days is an administrative action, not evidence of a payment.
+        const amount = 0;
         return { id: a.id, ts: a.created_at, action: a.action, days, target, amount, plan: store ? PLAN_LABEL[store.subscription.plan] : "—" };
       });
     return out;
   }, [adminAuditLog, stores]);
 
-  const accumulatedRevenue = useMemo(() => payments.reduce((s, p) => s + p.amount, 0), [payments]);
+  const evidencedTZS = useMemo(() => [
+    ...subscriptionPayments.filter((p) => p.status === "approved").map((p) => ({ amount: p.amount, ts: p.reviewed_at ?? p.created_at })),
+    ...billingRecords.filter((r) => r.status === "paid" && r.currency === "TZS").map((r) => ({ amount: r.subtotal - r.discount, ts: r.created_at })),
+  ], [subscriptionPayments, billingRecords]);
+  const accumulatedRevenue = useMemo(() => evidencedTZS.reduce((s, p) => s + p.amount, 0), [evidencedTZS]);
 
   const revenue30 = useMemo(() => {
     const buckets = new Array(30).fill(0) as number[];
     const start = Date.now() - 29 * DAY;
-    for (const p of payments) {
+    for (const p of evidencedTZS) {
       if (p.ts < start) continue;
       const i = Math.min(29, Math.max(0, Math.floor((p.ts - start) / DAY)));
       buckets[i] += p.amount;
     }
     return buckets;
-  }, [payments]);
+  }, [evidencedTZS]);
 
   const pendingTopUps = useMemo(() => adminData.topUpRequests.filter((r) => r.status === "pending"), [adminData.topUpRequests]);
 
@@ -274,7 +284,7 @@ function AdminDashboard({ onLogout }: { onLogout: () => void }) {
 
         {section === "payments" && (
           <PaymentsSection payments={payments} pending={pendingTopUps} storeName={storeName}
-            accumulated={accumulatedRevenue + subscriptionPayments.filter((p) => p.status === "approved").reduce((a, b) => a + b.amount, 0)}
+            accumulated={accumulatedRevenue}
             subPayments={subscriptionPayments} onReview={reviewSubscriptionPayment} />
         )}
 
@@ -341,16 +351,17 @@ function HomeSection({ stats, storeCount, accumulatedRevenue, revenue30, pending
       ownerId,
       owner: allProfiles.find((p) => p.id === ownerId),
       group,
-      mrr: group.reduce((sum, s) => sum + (s.subscription.status === "active" ? PLAN_PRICE[s.subscription.plan] : 0), 0),
+      mrr: (() => { const s = group.find((x) => x.subscription.status === "active" && x.subscription.expires_at > Date.now());
+        return s && (!s.subscription.currency || s.subscription.currency === "TZS") ? s.subscription.price != null ? s.subscription.price / (s.subscription.cycle === "annual" ? 12 : 1) : s.subscription.monthly_price : 0; })(),
     })).sort((a, b) => b.mrr - a.mrr);
   }, [stores, allProfiles]);
 
   return (
     <>
       <div className="rounded-3xl p-6 bg-gradient-to-br from-primary to-primary/70 text-white shadow-lg">
-        <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-white/80"><TrendingUp className="w-4 h-4" /> Accumulated revenue</div>
+        <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-white/80"><TrendingUp className="w-4 h-4" /> Collected TZS revenue</div>
         <div className="text-4xl font-extrabold mt-2">{formatTZS(accumulatedRevenue)}</div>
-        <p className="text-sm text-white/80 mt-1">All subscription payments · MRR {formatTZS(stats.mrr)}</p>
+        <p className="text-sm text-white/80 mt-1">Confirmed TZS payments · TZS MRR {formatTZS(stats.mrr)}</p>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -374,7 +385,7 @@ function HomeSection({ stats, storeCount, accumulatedRevenue, revenue30, pending
             <div key={i} title={formatTZS(v)} className="flex-1 rounded-t bg-primary/80 min-h-[2px]" style={{ height: `${(v / max) * 100}%` }} />
           ))}
         </div>
-        <p className="text-xs text-muted-foreground mt-2">Daily subscription income across every store.</p>
+        <p className="text-xs text-muted-foreground mt-2">Confirmed TZS income. See Pricing → Revenue for international revenue, costs and currencies.</p>
       </div>
 
       <div className="grid sm:grid-cols-3 gap-3">

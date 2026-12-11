@@ -1,5 +1,12 @@
 # Roadmap
 
+## Unified international commercial pricing
+- [x] Add Tanzania and international catalogs, annual prices, add-ons, services and SMS packages with preserved entitlements.
+- [x] Add administrator pricing, currencies, taxes, costs, region assignments and offers.
+- [x] Add quotations, immutable currency-specific paid billing and revenue separation.
+- [x] Validate invoice immutability, duplicate references, zero cash/manual fees and admin-only writes; verify signed-in admin billing, currencies, CSV, reload and mobile display.
+- [ ] Connect verified international processor events and provider catalog prices (requires provider approval and availability checks; never simulate payments).
+
 ## Smart Guest Registration (NIDA scan, Dec 10)
 - [x] Read NIDA number, names, birth date, sex and expiry with staff review, flags for doubtful fields, and no guessing.
 - [x] Camera frame with the colour guide, light/focus hints, automatic and manual reading, photo upload.

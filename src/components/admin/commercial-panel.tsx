@@ -16,14 +16,13 @@ const PER_FOR: Record<ItemKind, ItemPer[]> = { plan: ["month"], addon: ["month"]
 const DAY = 86400000;
 const num = (v: string) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
 const newId = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const moneyList = (m: Money) => { const parts = CURRENCIES.filter((c) => m[c]).map((c) => formatMoney(m[c] ?? 0, c)); return parts.length ? parts.join(" + ") : "—"; };
-const sel = "h-10 rounded-lg border bg-white px-2 text-sm min-w-0";
+const sel = "h-10 rounded-lg border bg-surface px-2 text-sm min-w-0";
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
 
 function Card({ title, hint, children, action }: { title: string; hint?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <section className="bg-white border rounded-2xl p-4 sm:p-5 min-w-0">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 mb-3">
+    <section className="bg-surface border rounded-2xl p-4 sm:p-5 min-w-0">
+      <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] items-start gap-3 mb-3">
         <div className="min-w-0"><h3 className="font-bold">{title}</h3>{hint && <p className="text-xs text-muted-foreground mt-0.5">{hint}</p>}</div>
         {action}
       </div>
@@ -36,8 +35,8 @@ function Num({ label, value, onChange, step = "any", className = "" }: { label: 
 }
 function RegionToggle({ value, onChange, label }: { value: Region; onChange: (r: Region) => void; label: string }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-xl border bg-white p-1">
-      {REGIONS.map((r) => <button key={r} type="button" aria-pressed={value === r} onClick={() => onChange(r)} className={`h-8 px-3 rounded-lg text-xs font-bold ${value === r ? "bg-primary text-white" : "text-slate-600 hover:bg-muted"}`}>{REGION_LABEL[r]}</button>)}
+    <div role="group" aria-label={label} className="inline-flex rounded-xl border bg-surface p-1">
+      {REGIONS.map((r) => <button key={r} type="button" aria-pressed={value === r} onClick={() => onChange(r)} className={`h-8 px-3 rounded-lg text-xs font-bold ${value === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{REGION_LABEL[r]}</button>)}
     </div>
   );
 }
@@ -64,14 +63,14 @@ export function CommercialPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border rounded-2xl p-4 sm:p-5">
+      <div className="bg-surface border rounded-2xl p-4 sm:p-5">
         <h2 className="font-extrabold text-lg">International Pricing Management</h2>
         <p className="text-xs text-muted-foreground mt-1">One BitePay system with two price catalogs: Tanzania and international. Each customer's catalog follows their registered billing country unless you override it.</p>
         <div role="tablist" aria-label="Pricing sections" className="flex gap-1.5 flex-wrap mt-3">
-          {VIEWS.map(([id, label]) => <button key={id} role="tab" aria-selected={view === id} onClick={() => setView(id)} className={`px-3 h-9 rounded-full text-xs font-bold border ${view === id ? "bg-primary text-white border-primary" : "bg-white hover:bg-muted"}`}>{label}</button>)}
+          {VIEWS.map(([id, label]) => <button key={id} role="tab" aria-selected={view === id} onClick={() => setView(id)} className={`px-3 h-9 rounded-full text-xs font-bold border ${view === id ? "bg-primary text-primary-foreground border-primary" : "bg-surface hover:bg-muted"}`}>{label}</button>)}
         </div>
       </div>
-      {msg && <div role="status" className="bg-slate-900 text-white text-sm rounded-xl px-4 py-3">{msg}</div>}
+      {msg && <div role="status" className="bg-foreground text-primary-foreground text-sm rounded-xl px-4 py-3">{msg}</div>}
 
       {view === "catalogs" && <CatalogsView draft={draft} edit={edit} />}
       {view === "costs" && <CostsView draft={draft} edit={edit} />}
@@ -81,7 +80,7 @@ export function CommercialPanel() {
       {view === "revenue" && <RevenueView records={billingRecords} legacy={subscriptionPayments.filter((p) => p.status === "approved").map((p) => ({ amount: p.amount, at: p.reviewed_at ?? p.created_at }))} />}
 
       {dirty && view !== "quotes" && view !== "revenue" && (
-        <div className="sticky bottom-20 md:bottom-4 z-30 bg-white border-2 border-primary rounded-2xl p-3 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 shadow-lg">
+        <div className="sticky bottom-20 md:bottom-4 z-30 bg-surface border-2 border-primary rounded-2xl p-3 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 shadow-lg">
           <p className="text-sm font-semibold min-w-0">You have unsaved pricing changes.</p>
           <Button variant="outline" className="h-10" onClick={() => { setDraft(commercial); setDirty(false); }}>Discard</Button>
           <Button className="h-10" onClick={save}><Save className="w-4 h-4 mr-1.5" /> Save changes</Button>
@@ -102,12 +101,10 @@ function CatalogsView({ draft, edit }: EditProps) {
     <>
       <Card title={`${REGION_LABEL[region]} catalog`} hint="Changing a price affects new sales only. Customers keep the price they already pay." action={<RegionToggle value={region} onChange={setRegion} label="Catalog" />}>
         <div className="grid sm:grid-cols-2 gap-3">
-          <label className="text-xs font-semibold text-slate-600 grid gap-1">Catalog currency
-            <select aria-label="Catalog currency" className={sel} value={cat.currency} onChange={(e) => edit((d) => { d.catalogs[region].currency = e.target.value as Currency; })}>
-              {CURRENCIES.filter((c) => draft.currencies[c] || c === cat.currency).map((c) => <option key={c}>{c}</option>)}
-            </select>
+          <label className="text-xs font-semibold text-muted-foreground grid gap-1">Catalog currency
+            <div className="h-10 flex items-center rounded-lg border px-3 font-bold">{cat.currency}</div>
           </label>
-          <label className="text-xs font-semibold text-slate-600 grid gap-1">Months charged for a yearly plan
+          <label className="text-xs font-semibold text-muted-foreground grid gap-1">Months charged for a yearly plan
             <Num label="Months charged for a yearly plan" value={cat.annual_months} step="1" onChange={(n) => edit((d) => { d.catalogs[region].annual_months = Math.min(12, Math.max(1, Math.round(n) || 1)); })} />
             <span className="font-normal text-muted-foreground">{discount > 0 ? `Yearly customers save ${discount}%.` : "No yearly discount."}</span>
           </label>
@@ -127,14 +124,14 @@ function CatalogsView({ draft, edit }: EditProps) {
                       <tr key={it.id} className="border-t">
                         <td className="py-2 pr-2"><Input aria-label="Item name" value={it.name} onChange={(e) => setItem(it.id, (i) => { i.name = e.target.value.slice(0, 80); })} className="h-10" /></td>
                         <td className="py-2 pr-2"><Num label={`Price of ${it.name || "item"}`} value={it.price} onChange={(n) => setItem(it.id, (i) => { i.price = n; })} /></td>
-                        <td className="py-2 pr-2 whitespace-nowrap text-slate-600">
+                        <td className="py-2 pr-2 whitespace-nowrap text-muted-foreground">
                           {it.per === "month" ? formatMoney(cyclePrice(cat, it, "annual"), cat.currency) : PER_FOR[kind].length > 1 ? (
                             <select aria-label="Charged" className={sel} value={it.per} onChange={(e) => setItem(it.id, (i) => { i.per = e.target.value as ItemPer; })}>{PER_FOR[kind].map((p) => <option key={p} value={p}>{PER_LABEL[p]}</option>)}</select>
                           ) : PER_LABEL[it.per]}
                         </td>
                         <td className="py-2"><input aria-label={`${it.name} is a starting price`} type="checkbox" className="w-5 h-5" checked={!!it.from} onChange={(e) => setItem(it.id, (i) => { if (e.target.checked) i.from = true; else delete i.from; })} /></td>
                         <td className="py-2"><input aria-label={`${it.name} on sale`} type="checkbox" className="w-5 h-5" checked={it.active} onChange={(e) => setItem(it.id, (i) => { i.active = e.target.checked; })} /></td>
-                        <td className="py-2 text-right"><button aria-label={`Remove ${it.name}`} className="p-2 rounded-lg hover:bg-muted text-slate-500" onClick={() => edit((d) => { d.catalogs[region].items = d.catalogs[region].items.filter((i) => i.id !== it.id); })}><Trash2 className="w-4 h-4" /></button></td>
+                        <td className="py-2 text-right"><button aria-label={`Remove ${it.name}`} className="p-2 rounded-lg hover:bg-muted text-muted-foreground" onClick={() => edit((d) => { d.catalogs[region].items = d.catalogs[region].items.filter((i) => i.id !== it.id); })}><Trash2 className="w-4 h-4" /></button></td>
                       </tr>
                     ))}
                   </tbody>
@@ -147,8 +144,8 @@ function CatalogsView({ draft, edit }: EditProps) {
       <Card title={`BitePay service fees · ${REGION_LABEL[region]}`} hint="BitePay's own fee on money a customer processes. What a payment processor charges BitePay is set separately under Currencies, tax & costs.">
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {CHANNELS.map((c) => (
-            <label key={c} className="text-xs font-semibold text-slate-600 grid gap-1">{CHANNEL_LABEL[c]} (%)
-              <Num label={`${CHANNEL_LABEL[c]} fee percent`} value={cat.fees[c]} onChange={(n) => edit((d) => { d.catalogs[region].fees[c] = Math.min(100, n); })} />
+            <label key={c} className="text-xs font-semibold text-muted-foreground grid gap-1">{CHANNEL_LABEL[c]} (%)
+              {c === "cash" || c === "manual" ? <div className="h-10 flex items-center rounded-lg border px-3 text-muted-foreground">0% · No fee</div> : <Num label={`${CHANNEL_LABEL[c]} fee percent`} value={cat.fees[c]} onChange={(n) => edit((d) => { d.catalogs[region].fees[c] = Math.min(100, n); })} />}
             </label>
           ))}
         </div>
@@ -166,9 +163,9 @@ function CostsView({ draft, edit }: EditProps) {
             <div key={c} className="border rounded-xl p-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
               <label className="flex items-center gap-2 font-bold text-sm"><input type="checkbox" className="w-5 h-5" checked={draft.currencies[c]} onChange={(e) => edit((d) => { d.currencies[c] = e.target.checked; })} /> {c}</label>
               {c === "USD" ? <span className="text-xs text-muted-foreground">Reference currency</span> : (
-                <label className="text-xs text-slate-600 grid gap-1">{c} for 1 USD
+                <label className="text-xs text-muted-foreground grid gap-1">{c} for 1 USD
                   <Num label={`${c} for 1 USD`} value={draft.rates[c] ?? 0} onChange={(n) => edit((d) => { if (n > 0) d.rates[c] = n; else delete d.rates[c]; })} />
-                  {!draft.rates[c] && <span className="text-amber-700">Not set</span>}
+                  {!draft.rates[c] && <span className="text-warning">Not set</span>}
                 </label>
               )}
             </div>
@@ -183,7 +180,7 @@ function CostsView({ draft, edit }: EditProps) {
                 <Input aria-label="Country code" placeholder="KE" maxLength={2} value={t.country} onChange={(e) => edit((d) => { const r = d.taxes[i]; if (r) r.country = e.target.value.toUpperCase(); })} className="h-10" />
                 <Input aria-label="Tax name" placeholder="VAT" value={t.name} onChange={(e) => edit((d) => { const r = d.taxes[i]; if (r) r.name = e.target.value.slice(0, 30); })} className="h-10" />
                 <Num label="Tax percent" value={t.percent} onChange={(n) => edit((d) => { const r = d.taxes[i]; if (r) r.percent = Math.min(100, n); })} />
-                <button aria-label="Remove tax" className="p-2 rounded-lg hover:bg-muted text-slate-500" onClick={() => edit((d) => { d.taxes.splice(i, 1); })}><Trash2 className="w-4 h-4" /></button>
+                <button aria-label="Remove tax" className="p-2 rounded-lg hover:bg-muted text-muted-foreground" onClick={() => edit((d) => { d.taxes.splice(i, 1); })}><Trash2 className="w-4 h-4" /></button>
               </div>
             ))}
             <p className="text-xs text-muted-foreground">Country code, tax name, percent.</p>
@@ -197,12 +194,12 @@ function CostsView({ draft, edit }: EditProps) {
               const set = (fn: (r: typeof p) => void) => edit((d) => { const r = d.processor_costs[i]; if (r) fn(r); });
               return (
                 <div key={p.id} className="border rounded-xl p-3 grid grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_6rem_6rem_5.5rem_auto] gap-2 items-end">
-                  <label className="text-xs text-slate-600 grid gap-1 col-span-2 lg:col-span-1">Processor name<Input aria-label="Processor name" value={p.name} onChange={(e) => set((r) => { r.name = e.target.value.slice(0, 40); })} className="h-10" /></label>
-                  <label className="text-xs text-slate-600 grid gap-1">Used for<select aria-label="Used for" className={sel} value={p.channel} onChange={(e) => set((r) => { r.channel = e.target.value as Channel; })}>{CHANNELS.map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>)}</select></label>
-                  <label className="text-xs text-slate-600 grid gap-1">Percent<Num label="Processor percent" value={p.percent} onChange={(n) => set((r) => { r.percent = Math.min(100, n); })} /></label>
-                  <label className="text-xs text-slate-600 grid gap-1">Fixed<Num label="Processor fixed charge" value={p.fixed} onChange={(n) => set((r) => { r.fixed = n; })} /></label>
-                  <label className="text-xs text-slate-600 grid gap-1">Currency<select aria-label="Fixed charge currency" className={sel} value={p.currency} onChange={(e) => set((r) => { r.currency = e.target.value as Currency; })}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label>
-                  <button aria-label="Remove processor" className="p-2 rounded-lg hover:bg-muted text-slate-500 justify-self-end" onClick={() => edit((d) => { d.processor_costs.splice(i, 1); })}><Trash2 className="w-4 h-4" /></button>
+                  <label className="text-xs text-muted-foreground grid gap-1 col-span-2 lg:col-span-1">Processor name<Input aria-label="Processor name" value={p.name} onChange={(e) => set((r) => { r.name = e.target.value.slice(0, 40); })} className="h-10" /></label>
+                  <label className="text-xs text-muted-foreground grid gap-1">Used for<select aria-label="Used for" className={sel} value={p.channel} onChange={(e) => set((r) => { r.channel = e.target.value as Channel; })}>{CHANNELS.map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c]}</option>)}</select></label>
+                  <label className="text-xs text-muted-foreground grid gap-1">Percent<Num label="Processor percent" value={p.percent} onChange={(n) => set((r) => { r.percent = Math.min(100, n); })} /></label>
+                  <label className="text-xs text-muted-foreground grid gap-1">Fixed<Num label="Processor fixed charge" value={p.fixed} onChange={(n) => set((r) => { r.fixed = n; })} /></label>
+                  <label className="text-xs text-muted-foreground grid gap-1">Currency<select aria-label="Fixed charge currency" className={sel} value={p.currency} onChange={(e) => set((r) => { r.currency = e.target.value as Currency; })}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label>
+                  <button aria-label="Remove processor" className="p-2 rounded-lg hover:bg-muted text-muted-foreground justify-self-end" onClick={() => edit((d) => { d.processor_costs.splice(i, 1); })}><Trash2 className="w-4 h-4" /></button>
                 </div>
               );
             })}
@@ -234,7 +231,7 @@ function CustomersView({ draft, edit, accounts }: EditProps & { accounts: Accoun
                   <option value="">By billing country</option>
                   {REGIONS.map((r) => <option key={r} value={r}>Always {REGION_LABEL[r]}</option>)}
                 </select>
-                <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-slate-100 text-slate-700 whitespace-nowrap justify-self-start">{REGION_LABEL[regionFor(draft, a.id)]}</span>
+                <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-muted text-foreground whitespace-nowrap justify-self-start">{REGION_LABEL[regionFor(draft, a.id)]}</span>
               </div>
             );
           })}
@@ -254,16 +251,16 @@ function OffersView({ draft, edit }: EditProps) {
             return (
               <div key={p.id} className="border rounded-xl p-3 space-y-2">
                 <div className="grid grid-cols-2 lg:grid-cols-[8rem_minmax(0,1fr)_6rem_10rem_10rem] gap-2">
-                  <label className="text-xs text-slate-600 grid gap-1">Code<Input aria-label="Offer code" value={p.code} onChange={(e) => set((r) => { r.code = e.target.value.toUpperCase().replace(/\s/g, "").slice(0, 20); })} className="h-10" /></label>
-                  <label className="text-xs text-slate-600 grid gap-1">Name<Input aria-label="Offer name" value={p.name} onChange={(e) => set((r) => { r.name = e.target.value.slice(0, 60); })} className="h-10" /></label>
-                  <label className="text-xs text-slate-600 grid gap-1">Percent off<Num label="Percent off" value={p.percent} onChange={(n) => set((r) => { r.percent = Math.min(100, n); })} /></label>
-                  <label className="text-xs text-slate-600 grid gap-1">Catalog<select aria-label="Offer catalog" className={sel} value={p.region} onChange={(e) => set((r) => { r.region = e.target.value as Region | "all"; })}><option value="all">Both catalogs</option>{REGIONS.map((r) => <option key={r} value={r}>{REGION_LABEL[r]}</option>)}</select></label>
-                  <label className="text-xs text-slate-600 grid gap-1">Ends (optional)<Input aria-label="Offer end date" type="date" value={p.ends_at ? new Date(p.ends_at).toISOString().slice(0, 10) : ""} onChange={(e) => set((r) => { const t = Date.parse(`${e.target.value}T23:59:59Z`); if (Number.isFinite(t)) r.ends_at = t; else delete r.ends_at; })} className="h-10" /></label>
+                  <label className="text-xs text-muted-foreground grid gap-1">Code<Input aria-label="Offer code" value={p.code} onChange={(e) => set((r) => { r.code = e.target.value.toUpperCase().replace(/\s/g, "").slice(0, 20); })} className="h-10" /></label>
+                  <label className="text-xs text-muted-foreground grid gap-1">Name<Input aria-label="Offer name" value={p.name} onChange={(e) => set((r) => { r.name = e.target.value.slice(0, 60); })} className="h-10" /></label>
+                  <label className="text-xs text-muted-foreground grid gap-1">Percent off<Num label="Percent off" value={p.percent} onChange={(n) => set((r) => { r.percent = Math.min(100, n); })} /></label>
+                  <label className="text-xs text-muted-foreground grid gap-1">Catalog<select aria-label="Offer catalog" className={sel} value={p.region} onChange={(e) => set((r) => { r.region = e.target.value as Region | "all"; })}><option value="all">Both catalogs</option>{REGIONS.map((r) => <option key={r} value={r}>{REGION_LABEL[r]}</option>)}</select></label>
+                  <label className="text-xs text-muted-foreground grid gap-1">Ends (optional)<Input aria-label="Offer end date" type="date" value={p.ends_at ? new Date(p.ends_at).toISOString().slice(0, 10) : ""} onChange={(e) => set((r) => { const t = Date.parse(`${e.target.value}T23:59:59Z`); if (Number.isFinite(t)) r.ends_at = t; else delete r.ends_at; })} className="h-10" /></label>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                   {ITEM_KINDS.map((k) => <label key={k} className="flex items-center gap-1.5"><input type="checkbox" className="w-4 h-4" checked={p.kinds.includes(k)} onChange={(e) => set((r) => { r.kinds = e.target.checked ? [...r.kinds, k] : r.kinds.filter((x) => x !== k); })} /> {KIND_LABEL[k]}</label>)}
                   <label className="flex items-center gap-1.5 font-semibold ml-auto"><input type="checkbox" className="w-4 h-4" checked={p.active} onChange={(e) => set((r) => { r.active = e.target.checked; })} /> Active</label>
-                  <button aria-label="Remove offer" className="p-2 rounded-lg hover:bg-muted text-slate-500" onClick={() => edit((d) => { d.promos.splice(i, 1); })}><Trash2 className="w-4 h-4" /></button>
+                  <button aria-label="Remove offer" className="p-2 rounded-lg hover:bg-muted text-muted-foreground" onClick={() => edit((d) => { d.promos.splice(i, 1); })}><Trash2 className="w-4 h-4" /></button>
                 </div>
               </div>
             );
@@ -277,8 +274,8 @@ function OffersView({ draft, edit }: EditProps) {
 function QuoteTotals({ q }: { q: Quote }) {
   const row = (l: string, v: string, bold = false) => <div className={`flex justify-between gap-3 ${bold ? "font-extrabold text-base border-t pt-2" : ""}`}><span>{l}</span><span className="whitespace-nowrap">{v}</span></div>;
   return (
-    <div className="text-sm space-y-1 bg-slate-50 rounded-xl p-3">
-      {q.lines.map((l, i) => row(`${l.name}${l.cycle ? ` · ${l.cycle === "annual" ? "yearly" : "monthly"}` : ""} × ${l.qty}`, formatMoney(l.total, q.currency), false) && <div key={i}>{row(`${l.name}${l.cycle ? ` · ${l.cycle === "annual" ? "yearly" : "monthly"}` : ""} × ${l.qty}`, formatMoney(l.total, q.currency))}</div>)}
+    <div className="text-sm space-y-1 bg-muted/50 rounded-xl p-3">
+      {q.lines.map((l, i) => <div key={i}>{row(`${l.name}${l.cycle ? ` · ${l.cycle === "annual" ? "yearly" : "monthly"}` : ""} × ${l.qty}`, formatMoney(l.total, q.currency))}</div>)}
       {q.discount > 0 && row(`Offer ${q.promo_code ?? ""}`, `-${formatMoney(q.discount, q.currency)}`)}
       {q.tax > 0 && row(`${q.tax_name} ${q.tax_percent}%`, formatMoney(q.tax, q.currency))}
       {row("Total", formatMoney(q.total, q.currency), true)}
@@ -286,24 +283,24 @@ function QuoteTotals({ q }: { q: Quote }) {
   );
 }
 
-function printQuotation(q: Quote, customer: string) {
+function printQuotation(q: Quote, customer: string, invoice?: BillingRecord) {
   const w = window.open("", "_blank", "width=820,height=900");
   if (!w) return false;
   const m = (n: number) => esc(formatMoney(n, q.currency));
   const rows = q.lines.map((l) => `<tr><td>${esc(l.name)}${l.cycle ? ` (${l.cycle === "annual" ? "yearly" : "monthly"})` : ""}</td><td class="r">${l.qty}</td><td class="r">${m(l.unit_price)}</td><td class="r">${m(l.total)}</td></tr>`).join("");
-  const today = new Date();
+  const today = invoice ? new Date(invoice.created_at) : new Date();
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>BitePay quotation</title><style>
     body{font-family:system-ui,Arial,sans-serif;color:#111;margin:40px;font-size:14px}h1{font-size:22px;margin:0}table{width:100%;border-collapse:collapse;margin-top:24px}
     th,td{padding:8px 6px;border-bottom:1px solid #ddd;text-align:left}.r{text-align:right}.t td{border:0}.b{font-weight:700;font-size:16px}.s{color:#555;font-size:12px}
   </style></head><body>
-    <h1>BitePay — Quotation</h1><p class="s">Computerized Africa Company Limited · ${esc(REGION_LABEL[q.region])} price list · ${today.toLocaleDateString("en-GB")}</p>
+    <h1>BitePay — ${invoice ? `Invoice ${esc(invoice.number)}` : "Quotation"}</h1><p class="s">Computerized Africa Company Limited · ${esc(REGION_LABEL[q.region])} price list · ${today.toLocaleDateString("en-GB")}</p>
     <p><b>Prepared for:</b> ${esc(customer || "—")}${q.country ? ` · ${esc(q.country)}` : ""}</p>
     <table><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Amount</th></tr></thead><tbody>${rows}</tbody></table>
     <table class="t" style="margin-top:12px"><tr><td class="r">Subtotal</td><td class="r" style="width:160px">${m(q.subtotal)}</td></tr>
     ${q.discount > 0 ? `<tr><td class="r">Offer ${esc(q.promo_code ?? "")}</td><td class="r">-${m(q.discount)}</td></tr>` : ""}
     ${q.tax > 0 ? `<tr><td class="r">${esc(q.tax_name ?? "Tax")} ${q.tax_percent}%</td><td class="r">${m(q.tax)}</td></tr>` : ""}
     <tr class="b"><td class="r">Total (${q.currency})</td><td class="r">${m(q.total)}</td></tr></table>
-    <p class="s" style="margin-top:32px">Valid for 30 days from the date above. Prices are in ${q.currency}.</p>
+    <p class="s" style="margin-top:32px">${invoice ? `Paid ${esc(invoice.reference)} · Received ${esc(formatMoney(invoice.settlement_amount, invoice.settlement_currency))} · ${esc(invoice.status)}` : "Valid for 30 days from the date above."} Prices are in ${q.currency}.</p>
   </body></html>`);
   w.document.close();
   setTimeout(() => w.print(), 250);
@@ -356,23 +353,23 @@ function QuotesView({ cfg, accounts, records, onRecord, onVoid, flash, unsaved }
   };
   return (
     <>
-      {unsaved && <p className="text-sm bg-amber-50 border border-amber-300 text-amber-900 rounded-xl px-4 py-3">Save your pricing changes first. Quotations use the saved prices.</p>}
+      {unsaved && <p className="text-sm bg-warning/10 border border-warning/40 text-foreground rounded-xl px-4 py-3">Save your pricing changes first. Quotations use the saved prices.</p>}
       <Card title="New quotation or billing record" hint="Prices come from the customer's catalog. Recording a payment is for money you have already received and checked; nothing is charged from here.">
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <label className="text-xs font-semibold text-slate-600 grid gap-1">Customer
+          <label className="text-xs font-semibold text-muted-foreground grid gap-1">Customer
             <select aria-label="Customer" className={sel} value={orgId} onChange={(e) => pickAccount(e.target.value)}>
               <option value="">New prospect (quotation only)</option>
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </label>
-          <label className="text-xs font-semibold text-slate-600 grid gap-1">Business name<Input aria-label="Business name" value={name} onChange={(e) => setName(e.target.value.slice(0, 80))} className="h-10" /></label>
-          <label className="text-xs font-semibold text-slate-600 grid gap-1">Billing country
+          <label className="text-xs font-semibold text-muted-foreground grid gap-1">Business name<Input aria-label="Business name" value={name} onChange={(e) => setName(e.target.value.slice(0, 80))} className="h-10" /></label>
+          <label className="text-xs font-semibold text-muted-foreground grid gap-1">Billing country
             <Input aria-label="Billing country" placeholder="KE" maxLength={2} value={country} onChange={(e) => { const v = e.target.value.toUpperCase().replace(/[^A-Z]/g, ""); setCountry(v); if (!orgId && v.length === 2) { setRegion(regionOfCountry(cfg, v)); setLines([]); } }} className="h-10" />
           </label>
-          <div className="text-xs font-semibold text-slate-600 grid gap-1">Catalog<RegionToggle label="Quotation catalog" value={region} onChange={(r) => { setRegion(r); setLines([]); }} /></div>
+          <div className="text-xs font-semibold text-muted-foreground grid gap-1">Catalog<RegionToggle label="Quotation catalog" value={region} onChange={(r) => { setRegion(r); setLines([]); }} /></div>
         </div>
-        <div role="group" aria-label="What to bill" className="inline-flex rounded-xl border bg-white p-1 mt-4">
-          {([["items", "Plans, add-ons, services, SMS"], ["fee", "Transaction service fee"]] as const).map(([id, l]) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)} className={`h-8 px-3 rounded-lg text-xs font-bold ${mode === id ? "bg-primary text-white" : "text-slate-600 hover:bg-muted"}`}>{l}</button>)}
+        <div role="group" aria-label="What to bill" className="inline-flex rounded-xl border bg-surface p-1 mt-4">
+          {([["items", "Plans, add-ons, services, SMS"], ["fee", "Transaction service fee"]] as const).map(([id, l]) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)} className={`h-8 px-3 rounded-lg text-xs font-bold ${mode === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{l}</button>)}
         </div>
 
         {mode === "items" ? (
@@ -391,21 +388,21 @@ function QuotesView({ cfg, accounts, records, onRecord, onVoid, flash, unsaved }
                   {it.per === "month" ? <select aria-label={`Billing period for ${it.name}`} className={sel} value={l.cycle} onChange={(e) => { const { unit_price: _u, ...rest } = l; setLines(lines.map((x, j) => (j === i ? { ...rest, cycle: e.target.value as Cycle } : x))); }}><option value="monthly">Monthly</option><option value="annual">Yearly</option></select> : <span className="text-xs text-muted-foreground">{PER_LABEL[it.per]}</span>}
                   <Num label={`Quantity of ${it.name}`} step="1" value={l.qty} onChange={(n) => setLine(i, { qty: Math.max(1, Math.round(n)) })} />
                   {it.from ? <Num label={`Agreed price for ${it.name}`} value={l.unit_price ?? listed} onChange={(n) => setLine(i, { unit_price: n })} /> : <span className="text-sm font-semibold whitespace-nowrap">{formatMoney(listed, cat.currency)}</span>}
-                  <button aria-label={`Remove ${it.name}`} className="p-2 rounded-lg hover:bg-muted text-slate-500 justify-self-end" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button>
+                  <button aria-label={`Remove ${it.name}`} className="p-2 rounded-lg hover:bg-muted text-muted-foreground justify-self-end" onClick={() => setLines(lines.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button>
                 </div>
               );
             })}
-            <label className="text-xs font-semibold text-slate-600 grid gap-1 max-w-xs">Offer code (optional)<Input aria-label="Offer code for quotation" value={promo} onChange={(e) => setPromo(e.target.value.toUpperCase())} className="h-10" /></label>
+            <label className="text-xs font-semibold text-muted-foreground grid gap-1 max-w-xs">Offer code (optional)<Input aria-label="Offer code for quotation" value={promo} onChange={(e) => setPromo(e.target.value.toUpperCase())} className="h-10" /></label>
           </div>
         ) : (
           <div className="mt-3 grid sm:grid-cols-2 gap-3">
-            <label className="text-xs font-semibold text-slate-600 grid gap-1">Payment type<select aria-label="Payment type" className={sel} value={feeChannel} onChange={(e) => setFeeChannel(e.target.value as Channel)}>{CHANNELS.map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c]} — {cat.fees[c]}%</option>)}</select></label>
-            <label className="text-xs font-semibold text-slate-600 grid gap-1">Amount the customer processed ({cat.currency})<Num label="Processed amount" value={volume} onChange={setVolume} /><span className="font-normal text-muted-foreground">This amount is the customer's money, not BitePay revenue. Only the fee is revenue.</span></label>
+            <label className="text-xs font-semibold text-muted-foreground grid gap-1">Payment type<select aria-label="Payment type" className={sel} value={feeChannel} onChange={(e) => setFeeChannel(e.target.value as Channel)}>{CHANNELS.map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c]} — {cat.fees[c]}%</option>)}</select></label>
+            <label className="text-xs font-semibold text-muted-foreground grid gap-1">Amount the customer processed ({cat.currency})<Num label="Processed amount" value={volume} onChange={setVolume} /><span className="font-normal text-muted-foreground">This amount is the customer's money, not BitePay revenue. Only the fee is revenue.</span></label>
           </div>
         )}
 
         <div className="mt-4">
-          {quote ? <QuoteTotals q={quote} /> : (lines.length > 0 || mode === "fee") && !result.ok && <p role="alert" className="text-sm text-red-700">{result.reason}</p>}
+          {quote ? <QuoteTotals q={quote} /> : (lines.length > 0 || mode === "fee") && !result.ok && <p role="alert" className="text-sm text-destructive">{result.reason}</p>}
         </div>
         {quote && (
           <>
@@ -415,12 +412,12 @@ function QuotesView({ cfg, accounts, records, onRecord, onVoid, flash, unsaved }
               {!orgId ? <p className="text-xs text-muted-foreground mt-1">Choose an existing customer above to record a payment.</p> : (
                 <>
                   <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-2">
-                    <label className="text-xs font-semibold text-slate-600 grid gap-1">Paid by<select aria-label="Paid by" className={sel} value={method} onChange={(e) => setMethod(e.target.value as Channel)}><option value="bank">Bank transfer</option><option value="mobile_money">Mobile money</option><option value="card">Card</option><option value="cash">Cash</option><option value="manual">Other</option></select></label>
-                    <label className="text-xs font-semibold text-slate-600 grid gap-1">Payment reference<Input aria-label="Payment reference" value={reference} onChange={(e) => setReference(e.target.value.slice(0, 60))} className="h-10" /></label>
-                    <label className="text-xs font-semibold text-slate-600 grid gap-1">Received in<select aria-label="Received in" className={sel} value={sc} onChange={(e) => setSettleCur(e.target.value as Currency)}>{CURRENCIES.filter((c) => cfg.currencies[c] || c === quote.currency).map((c) => <option key={c}>{c}</option>)}</select></label>
-                    {sc !== quote.currency && <label className="text-xs font-semibold text-slate-600 grid gap-1">Amount received ({sc})<Num label="Amount received" value={settleAmt} onChange={setSettleAmt} /><span className="font-normal text-muted-foreground">The invoice stays in {quote.currency}.</span></label>}
-                    <label className="text-xs font-semibold text-slate-600 grid gap-1">Processor (optional)<select aria-label="Processor" className={sel} value={procId} onChange={(e) => pickProc(e.target.value)}><option value="">None</option>{cfg.processor_costs.map((p) => <option key={p.id} value={p.id}>{p.name || "Unnamed"}</option>)}</select></label>
-                    <label className="text-xs font-semibold text-slate-600 grid gap-1">Processing cost ({sc})<Num label="Processing cost" value={procCost} onChange={setProcCost} /></label>
+                    <label className="text-xs font-semibold text-muted-foreground grid gap-1">Paid by<select aria-label="Paid by" className={sel} value={method} onChange={(e) => setMethod(e.target.value as Channel)}><option value="bank">Bank transfer</option><option value="mobile_money">Mobile money</option><option value="card">Card</option><option value="cash">Cash</option><option value="manual">Other</option></select></label>
+                    <label className="text-xs font-semibold text-muted-foreground grid gap-1">Payment reference<Input aria-label="Payment reference" value={reference} onChange={(e) => setReference(e.target.value.slice(0, 60))} className="h-10" /></label>
+                    <label className="text-xs font-semibold text-muted-foreground grid gap-1">Received in<select aria-label="Received in" className={sel} value={sc} onChange={(e) => setSettleCur(e.target.value as Currency)}>{CURRENCIES.filter((c) => cfg.currencies[c] || c === quote.currency).map((c) => <option key={c}>{c}</option>)}</select></label>
+                    {sc !== quote.currency && <label className="text-xs font-semibold text-muted-foreground grid gap-1">Amount received ({sc})<Num label="Amount received" value={settleAmt} onChange={setSettleAmt} /><span className="font-normal text-muted-foreground">The invoice stays in {quote.currency}.</span></label>}
+                    <label className="text-xs font-semibold text-muted-foreground grid gap-1">Processor (optional)<select aria-label="Processor" className={sel} value={procId} onChange={(e) => pickProc(e.target.value)}><option value="">None</option>{cfg.processor_costs.map((p) => <option key={p.id} value={p.id}>{p.name || "Unnamed"}</option>)}</select></label>
+                    <label className="text-xs font-semibold text-muted-foreground grid gap-1">Processing cost ({sc})<Num label="Processing cost" value={procCost} onChange={setProcCost} /></label>
                   </div>
                   <Button className="h-11 mt-3" onClick={record}>Record payment of {formatMoney(quote.total, quote.currency)}</Button>
                   {quote.lines.some((l) => l.kind === "plan") && <p className="text-xs text-muted-foreground mt-2">This activates the package for the paid period on every store of this customer.</p>}
@@ -431,21 +428,21 @@ function QuotesView({ cfg, accounts, records, onRecord, onVoid, flash, unsaved }
         )}
       </Card>
 
-      <Card title={`Billing records (${records.length})`} hint="Each record keeps its own currency, prices, tax and exchange rate. Records are never deleted; a wrong one is cancelled with a reason.">
+      <Card title={`Billing records (${records.length})`} hint="Each record keeps its own currency, prices, tax and exchange rate. Records are never deleted; a wrong one is cancelled with a reason." action={<Button variant="outline" className="h-9" onClick={() => exportBilling(records)}><Download className="w-4 h-4 mr-1" /> CSV</Button>}>
         {records.length === 0 ? <p className="text-sm text-muted-foreground">No billing recorded yet.</p> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[640px]">
               <thead><tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground"><th className="pb-2">Number</th><th className="pb-2">Date</th><th className="pb-2">Customer</th><th className="pb-2">Catalog</th><th className="pb-2 text-right">Total</th><th className="pb-2 text-right">Received</th><th /></tr></thead>
               <tbody>
                 {records.slice(0, 200).map((r) => (
-                  <tr key={r.id} className={`border-t ${r.status === "void" ? "text-slate-400 line-through" : ""}`}>
+                  <tr key={r.id} className={`border-t ${r.status === "void" ? "text-muted-foreground line-through" : ""}`}>
                     <td className="py-2 pr-2 font-semibold whitespace-nowrap">{r.number}</td>
                     <td className="py-2 pr-2 whitespace-nowrap">{new Date(r.created_at).toLocaleDateString("en-GB")}</td>
                     <td className="py-2 pr-2">{r.customer_name}<div className="text-xs text-muted-foreground no-underline">{r.lines.map((l) => l.name).join(", ")}</div></td>
                     <td className="py-2 pr-2 whitespace-nowrap">{REGION_LABEL[r.region]}</td>
                     <td className="py-2 pr-2 text-right whitespace-nowrap">{formatMoney(r.total, r.currency)}</td>
                     <td className="py-2 pr-2 text-right whitespace-nowrap">{formatMoney(r.settlement_amount, r.settlement_currency)}</td>
-                    <td className="py-2 text-right">{r.status === "paid" && <button aria-label={`Cancel ${r.number}`} className="p-2 rounded-lg hover:bg-muted text-slate-500" onClick={() => { const why = window.prompt(`Why is ${r.number} being cancelled? The package days already given are not removed.`); if (why != null) { const x = onVoid(r.id, why); flash(x.ok ? `${r.number} cancelled.` : x.reason); } }}><Ban className="w-4 h-4" /></button>}</td>
+                    <td className="py-2 text-right whitespace-nowrap"><Button size="icon" variant="ghost" aria-label={`Print ${r.number}`} onClick={() => printQuotation(r, r.customer_name, r)}><Printer className="w-4 h-4" /></Button>{r.status === "paid" && <button aria-label={`Cancel ${r.number}`} className="p-2 rounded-lg hover:bg-muted text-muted-foreground" onClick={() => { const why = window.prompt(`Why is ${r.number} being cancelled? The package days already given are not removed.`); if (why != null) { const x = onVoid(r.id, why); flash(x.ok ? `${r.number} cancelled.` : x.reason); } }}><Ban className="w-4 h-4" /></button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -490,7 +487,14 @@ function RevenueView({ records, legacy }: { records: BillingRecord[]; legacy: { 
         <p className="text-xs text-muted-foreground mt-3">{rep.records} payment{rep.records === 1 ? "" : "s"} in this period, including Lipa Namba package payments you approved.</p>
       </Card>
       <Card title="Costs and adjustments" hint="Processing costs and exchange differences are shown in the currency the money was received in.">{table(costs)}</Card>
-      <Card title="Transaction volume" hint={`Money customers processed that a service fee was charged on. This is not BitePay revenue: ${moneyList({ ...rep.volume.local, ...rep.volume.international }) === "—" ? "none recorded in this period." : "only the fee above is."}`}>{table(volume)}</Card>
+      <Card title="Transaction volume" hint="Money customers processed that a service fee was charged on. This is not BitePay revenue; only the fee above is.">{table(volume)}</Card>
     </>
   );
+}
+
+function exportBilling(records: BillingRecord[]) {
+  const header = ["Invoice", "Date", "Customer", "Region", "Country", "Status", "Item", "Kind", "Quantity", "Period", "Currency", "Unit price", "Discount", "Net revenue", "Invoice tax", "Invoice total", "Paid via", "Reference", "Settlement currency", "Settlement amount", "Rate", "Processor", "Processor cost", "Processed volume"];
+  const rows = records.flatMap((r) => r.lines.map((l, i) => [r.number, new Date(r.created_at).toISOString(), r.customer_name, r.region, r.country ?? "", r.status, l.name, l.kind, l.qty, l.cycle ?? "", r.currency, l.unit_price, l.discount, l.net, i === 0 ? r.tax : "", i === 0 ? r.total : "", r.method, r.reference, r.settlement_currency, i === 0 ? r.settlement_amount : "", r.rate_used ?? "", r.processor_name ?? "", i === 0 ? r.processor_cost : "", i === 0 ? r.volume ?? "" : ""]));
+  const text = [header, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" })); const a = document.createElement("a"); a.href = url; a.download = "bitepay-commercial-billing.csv"; a.click(); URL.revokeObjectURL(url);
 }

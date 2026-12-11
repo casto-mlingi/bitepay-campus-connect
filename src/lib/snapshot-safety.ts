@@ -1,3 +1,4 @@
+import { validateCommercial, validateBillingRecord, mergeBillingRecord, type BillingRecord } from "./commercial";
 import { ownerPackage, storeCreationReason, type PlanStore } from "./subscription-rules";
 import { validatePotSnapshot } from "./pot-snapshot-safety";
 export type SnapshotData = Record<string, unknown>;
@@ -141,8 +142,22 @@ export function adminSnapshotUpdate(previous: SnapshotData, incoming: SnapshotDa
   merge("stores", (oldRow, row) => ({ ...oldRow, subscription: row.subscription ?? oldRow.subscription }));
   merge("adminAuditLog");
   merge("subscriptionPayments");
-  merge("commercialConfig");
-  merge("billingRecords");
+  if (Array.isArray(incoming.commercialConfig)) {
+    for (const c of incoming.commercialConfig) validateCommercial(c);
+    merge("commercialConfig");
+  }
+  if (Array.isArray(incoming.billingRecords)) {
+    const old = Array.isArray(previous.billingRecords) ? previous.billingRecords as BillingRecord[] : [];
+    const rows = new Map(old.map((r) => [r.id, r]));
+    for (const r of incoming.billingRecords as BillingRecord[]) {
+      const saved = rows.get(r.id);
+      if (saved) { rows.set(r.id, mergeBillingRecord(saved, r)); continue; }
+      validateBillingRecord(r);
+      if ([...rows.values()].some((b) => b.status === "paid" && b.reference.toLowerCase() === r.reference.toLowerCase())) throw new Error("Payment reference already recorded.");
+      rows.set(r.id, r);
+    }
+    result.billingRecords = [...rows.values()];
+  }
   merge("tickets");
   assertPreservesRecords(previous, result);
   return result;

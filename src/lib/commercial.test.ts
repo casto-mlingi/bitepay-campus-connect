@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildQuote, convert, cyclePrice, defaultCommercial, feeQuote, findItem, makeBilling, normalizeCommercial, regionFor, revenueReport, subscriptionAfterBilling, type BillingRecord, type Quote } from "./commercial";
+import { validateCommercial, validateBillingRecord, mergeBillingRecord, buildQuote, convert, cyclePrice, defaultCommercial, feeQuote, findItem, makeBilling, normalizeCommercial, regionFor, revenueReport, subscriptionAfterBilling, type BillingRecord, type Quote } from "./commercial";
 
 const cfg = () => defaultCommercial();
-const intl = (id: string) => findItem(cfg().catalogs.international, id)!;
+const intl = (id: string) => { const item = findItem(cfg().catalogs.international, id); assert.ok(item); return item; };
 const quote = (c = cfg(), lines = [{ item_id: "growth", qty: 1 }], extra = {}): Quote => { const q = buildQuote(c, { region: "international", lines, ...extra }); assert.ok(q.ok); return q.quote; };
 const bill = (c: ReturnType<typeof cfg>, q: Quote, o = {}): BillingRecord => { const r = makeBilling(c, { id: "b1", number: "INV-1", org_id: "o1", customer_name: "Acme", quote: q, method: "bank", reference: "R1", now: 1000, ...o }); assert.ok(r.ok); return r.record; };
 
@@ -30,7 +30,7 @@ test("international fees are 0.5% card, 0.3% mobile money and bank, 0% cash and 
 test("Tanzania keeps its shilling plan prices in the same system", () => {
   const cat = cfg().catalogs.local;
   assert.equal(cat.currency, "TZS");
-  assert.deepEqual(["starter", "growth", "pro", "enterprise"].map((p) => findItem(cat, p)!.price), [10000, 30000, 50000, 100000]);
+  assert.deepEqual(["starter", "growth", "pro", "enterprise"].map((p) => findItem(cat, p)?.price), [10000, 30000, 50000, 100000]);
 });
 test("the catalog follows the registered billing country and the admin override wins", () => {
   const c = cfg();
@@ -64,7 +64,7 @@ test("a paid plan activates the package and later price changes leave the custom
   const sub = subscriptionAfterBilling({ plan: "trial" as const, status: "active", expires_at: 500, monthly_price: 0 }, rec, 1000) as Record<string, unknown>;
   assert.equal(sub["plan"], "pro"); assert.equal(sub["product"], "BitePay Hotel Edition"); assert.equal(sub["price"], 1290); assert.equal(sub["currency"], "USD");
   assert.equal(sub["expires_at"], 1000 + 365 * 86400000);
-  findItem(c.catalogs.international, "hotel")!.price = 999;
+  const hotel = findItem(c.catalogs.international, "hotel"); assert.ok(hotel); hotel.price = 999;
   assert.equal(rec.total, 1290); assert.equal(sub["price"], 1290);
 });
 test("a different settlement currency needs the received amount and keeps the original currency", () => {
@@ -94,4 +94,30 @@ test("saved settings survive and missing parts fall back to the defaults", () =>
   assert.equal(n.catalogs.international.annual_months, 9); assert.equal(n.catalogs.international.fees.card, 1); assert.equal(n.catalogs.international.fees.bank, 0.3);
   assert.equal(n.catalogs.local.currency, "TZS"); assert.equal(n.rates.TZS, 2600);
   assert.equal(normalizeCommercial(null).catalogs.international.items.length, 22);
+});
+
+test("cash and manual fees cannot be enabled, even by an invalid saved config", () => {
+  const c = cfg(); c.catalogs.international.fees.cash = 1;
+  assert.throws(() => validateCommercial(c), /no BitePay fee/);
+  c.catalogs.international.fees.cash = 0; c.catalogs.local.fees.manual = 2;
+  assert.throws(() => validateCommercial(c), /no BitePay fee/);
+});
+test("saved invoices cannot be repriced and cancellation requires a reason", () => {
+  const rec = bill(cfg(), quote());
+  assert.equal(mergeBillingRecord(rec, { ...rec, total: 2 }).total, 39);
+  assert.throws(() => mergeBillingRecord(rec, { ...rec, status: "void" }), /reason/);
+  const cancelled = mergeBillingRecord(rec, { ...rec, status: "void", total: 1, note: "Wrong receipt" });
+  assert.equal(cancelled.total, 39); assert.equal(cancelled.status, "void");
+  assert.equal(mergeBillingRecord(cancelled, rec).status, "void");
+});
+test("a bill needs a verified reference and registered international billing country", () => {
+  const rec = bill(cfg(), quote());
+  assert.throws(() => validateBillingRecord({ ...rec, reference: "" }), /reference/);
+  assert.throws(() => validateBillingRecord(rec), /country/);
+  const confirmed = { ...rec, country: "KE" };
+  assert.doesNotThrow(() => validateBillingRecord(confirmed));
+  assert.throws(() => validateBillingRecord({ ...confirmed, total: 40 }), /balance/);
+});
+test("a quotation cannot put two subscription plans on the same account", () => {
+  assert.equal(buildQuote(cfg(), { region: "international", lines: [{ item_id: "starter", qty: 1 }, { item_id: "growth", qty: 1 }] }).ok, false);
 });

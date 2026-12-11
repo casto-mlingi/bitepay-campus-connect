@@ -148,6 +148,7 @@ export function convert(cfg: CommercialConfig, amount: number, from: Currency, t
   if (from === to) return amount;
   const rate = (c: Currency) => (c === "USD" ? 1 : cfg.rates[c]);
   const rf = rate(from); const rt = rate(to);
+  if (!Number.isFinite(amount) || (rf != null && !Number.isFinite(rf)) || (rt != null && !Number.isFinite(rt))) return null;
   if (!rf || !rt || rf <= 0 || rt <= 0) return null;
   return roundMoney((amount / rf) * rt, to);
 }
@@ -166,6 +167,8 @@ export type QuoteInput = { region: Region; country?: string; promo_code?: string
 
 export function buildQuote(cfg: CommercialConfig, input: QuoteInput): { ok: true; quote: Quote } | { ok: false; reason: string } {
   const cat = cfg.catalogs[input.region];
+  if (!cfg.currencies[cat.currency]) return { ok: false, reason: "This catalog currency is disabled." };
+  if (input.lines.filter((l) => findItem(cat, l.item_id)?.kind === "plan").length > 1) return { ok: false, reason: "Choose one subscription plan per quotation." };
   if (input.lines.length === 0) return { ok: false, reason: "Add at least one item." };
   const promo = promoFor(cfg, input.promo_code, input.region, input.now ?? Date.now());
   if (input.promo_code?.trim() && !promo) return { ok: false, reason: "That offer code is not valid for this catalog." };
@@ -230,12 +233,13 @@ export type BillingInput = {
 export function makeBilling(cfg: CommercialConfig, i: BillingInput): { ok: true; record: BillingRecord } | { ok: false; reason: string } {
   if (!i.org_id || !i.customer_name.trim()) return { ok: false, reason: "Choose the customer." };
   const sc = i.settlement_currency ?? i.quote.currency;
+  if (!cfg.currencies[sc]) return { ok: false, reason: "The settlement currency is disabled." };
   const same = sc === i.quote.currency;
   const rate = same ? null : convert(cfg, 1_000_000, i.quote.currency, sc);
   const settled = i.settlement_amount ?? (same ? i.quote.total : null);
   if (settled == null || !(settled >= 0)) return { ok: false, reason: `Enter the amount received in ${sc}.` };
   const cost = i.processor_cost ?? 0;
-  if (!(cost >= 0)) return { ok: false, reason: "Processing cost cannot be negative." };
+  if (!Number.isFinite(cost) || !(cost >= 0)) return { ok: false, reason: "Processing cost cannot be negative." };
   return { ok: true, record: {
     ...i.quote, id: i.id, number: i.number, org_id: i.org_id, customer_name: i.customer_name.trim(), status: "paid", created_at: i.now, updated_at: i.now,
     method: i.method, reference: i.reference.trim(), ...(i.note?.trim() ? { note: i.note.trim() } : {}), ...(i.volume != null ? { volume: i.volume } : {}),
@@ -287,4 +291,69 @@ export function revenueReport(records: BillingRecord[], legacyLocal: LegacyPayme
     add(out.revenue.local.subscription, "TZS", p.amount);
   }
   return out;
+}
+
+/** Reject malformed commercial data at the same locked boundary that protects subscriptions. */
+export function validateCommercial(value: unknown): CommercialConfig {
+  const cfg = normalizeCommercial(value);
+  const finite = (n: number, max = Number.MAX_SAFE_INTEGER) => Number.isFinite(n) && n >= 0 && n <= max;
+  if (!/^[A-Z]{2}$/.test(cfg.local_country)) throw new Error("Enter a two-letter local country code.");
+  for (const region of REGIONS) {
+    const cat = cfg.catalogs[region];
+    if (cat.currency !== (region === "local" ? "TZS" : "USD")) throw new Error("The Tanzania catalog uses TZS and the international catalog uses USD.");
+    if (!Number.isInteger(cat.annual_months) || cat.annual_months < 1 || cat.annual_months > 12) throw new Error("A yearly price must charge between one and twelve months.");
+    const ids = new Set<string>();
+    for (const it of cat.items) {
+      if (!it.id || ids.has(it.id) || !it.name?.trim() || !ITEM_KINDS.includes(it.kind) || !finite(it.price) || typeof it.active !== "boolean") throw new Error("Each catalog item needs a unique ID, name and valid price.");
+      ids.add(it.id);
+      if (!["month", "once", "session", "day", "pack"].includes(it.per)) throw new Error("Invalid charging period.");
+      if (it.kind === "plan" && (it.per !== "month" || !["starter", "growth", "pro", "enterprise"].includes(String(it.entitlement)))) throw new Error("Choose an existing package entitlement for each plan.");
+    }
+    for (const c of CHANNELS) if (!finite(cat.fees[c], 100)) throw new Error("Service fees must be between 0 and 100 percent.");
+    if (cat.fees.cash !== 0 || cat.fees.manual !== 0) throw new Error("Normal cash and manually recorded payments carry no BitePay fee.");
+  }
+  for (const c of CURRENCIES) {
+    if (typeof cfg.currencies[c] !== "boolean") throw new Error("Invalid currency setting.");
+    const rate = cfg.rates[c];
+    if (rate != null && (!finite(rate) || rate === 0)) throw new Error("Exchange rates must be positive.");
+  }
+  const countries = new Set<string>();
+  for (const tax of cfg.taxes) {
+    if (!/^[A-Z]{2}$/.test(tax.country) || !tax.name?.trim() || !finite(tax.percent, 100) || countries.has(tax.country)) throw new Error("Each country needs a unique two-letter code, tax name and valid percentage.");
+    countries.add(tax.country);
+  }
+  for (const a of Object.values(cfg.accounts)) {
+    if ((a.country && !/^[A-Z]{2}$/.test(a.country)) || (a.region && !REGIONS.includes(a.region))) throw new Error("Enter a valid billing country and pricing region.");
+  }
+  const codes = new Set<string>();
+  for (const p of cfg.promos) {
+    if (!p.code?.trim() || !p.name?.trim() || !finite(p.percent, 100) || codes.has(p.code.toUpperCase()) || ![...REGIONS, "all"].includes(p.region) || !p.kinds.every((k) => ITEM_KINDS.includes(k))) throw new Error("Each offer needs a unique code, name and valid percentage.");
+    codes.add(p.code.toUpperCase());
+  }
+  for (const p of cfg.processor_costs) if (!p.name?.trim() || !CHANNELS.includes(p.channel) || !finite(p.percent, 100) || !finite(p.fixed) || !CURRENCIES.includes(p.currency)) throw new Error("Enter a processor name, channel and valid costs.");
+  return cfg;
+}
+
+/** A saved invoice is evidence, not editable price data. Only cancellation fields may change. */
+export function mergeBillingRecord(previous: BillingRecord, incoming: BillingRecord): BillingRecord {
+  if (previous.status === "void") return previous;
+  if (incoming.status !== "void") return previous;
+  if (!incoming.note?.trim()) throw new Error("Cancelling a billing record requires a reason.");
+  return { ...previous, status: "void", note: incoming.note.trim(), updated_at: incoming.updated_at };
+}
+
+/** Validate the monetary evidence separately from the catalog: past prices remain legitimate after an edit. */
+export function validateBillingRecord(r: BillingRecord): void {
+  const valid = (n: number) => Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER;
+  if (!r.id || !r.org_id || !r.customer_name?.trim() || !r.number || !REGIONS.includes(r.region) || !CURRENCIES.includes(r.currency) || !CURRENCIES.includes(r.settlement_currency) || !CHANNELS.includes(r.method) || r.status !== "paid") throw new Error("Invalid billing record.");
+  if (!r.reference?.trim()) throw new Error("Enter the verified payment reference.");
+  if (r.region === "international" && !/^[A-Z]{2}$/.test(r.country ?? "")) throw new Error("Confirm the customer's registered billing country before recording payment.");
+  if (!r.lines.length || ![r.total, r.subtotal, r.discount, r.tax, r.processor_cost, r.settlement_amount].every(valid)) throw new Error("Invalid billing amounts.");
+  const sum = (f: (l: QuoteLine) => number) => roundMoney(r.lines.reduce((a, l) => a + f(l), 0), r.currency);
+  for (const l of r.lines) {
+    if (![...ITEM_KINDS, "fee"].includes(l.kind) || !Number.isInteger(l.qty) || l.qty < 1 || ![l.unit_price, l.total, l.discount, l.net].every(valid) || l.total !== roundMoney(l.qty * l.unit_price, r.currency) || l.net !== roundMoney(l.total - l.discount, r.currency)) throw new Error("Invoice line totals do not balance.");
+  }
+  if (r.subtotal !== sum((l) => l.total) || r.discount !== sum((l) => l.discount) || r.total !== roundMoney(r.subtotal - r.discount + r.tax, r.currency)) throw new Error("Invoice totals do not balance.");
+  if (r.currency === r.settlement_currency && r.settlement_amount !== r.total) throw new Error("The payment must cover the invoice total.");
+  if (r.lines.filter((l) => l.kind === "plan").length > 1) throw new Error("An account can purchase only one subscription plan on an invoice.");
 }

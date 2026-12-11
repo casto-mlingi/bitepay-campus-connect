@@ -27,7 +27,7 @@ import { normalizePack } from "./pack-units";
 import { scalePotRecipe, type CookedPotRecipe, type FrozenIngredient } from "./pot-recipes";
 import { applyRawChanges, rawStock, type RawStockMovement } from "./raw-stock";
 export type { CookedPotRecipe } from "./pot-recipes";
-import { normalizeCommercial, regionFor, findItem, makeBilling, subscriptionAfterBilling, type CommercialConfig, type BillingRecord, type BillingInput, type Currency, type Cycle, type Region } from "./commercial";
+import { normalizeCommercial, validateCommercial, validateBillingRecord, regionFor, findItem, makeBilling, subscriptionAfterBilling, type CommercialConfig, type BillingRecord, type BillingInput, type Currency, type Cycle, type Region } from "./commercial";
 export { PLAN_PRICE, PLAN_LABEL, PLAN_FEATURES, type SubscriptionPlan } from "./subscription-rules";
 
 export type Role = "customer" | "staff";
@@ -3789,6 +3789,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     commercial,
     saveCommercial(next, summary) {
       if (!superAdminSignedIn) return { ok: false, reason: "Only the platform admin can change pricing" };
+      try { validateCommercial(next); } catch (e) { return { ok: false, reason: e instanceof Error ? e.message : "Invalid pricing settings" }; }
       setCommercialConfig([{ ...next, id: "commercial", updated_at: Date.now() }]);
       setAdminAuditLog((prev) => [{ id: uid("au"), action: "pricing_updated", detail: summary.slice(0, 200), created_at: Date.now() }, ...prev]);
       return { ok: true };
@@ -3798,10 +3799,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!superAdminSignedIn) return { ok: false, reason: "Only the platform admin can record billing" };
       if (input.reference.trim() && billingRecords.some((b) => b.status === "paid" && b.reference.trim().toLowerCase() === input.reference.trim().toLowerCase())) return { ok: false, reason: "That payment reference is already recorded" };
       const nowMs = Date.now();
-      const number = `INV-${new Date(nowMs).getFullYear()}-${String(billingRecords.length + 1).padStart(4, "0")}`;
+      const number = `INV-${new Date(nowMs).getFullYear()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const made = makeBilling(commercial, { ...input, id: uid("bill"), number, now: nowMs });
       if (!made.ok) return made;
       const rec = made.record;
+      try { validateBillingRecord(rec); } catch (e) { return { ok: false, reason: e instanceof Error ? e.message : "Invalid payment" }; }
       setBillingRecords((prev) => [rec, ...prev]);
       setStores((prev) => prev.map((s) => orgIdOf(s) === rec.org_id ? { ...s, subscription: subscriptionAfterBilling(s.subscription, rec, nowMs) } : s));
       setAdminAuditLog((prev) => [{ id: uid("au"), action: "billing_recorded", detail: `${rec.number} · ${rec.customer_name} · ${rec.currency} ${rec.total} · ${rec.region}`, created_at: nowMs }, ...prev]);

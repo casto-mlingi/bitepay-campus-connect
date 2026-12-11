@@ -1,15 +1,20 @@
+import { defaultCommercial, buildQuote, makeBilling } from "./commercial";
 import { describe, it } from "node:test";
 import { strict as assert } from "node:assert";
 import { adminSnapshotUpdate, assertPreservesRecords, isLocalSyncHost, scopedSnapshotUpdate } from "./snapshot-safety";
 
 describe("customer data preservation", () => {
   it("owners cannot change price catalogs or billing records through sync, the admin can", () => {
-    const base = { stores: [{ id: "a", owner_user_id: "p" }], profiles: [{ id: "p", role: "staff", staff_role: "owner", store_id: "a" }], commercialConfig: [{ id: "commercial", updated_at: 1, rates: { TZS: 2500 } }], billingRecords: [{ id: "b1", org_id: "p", store_id: "a", total: 39 }] };
-    const hacked = { commercialConfig: [{ id: "commercial", updated_at: 9, rates: { TZS: 1 } }], billingRecords: [{ id: "b1", org_id: "p", store_id: "a", total: 0 }, { id: "b2", org_id: "p", store_id: "a", total: 1 }] };
+    const cfg = defaultCommercial(); cfg.updated_at = 1;
+    const q = buildQuote(cfg, { region: "international", country: "KE", lines: [{ item_id: "growth", qty: 1 }] }); assert.ok(q.ok);
+    const made = makeBilling(cfg, { id: "b1", number: "INV-1", org_id: "p", customer_name: "Hotel", reference: "PAY1", method: "bank", now: 1, quote: q.quote }); assert.ok(made.ok);
+    const base = { stores: [{ id: "a", owner_user_id: "p" }], profiles: [{ id: "p", role: "staff", staff_role: "owner", store_id: "a" }], commercialConfig: [cfg], billingRecords: [made.record] };
+    const hacked = { commercialConfig: [{ ...cfg, updated_at: 9, rates: { TZS: 1 } }], billingRecords: [{ ...made.record, total: 0 }, { ...made.record, id: "b2", reference: "PAY2" }] };
     const next = scopedSnapshotUpdate(base, hacked, "p", new Set(["a"]));
     assert.deepEqual(next.commercialConfig, base.commercialConfig); assert.deepEqual(next.billingRecords, base.billingRecords);
     const admin = adminSnapshotUpdate(base, hacked);
-    assert.equal((admin.commercialConfig as typeof hacked.commercialConfig)[0].updated_at, 9); assert.equal((admin.billingRecords as unknown[]).length, 2);
+    assert.equal((admin.commercialConfig as typeof hacked.commercialConfig)[0]?.updated_at, 9); assert.equal((admin.billingRecords as unknown[]).length, 2);
+    assert.equal((admin.billingRecords as typeof base.billingRecords)[0]?.total, 39);
   });
   it("owner cannot self-upgrade a subscription through sync", () => {
     const base = { stores: [{ id: "a", owner_user_id: "p", subscription: { plan: "starter", expires_at: 9999999999999, status: "active" } }], profiles: [{ id: "p", role: "staff", staff_role: "owner", store_id: "a" }] };
@@ -79,7 +84,6 @@ describe("customer data preservation", () => {
 });
 import { it as t2 } from "node:test";
 import assertMod from "node:assert/strict";
-import { adminSnapshotUpdate } from "./snapshot-safety";
 t2("admin plan and days changes are saved, but store sales and cash are not touched", () => {
   const prev = { stores: [{ id: "s1", name: "A", subscription: { plan: "trial", expires_at: 1 } }], orders: [{ id: "o1", store_id: "s1" }], treasuries: { s1: { cash: 500, bank: 0 } }, adminAuditLog: [] };
   const next = adminSnapshotUpdate(prev, { stores: [{ id: "s1", name: "Hacked", subscription: { plan: "starter", expires_at: 99 } }], orders: [], treasuries: { s1: { cash: 0, bank: 0 } }, adminAuditLog: [{ id: "a1" }] }) as any;
