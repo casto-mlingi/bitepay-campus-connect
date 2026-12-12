@@ -48,4 +48,3 @@
 - Kitchen staff log shared cooked pots (cooked-availability derives dish plates from pot portions); extra pots add to open ones instead of replacing them, so rush top-ups never lose remaining portions.
 - Kitchen cooks only via manager pot recipes (no manual pot/raw form) so stock follows official ratios.
 
-- Commercial pricing uses `commercial` for two catalogs and currency-specific quotes; immutable billing records and admin-only config are checked at snapshot sync so catalog edits or staff uploads cannot rewrite financial evidence.

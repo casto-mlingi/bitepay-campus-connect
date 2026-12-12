@@ -131,7 +131,7 @@ function SettingsPage() {
   const region = regionFor(commercial, store?.owner_user_id ?? store?.id ?? "");
   const catalog = commercial.catalogs[region];
   const priceOf = (p: SubscriptionPlan) => findItem(catalog, p)?.price ?? PLAN_PRICE[p];
-  const currentPrice = sub?.price != null && sub.currency ? `${formatMoney(sub.price, sub.currency)} / ${sub.cycle === "annual" ? "year" : "month"}` : sub ? `${formatMoney(priceOf(sub.plan), catalog.currency)} / month` : "";
+  const currentPrice = sub?.price != null && sub.currency ? `${formatMoney(sub.price, sub.currency)} / ${sub.cycle === "annual" ? "year" : "month"}` : sub ? `${formatMoney(sub.monthly_price, "TZS")} / month` : "";
 
   const pickPlan = (p: SubscriptionPlan) => {
     if (card?.live && p !== "trial") setChangeTo(p);
