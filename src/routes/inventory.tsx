@@ -508,6 +508,7 @@ function MenuPanel() {
   const menuCols = [
     { key: "name", label: "Name", example: retail ? "Sugar 1kg" : "Pilau" }, { key: "category", label: "Category", example: retail ? "Groceries" : "Main Course" },
     { key: "price", label: "Price (TZS)", example: 3000 }, { key: "description", label: "Description", example: "" },
+    { key: "department", label: "POS section", example: "resale" },
     ...(retail ? [{ key: "unit", label: "Sale unit", example: "pcs" }, { key: "sku", label: "SKU", example: "" }, { key: "barcode", label: "Barcode", example: "" }, { key: "cost_price", label: "Cost per unit", example: 2400 }, { key: "opening_stock", label: "Opening stock", example: 20 }, { key: "low_stock_threshold", label: "Low-stock alert", example: 5 }] : []),
   ];
   const importMenu = (list: Record<string, string>[]) => {
@@ -517,7 +518,7 @@ function MenuPanel() {
       const name = (x.name ?? "").trim(); const price = Math.round(Number(x.price) || 0);
       if (!name || price <= 0 || names.has(name.toLowerCase())) { skipped++; continue; }
       const n = (v?: string) => Math.max(0, Number(v) || 0);
-      addProduct({ name, description: x.description ?? "", price, category: x.category ?? "", emoji: "🍽️", gradient: GRADIENTS[0], image: undefined,
+      addProduct({ name, description: x.description ?? "", price, category: x.category ?? "", department: x.department?.trim() || undefined, emoji: "🍽️", gradient: GRADIENTS[0], image: undefined,
         ...(retail ? { unit: ((TRADE_UNITS as readonly string[]).includes(x.unit) ? x.unit : "pcs") as Product["unit"], sku: x.sku || undefined, barcode: x.barcode || undefined, cost_price: Math.round(n(x.cost_price)), opening_stock: n(x.opening_stock), low_stock_threshold: n(x.low_stock_threshold) } : {}) });
       names.add(name.toLowerCase()); added++;
     }
