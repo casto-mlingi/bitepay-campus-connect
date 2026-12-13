@@ -3,6 +3,7 @@
  * immediately (not wait for the next snapshot upload), so a customer can sign
  * in from any phone right after an owner creates/resets them or they sign up.
  */
+import { hashSecret } from "@/lib/secret-hash";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
@@ -71,9 +72,9 @@ export const savePassword = createServerFn({ method: "POST" })
       }
       if (!target) return { ok: false as const, error: "Account not found" };
       if (!isSelf && (target.role !== "customer" && !myStores.has(target.store_id ?? ""))) return { ok: false as const, error: "Not allowed" };
-       target.password = data.password;
+      target.password = hashSecret(target.id, "password", data.password);
       target.must_change_password = data.mustChange;
-      if (data.mustChange) target.default_password = data.password;
+      if (data.mustChange) target.default_password = hashSecret(target.id, "default_password", data.password);
       return { ok: true as const, phone: target.phone };
     });
     if (r.ok) await syncDbHash(data.targetId, r.phone, data.password);
@@ -96,7 +97,7 @@ export const registerCustomer = createServerFn({ method: "POST" })
       snap.profiles ??= [];
       if (!(snap.stores ?? []).some((s) => s.id === data.store_id || s.parent_id === data.store_id)) return { ok: false as const, error: "Store not found" };
       if (snap.profiles.some((p) => norm(p.phone) === norm(data.phone))) return { ok: false as const, error: "Phone already registered" };
-      snap.profiles.push({ id: data.id, full_name: data.full_name.trim(), phone: data.phone.trim(), password: data.password, role: "customer", store_id: data.store_id, wallet_balance: 0, wallets: {}, created_at: Date.now() });
+      snap.profiles.push({ id: data.id, full_name: data.full_name.trim(), phone: data.phone.trim(), password: hashSecret(data.id, "password", data.password), role: "customer", store_id: data.store_id, wallet_balance: 0, wallets: {}, created_at: Date.now() });
       return { ok: true as const };
     });
     if (r.ok) {

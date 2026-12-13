@@ -8,6 +8,7 @@ import { StaffShell } from "@/components/staff-shell";
 import { ListFilter, useListFilter } from "@/components/list-filter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { secretMatches } from "@/lib/secret-hash";
 
 export const Route = createFileRoute("/customers")({
   component: Customers,
@@ -79,7 +80,7 @@ function Customers() {
   const openQR = (c: Profile) => {
     if (!canViewQR) { showToast("Only a supervisor or owner can view a customer's QR"); return; }
     requestPin("Enter your staff PIN to view the customer QR", (pin) => {
-      if (pin !== currentUser?.staff_pin) { showToast("Incorrect staff PIN"); return; }
+      if (!currentUser || !secretMatches(currentUser.staff_pin, pin, currentUser.id, "staff_pin")) { showToast("Incorrect staff PIN"); return; }
       setPinPrompt(null);
       setShowQR(c);
     });

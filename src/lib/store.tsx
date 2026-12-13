@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { secretMatches } from "@/lib/secret-hash";
 import { liveWallet, canonicalWallet, loyaltyReward } from "./wallet-balances";
 import { shiftEvidence, type FundTransfer } from "./shift-controls";
 import { confirmHandover } from "./shift.functions";
@@ -1984,7 +1985,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!currentUser || currentUser.role !== "customer") return { ok: false, reason: "Customers only" };
       if (currentUser.staff_role === "waiter") return { ok: false, reason: "Waiters do not use staff PINs" };
       if (!/^\d{4,6}$/.test(newPin)) return { ok: false, reason: "Wallet PIN must be 4–6 digits" };
-      if (currentUser.wallet_pin && currentUser.wallet_pin !== currentPin) return { ok: false, reason: "Current PIN is incorrect" };
+      if (currentUser.wallet_pin && !secretMatches(currentUser.wallet_pin, currentPin, currentUser.id, "wallet_pin")) return { ok: false, reason: "Current PIN is incorrect" };
       setProfiles((prev) => prev.map((p) => p.id === currentUser.id ? { ...p, wallet_pin: newPin } : p));
       return { ok: true };
     },
@@ -1999,7 +2000,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const c = profiles.find((p) => p.id === customerId);
       if (!c) return false;
       if (!c.wallet_pin) return true; // not set yet — no gate
-      const valid = c.wallet_pin === pin;
+      const valid = secretMatches(c.wallet_pin, pin, c.id, "wallet_pin");
       const grant = scanGrants.current.get(customerId);
       if (valid && grant) scanGrants.current.set(customerId, { ...grant, pinVerified: true });
       return valid;
@@ -2008,14 +2009,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!currentUser || currentUser.role !== "staff") return { ok: false, reason: "Not staff" };
       if (currentUser.staff_role === "waiter") return { ok: false, reason: "Waiters do not use staff PINs" };
       if (!/^\d{4,6}$/.test(newPin)) return { ok: false, reason: "PIN must be 4–6 digits" };
-      if (currentUser.staff_pin && currentUser.staff_pin !== currentPin) return { ok: false, reason: "Current PIN is incorrect" };
+      if (currentUser.staff_pin && !secretMatches(currentUser.staff_pin, currentPin, currentUser.id, "staff_pin")) return { ok: false, reason: "Current PIN is incorrect" };
       setProfiles((prev) => prev.map((p) => p.id === currentUser.id ? { ...p, staff_pin: newPin } : p));
       return { ok: true };
     },
     staffTopUp({ customerId, amount, tender, reference, pin, requestId }) {
       if (!currentUser || currentUser.role !== "staff") return { ok: false, reason: "Not signed in as staff" };
       if (!can("customers.topup")) return { ok: false, reason: "Not allowed" };
-      if (!pin || (pin !== currentUser.staff_pin && pin !== currentUser.password)) return { ok: false, reason: "Incorrect password or PIN" };
+      if (!pin || (!secretMatches(currentUser.staff_pin, pin, currentUser.id, "staff_pin") && !secretMatches(currentUser.password, pin, currentUser.id, "password"))) return { ok: false, reason: "Incorrect password or PIN" };
       if (!currentStoreId || !Number.isSafeInteger(amount) || amount <= 0) return { ok: false, reason: "Enter a whole positive amount" };
       if (requestId && topUpRequests.find((r) => r.id === requestId)?.status !== "pending") return { ok: false, reason: "Top-up already processed" };
       if (tender === "mobile" && !reference?.trim()) return { ok: false, reason: "Mobile payment reference required" };
@@ -2222,7 +2223,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     returnWalletCredit(customerId, amount, pin) {
       if (!can("customers.topup") || !currentUser || !currentStoreId || !activeShift) return { ok: false, reason: "A cashier with an open shift is required" };
-      if (!currentUser.staff_pin || currentUser.staff_pin !== pin) return { ok: false, reason: "Incorrect staff PIN" };
+      if (!secretMatches(currentUser.staff_pin, pin, currentUser.id, "staff_pin")) return { ok: false, reason: "Incorrect staff PIN" };
       const customer = profiles.find((p) => p.id === customerId && p.role === "customer");
       if (!customer) return { ok: false, reason: "Customer not found" };
       const balance = walletFor(customer, currentStoreId);
@@ -2762,7 +2763,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const approver = profiles.find((p) => p.id === approver_id && p.role === "staff" && !p.disabled);
       const role = approver?.memberships?.find((m) => m.store_id === activeShift.store_id)?.staff_role ?? (approver?.store_id === activeShift.store_id ? approver.staff_role : undefined);
       if (!approver || (role !== "owner" && role !== "supervisor")) return { ok: false, reason: "A supervisor or the owner must approve stock losses" };
-      if (!approver.staff_pin || approver.staff_pin !== pin) return { ok: false, reason: "Wrong approver PIN" };
+      if (!secretMatches(approver.staff_pin, pin, approver.id, "staff_pin")) return { ok: false, reason: "Wrong approver PIN" };
       if (lines.some((l) => l.counted < l.expected && (!l.disposition || (l.disposition !== "spoilage" && !(l.charges?.length))))) return { ok: false, reason: "Choose who is responsible for every missing item" };
       const now = Date.now();
       const clean = lines.map((l) => l.counted < l.expected ? { ...l, approved_by: approver.full_name } : l);
@@ -2968,7 +2969,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const role = owner?.memberships?.find((m) => m.store_id === currentStoreId)?.staff_role ?? (owner?.store_id === currentStoreId ? owner.staff_role : undefined);
         if (!owner || role !== "owner") return { ok: false, reason: "Choose the owner receiving the cash" };
         if (owner.id === currentUser.id) return { ok: false, reason: "The owner cannot hand cash to themselves" };
-        if (!owner.staff_pin || owner.staff_pin !== owner_pin) return { ok: false, reason: "Wrong owner PIN" };
+        if (!secretMatches(owner.staff_pin, owner_pin, owner.id, "staff_pin")) return { ok: false, reason: "Wrong owner PIN" };
         confirmed_by = owner.full_name;
       } else {
         const t = treasuries[currentStoreId] ?? { cash: 0, bank: 0 };
@@ -3615,7 +3616,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     reviewPayLaterRequest(id, action, input) {
       if (!currentUser || currentUser.role !== "staff") return { ok: false, reason: "Staff only" };
       if (!can("customers.topup")) return { ok: false, reason: "Not allowed" };
-      if (currentUser.staff_pin && input?.pin && currentUser.staff_pin !== input.pin) return { ok: false, reason: "Incorrect PIN" };
+      if (currentUser.staff_pin && input?.pin && !secretMatches(currentUser.staff_pin, input.pin, currentUser.id, "staff_pin")) return { ok: false, reason: "Incorrect PIN" };
       const req = payLaterRequests.find((r) => r.id === id);
       if (!req || req.status !== "pending") return { ok: false, reason: "Request not found" };
       const now = Date.now();
@@ -3640,7 +3641,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     changeOwnPassword(newPassword) {
       if (!currentUser) return { ok: false, reason: "Not signed in" };
       if (newPassword.length < 4) return { ok: false, reason: "Password must be at least 4 characters" };
-      if (currentUser.default_password && newPassword === currentUser.default_password) {
+      if (currentUser.default_password && secretMatches(currentUser.default_password, newPassword, currentUser.id, "default_password")) {
         return { ok: false, reason: "Choose a password different from the one you were given" };
       }
       setProfiles((prev) => prev.map((p) => p.id === currentUser.id
@@ -3652,7 +3653,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!currentUser || currentUser.role !== "staff") return { ok: false, reason: "Staff only" };
       if (!can("customers.topup")) return { ok: false, reason: "Not allowed" };
       if (!currentUser.staff_pin) return { ok: false, reason: "Set your staff PIN first" };
-      if (currentUser.staff_pin !== pin) return { ok: false, reason: "Incorrect PIN" };
+      if (!secretMatches(currentUser.staff_pin, pin, currentUser.id, "staff_pin")) return { ok: false, reason: "Incorrect PIN" };
       const cust = profiles.find((p) => p.id === customerId && p.role === "customer");
       if (!cust) return { ok: false, reason: "Customer not found" };
       const pw = defaultPasswordFor(cust.phone);

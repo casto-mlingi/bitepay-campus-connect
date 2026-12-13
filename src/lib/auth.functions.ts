@@ -13,6 +13,7 @@
  * creation is impossible. No RLS bypass — writes execute as the
  * connection role (bitepays) which owns the tables.
  */
+import { secretMatches } from "@/lib/secret-hash";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
@@ -190,7 +191,7 @@ export const loginUser = createServerFn({ method: "POST" })
       const [saved] = await sql`select payload from app_snapshots where key='global'`;
       const snapshot = saved ? JSON.parse(String(saved.payload)) : null;
       const digits = (s: string) => String(s ?? "").replace(/\D/g, "");
-      const p = snapshot?.profiles?.find((p: { phone: string; password?: string; disabled?: boolean }) => (p.phone === data.phone || (digits(p.phone).length >= 9 && digits(p.phone) === digits(data.phone))) && p.password && p.password === data.password && !p.disabled);
+      const p = snapshot?.profiles?.find((p: { id: string; phone: string; password?: string; disabled?: boolean }) => (p.phone === data.phone || (digits(p.phone).length >= 9 && digits(p.phone) === digits(data.phone))) && secretMatches(p.password, data.password, String(p.id), "password") && !p.disabled);
       if (!p) return { ok: false as const, error: "Invalid phone or password" };
       const token = writeSessionCookie({ uid: p.id, sid: p.store_id ?? null, role: p.role, staffRole: p.staff_role ?? null });
       return { ok: true as const, token, user: { id: String(p.id), full_name: String(p.full_name), role: p.role, staff_role: p.staff_role ?? null }, store_id: p.store_id ?? null };
