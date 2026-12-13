@@ -1,5 +1,14 @@
 // French for in-app screens (English -> French, exact visible text).
 export const FR_APP: Record<string, string> = {
+  "Enable Shift Stock Count": "Activer le comptage du stock en fin de service",
+  "Off: cashiers close a shift with the cash drawer count only. On: they also count stock — shops see only the items sold during that shift.": "Désactivé : la clôture se fait avec le comptage de caisse seulement. Activé : le stock est aussi compté — les boutiques ne voient que les articles vendus pendant ce service.",
+  "Allow Cashiers to Autofill Shift Count": "Autoriser les caissiers à préremplir le comptage",
+  "Lets cashiers copy the system quantity into the count. Every copied line is marked with who did it and when. Supervisors and owners can always autofill.": "Les caissiers peuvent copier la quantité système dans le comptage. Chaque ligne copiée indique qui l'a fait et quand. Superviseurs et propriétaires peuvent toujours préremplir.",
+  "Autofill System Quantity": "Préremplir avec la quantité système",
+  "Sold this shift": "Vendus pendant ce service",
+  "Nothing sold on this shift yet.": "Rien n'a encore été vendu pendant ce service.",
+  "Autofilled": "Prérempli",
+  "Stock count is off for this store — close the shift with the cash drawer count only. The owner can turn it on in Settings.": "Le comptage du stock est désactivé pour cette boutique — clôturez avec le comptage de caisse seulement. Le propriétaire peut l'activer dans les Paramètres.",
   "Recipes & Production": "Recettes et production",
   "Recipes setup": "Recettes",
   "Costs & margins": "Coûts et marges",

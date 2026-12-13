@@ -1,5 +1,14 @@
 // Kiswahili for in-app screens (English -> Kiswahili, exact visible text).
 export const SW_APP: Record<string, string> = {
+  "Enable Shift Stock Count": "Hesabu ya Stoo Wakati wa Kufunga Shift",
+  "Off: cashiers close a shift with the cash drawer count only. On: they also count stock — shops see only the items sold during that shift.": "Ikizimwa, keshia anafunga zamu kwa kuhesabu pesa za droo tu. Ikiwashwa, anahesabu pia stoo — maduka yanaona bidhaa zilizouzwa zamu hiyo tu.",
+  "Allow Cashiers to Autofill Shift Count": "Ruhusu keshia kujaza hesabu ya zamu kiotomatiki",
+  "Lets cashiers copy the system quantity into the count. Every copied line is marked with who did it and when. Supervisors and owners can always autofill.": "Keshia anaweza kunakili kiasi cha mfumo kwenye hesabu. Kila mstari ulionakiliwa unaonyesha nani aliufanya na lini. Msimamizi na mmiliki wanaweza kujaza kiotomatiki wakati wote.",
+  "Autofill System Quantity": "Jaza Zote Kiotomatiki",
+  "Sold this shift": "Vilivyouzwa zamu hii",
+  "Nothing sold on this shift yet.": "Bado hakuna kilichouzwa zamu hii.",
+  "Autofilled": "Imejazwa kiotomatiki",
+  "Stock count is off for this store — close the shift with the cash drawer count only. The owner can turn it on in Settings.": "Hesabu ya stoo imezimwa kwa duka hili — funga zamu kwa kuhesabu pesa za droo tu. Mmiliki anaweza kuiwasha kwenye Mipangilio.",
   "Recipes & Production": "Mapishi na Uzalishaji",
   "Recipes setup": "Mapishi",
   "Costs & margins": "Gharama na faida",

@@ -25,6 +25,7 @@ import { ownerPackage, businessFeatures, storeCreationReason, PLAN_PRICE, PLAN_L
 import { retailStock, retailStockMap, retailUnitCost, type TradeUnit } from "./retail-stock";
 import { voucherTotal, validPercent } from "./costing-rules";
 import { normalizePack } from "./pack-units";
+import { canAutofillCount } from "./shift-stock";
 import { scalePotRecipe, type CookedPotRecipe, type FrozenIngredient } from "./pot-recipes";
 import { applyRawChanges, rawStock, type RawStockMovement } from "./raw-stock";
 export type { CookedPotRecipe } from "./pot-recipes";
@@ -110,6 +111,10 @@ export type Store = {
   customer_debt_limit?: number;
   loyalty_percentage?: number;
   allow_safe_carry_over?: boolean;
+  /** Closing a shift includes a stock count. Unset: off for shops/supermarkets, on for food & hospitality (shift-stock). */
+  shift_stock_count?: boolean;
+  /** Cashiers may copy system quantities into the shift count (each line is audit-marked). Managers always may. */
+  allow_cashier_count_autofill?: boolean;
   /** Retail: markup used to suggest selling prices from purchase cost. */
   retail_markup_percentage?: number;
   /** Food: target margin and safety floor for cooked dishes. */
@@ -625,7 +630,7 @@ export type Shift = {
   stock_counts?: ShiftStockLine[];
   stock_counted_at?: number;
 };
-export type ShiftStockLine = { product_id: string; name: string; expected: number; counted: number; disposition?: LossDisposition; basis?: LossBasis; reason?: string; loss_amount?: number; charges?: LossCharge[]; approved_by?: string };
+export type ShiftStockLine = { product_id: string; name: string; expected: number; counted: number; is_autofilled?: boolean; autofilled_by?: string; autofilled_at?: number; disposition?: LossDisposition; basis?: LossBasis; reason?: string; loss_amount?: number; charges?: LossCharge[]; approved_by?: string };
 
 export type PendingSaleKind = "wallet" | "cash";
 export type PendingSale = {
@@ -2992,6 +2997,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveShiftStockCount(lines) {
       if (!activeShift || !currentUser || activeShift.cashier_id !== currentUser.id) return false;
       const clean = lines.filter((l) => Number.isSafeInteger(l.counted) && l.counted >= 0 && Number.isFinite(l.expected));
+      // Autofilled lines must be this person's own, permitted copy; a copied number is never passed off as counted.
+      const autofilled = clean.filter((l) => l.is_autofilled);
+      if (autofilled.length && (!canAutofillCount(store, currentUser.staff_role) || autofilled.some((l) => l.autofilled_by !== currentUser.id || l.counted !== Math.max(0, l.expected) || !Number.isFinite(l.autofilled_at)))) return false;
       const now = Date.now();
       setShifts((prev) => prev.map((x) => x.id === activeShift.id ? { ...x, stock_counts: clean, stock_counted_at: now, updated_at: now } : x));
       return true;
