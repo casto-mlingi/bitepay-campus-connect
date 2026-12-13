@@ -2,7 +2,7 @@ import { hospitalityCosting } from "@/lib/hospitality-costing";
 import { Button } from "@/components/ui/button";
 import { toPieces, packSize } from "@/lib/pack-units";
 import { isRetail } from "@/lib/business-rules";
-import { retailStock, retailUnitCost } from "@/lib/retail-stock";
+import { retailStockMap, retailUnitCost, retailUnitCostMap } from "@/lib/retail-stock";
 import { businessFeatures } from "@/lib/subscription-rules";
 import { DEFAULT_RETAIL_MARKUP, suggestSellingPrice, costChangePercent, marginPercent, voucherTotal } from "@/lib/costing-rules";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -67,7 +67,11 @@ function FinancePage() {
   );
   const retail = isRetail(store?.business_type);
   const features = businessFeatures(store?.business_type, store?.subscription.plan);
-  const retailInventoryValue = products.reduce((n, p) => n + retailStock(p, purchases, orders) * retailUnitCost(p, purchases), 0);
+  const retailInventoryValue = useMemo(() => {
+    if (!retail) return 0;
+    const stock = retailStockMap(products, purchases, orders), cost = retailUnitCostMap(products, purchases);
+    return products.reduce((n, p) => n + (stock.get(p.id) ?? 0) * (cost.get(p.id) ?? 0), 0);
+  }, [retail, products, purchases, orders]);
   const totalInventoryValue = rawInventoryValue + finishedGoodsValue + (retail ? retailInventoryValue : 0);
   const walletLiabilities = useMemo(
     () => profiles.filter((p) => p.role === "customer").reduce((s, p) => s + Math.max(0, p.wallet_balance), 0),
@@ -455,7 +459,8 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [msg, setMsg] = useState<string | null>(null);
 
-  const productItems = products.filter((p) => !p.archived_at).map((p) => ({ id: p.id, name: p.name, unit: p.unit ?? "pcs", avg_cost: retailUnitCost(p, purchases), price: p.price, pack_size: p.pack_size, pack_unit: p.pack_unit, resale: true }));
+  const productCost = useMemo(() => retailUnitCostMap(products, purchases), [products, purchases]);
+  const productItems = products.filter((p) => !p.archived_at).map((p) => ({ id: p.id, name: p.name, unit: p.unit ?? "pcs", avg_cost: productCost.get(p.id) ?? 0, price: p.price, pack_size: p.pack_size, pack_unit: p.pack_unit, resale: true }));
   const rawItems = rawMaterials.filter((r) => !r.converted_product_id).map((r) => ({ id: r.id, name: r.name, unit: r.unit as string, avg_cost: r.avg_cost, price: 0, pack_size: r.pack_size, pack_unit: r.pack_unit as string | undefined, resale: false }));
   // Hospitality buys both kitchen ingredients and ready-to-sell goods such as drinks and cigarettes.
   const items = retail ? productItems : [...rawItems, ...productItems];

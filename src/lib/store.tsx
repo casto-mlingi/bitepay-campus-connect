@@ -21,7 +21,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { hasTableService, isRetail, canApproveRefund, validScanGrant, newOrderId, type ScanGrant, type BusinessType } from "@/lib/business-rules";
 import { ownerPackage, businessFeatures, storeCreationReason, PLAN_PRICE, PLAN_LABEL, type SubscriptionPlan } from "./subscription-rules";
-import { retailStock, retailUnitCost, type TradeUnit } from "./retail-stock";
+import { retailStock, retailStockMap, retailUnitCost, type TradeUnit } from "./retail-stock";
 import { voucherTotal, validPercent } from "./costing-rules";
 import { normalizePack } from "./pack-units";
 import { scalePotRecipe, type CookedPotRecipe, type FrozenIngredient } from "./pot-recipes";
@@ -793,6 +793,8 @@ type Ctx = {
   updateRawMaterial: (id: string, patch: Partial<Omit<RawMaterial, "id" | "store_id">>) => boolean;
   updateRawStock: (id: string, delta: number) => void;
   addProduct: (p: Omit<Product, "id" | "store_id">) => Product | null;
+  addProducts: (list: Omit<Product, "id" | "store_id">[]) => number;
+  addRawMaterials: (list: Omit<RawMaterial, "id" | "store_id">[]) => number;
   addFinishedGood: (p: Omit<Product, "id" | "store_id">, opening: { qty: number; unit_cost: number }) => Product | null;
   convertRawToFinished: (raw_id: string, input: { price: number; department: "drinks" | "resale" | "food" }) => Product | null;
   updateProduct: (id: string, patch: Partial<Omit<Product, "id" | "store_id">>) => void;
@@ -1681,6 +1683,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return { ok: true, order };
   }, [can, currentUser, activeShift, currentStoreId, adjustBank, adjustCash, consumePlates, attributionFor, waiterFor, profiles, setWallet, cash, orgIdOfId, products, purchases, orders, store]);
 
+  // Stock lookups are built once per data change so screens with thousands of items read them instantly.
+  const retailMode = isRetail(store?.business_type);
+  const retailStockById = useMemo(() => retailMode && currentStoreId ? retailStockMap(products.filter((p) => p.store_id === currentStoreId), scopedPurchases, scopedOrders) : null, [retailMode, currentStoreId, products, scopedPurchases, scopedOrders]);
+  const batchPlatesById = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const b of scopedBatches) m.set(b.product_id, (m.get(b.product_id) ?? 0) + b.plates_remaining);
+    return m;
+  }, [scopedBatches]);
+  const potTotalsNow = useMemo(() => currentStoreId ? potTotals(cookedCommodityBatches, cookedCommodityUsages, currentStoreId) : null, [cookedCommodityBatches, cookedCommodityUsages, currentStoreId]);
+
   const value: Ctx = useMemo(() => ({
     currentUser, sessionReady, profiles: scopedProfiles.map((p) => p.role === "customer" ? { ...p, wallet_balance: walletFor(p, currentStoreId) } : p), allProfiles: profiles, products: scopedProducts, archivedProducts,
     adminData: {
@@ -2340,6 +2352,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setProducts((prev) => [...prev, prod]);
       return prod;
     },
+    // Bulk import: one state update for the whole file, with collision-free ids.
+    addProducts(list) {
+      if (!currentStoreId || !can("inventory.edit")) return 0;
+      const now = Date.now();
+      const ok = list.filter((p) => Number.isSafeInteger(p.price) && p.price > 0 && Number.isFinite(p.opening_stock ?? 0) && (p.opening_stock ?? 0) >= 0 && Number.isSafeInteger(p.cost_price ?? 0) && (p.cost_price ?? 0) >= 0)
+        .map((p): Product => ({ ...p, id: `p${crypto.randomUUID()}`, store_id: currentStoreId, updated_at: now }));
+      if (ok.length) setProducts((prev) => [...prev, ...ok]);
+      return ok.length;
+    },
+    addRawMaterials(list) {
+      if (!currentStoreId) return 0;
+      const rows = list.map((r) => { const pack = normalizePack(r.pack_unit, r.pack_size); return { ...r, pack_unit: pack.pack_unit, pack_size: pack.pack_size, id: `r${crypto.randomUUID()}`, store_id: currentStoreId }; });
+      if (rows.length) setRawMaterials((prev) => [...prev, ...rows]);
+      return rows.length;
+    },
     // Finished goods go straight to POS: opening stock becomes a ready-to-sell batch with no ingredients.
     addFinishedGood(p, opening) {
       if (!currentStoreId || !can("inventory.edit") || !Number.isSafeInteger(p.price) || p.price <= 0) return null;
@@ -2711,14 +2738,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return true;
     },
     availablePlates(product_id) {
-      if (isRetail(store?.business_type)) {
-        const p = products.find((x) => x.id === product_id && x.store_id === currentStoreId);
-        return p ? retailStock(p, scopedPurchases, scopedOrders) : 0;
-      }
-      const rel = batches.filter((b) => b.product_id === product_id && b.store_id === currentStoreId);
-      const fromPlates = rel.length === 0 ? null : rel.reduce((s, b) => s + b.plates_remaining, 0);
-      if (!currentStoreId) return fromPlates;
-      const fromPots = platesFromPots(product_id, menuPortionMappings, potTotals(cookedCommodityBatches, cookedCommodityUsages, currentStoreId), currentStoreId);
+      if (retailStockById) return retailStockById.get(product_id) ?? 0;
+      const fromPlates = batchPlatesById.get(product_id) ?? null;
+      if (!currentStoreId || !potTotalsNow) return fromPlates;
+      const fromPots = platesFromPots(product_id, menuPortionMappings, potTotalsNow, currentStoreId);
       if (fromPots === null) return fromPlates;
       return fromPots;
     },
@@ -3829,7 +3852,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members]);
+  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is

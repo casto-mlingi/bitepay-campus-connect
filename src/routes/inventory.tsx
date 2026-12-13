@@ -3,7 +3,7 @@ import { isRetail } from "@/lib/business-rules";
 import { TRADE_UNITS } from "@/lib/retail-stock";
 import { PACK_UNITS, normalizePack, packLabel, packSize, productDepartment, deptLabel, type Department } from "@/lib/pack-units";
 import { PosSectionSelect } from "@/components/pos-section-select";
-import { retailUnitCost } from "@/lib/retail-stock";
+import { retailUnitCost, retailUnitCostMap } from "@/lib/retail-stock";
 import { Link } from "@tanstack/react-router";
 import { BarcodeField } from "@/components/barcode-field";
 import { PotCloseDialog } from "@/components/pot-close-dialog";
@@ -125,7 +125,7 @@ function RawStatusPill({ status }: { status: "ok" | "low" | "out" }) {
 }
 
 function RawMaterialsPanel() {
-  const { rawMaterials, addRawMaterial, updateRawMaterial, convertRawToFinished } = useStore();
+  const { rawMaterials, addRawMaterial, addRawMaterials, updateRawMaterial, convertRawToFinished } = useStore();
   const moveToFinished = (r: RawMaterial) => {
     const v = window.prompt(`Move "${r.name}" to Finished Goods so it sells directly on POS.\nEnter selling price per piece (TZS):`);
     if (v == null) return;
@@ -167,16 +167,17 @@ function RawMaterialsPanel() {
   ];
   const importRaw = (list: Record<string, string>[]) => {
     const names = new Set(rawMaterials.map((r) => r.name.trim().toLowerCase()));
-    let added = 0, skipped = 0;
+    let skipped = 0;
+    const rows: Parameters<typeof addRawMaterials>[0] = [];
     for (const x of list) {
       const name = (x.name ?? "").trim();
       if (!name || names.has(name.toLowerCase())) { skipped++; continue; }
       const unit = (RAW_UNITS as string[]).includes((x.unit ?? "").toLowerCase()) ? (x.unit.toLowerCase() as RawUnit) : "kg";
       const pk = normalizePack(x.pack_unit ?? "", Number(x.pack_size) || 0);
-      addRawMaterial({ name, category: x.category ?? "", unit, stock: Math.max(0, Number(x.stock) || 0), avg_cost: Math.max(0, Number(x.avg_cost) || 0), low_threshold: Math.max(0, Number(x.low_threshold) || 0), pack_unit: pk.pack_unit, pack_size: pk.pack_size });
-      names.add(name.toLowerCase()); added++;
+      rows.push({ name, category: x.category ?? "", unit, stock: Math.max(0, Number(x.stock) || 0), avg_cost: Math.max(0, Number(x.avg_cost) || 0), low_threshold: Math.max(0, Number(x.low_threshold) || 0), pack_unit: pk.pack_unit, pack_size: pk.pack_size });
+      names.add(name.toLowerCase());
     }
-    return { added, skipped };
+    return { added: addRawMaterials(rows), skipped };
   };
 
   const pack = normalizePack(form.pack_unit, Number(form.pack_size) || 0);
@@ -480,7 +481,7 @@ function FinishedGoodsPanel() {
 }
 
 function MenuPanel() {
-  const { products, archivedProducts, addProduct, updateProduct, setProductArchived, store, availablePlates, can } = useStore();
+  const { products, archivedProducts, addProduct, addProducts, updateProduct, setProductArchived, store, availablePlates, can } = useStore();
   const retail = isRetail(store?.business_type);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -491,15 +492,20 @@ function MenuPanel() {
   const { batches, purchases } = useStore();
   const [menuQ, setMenuQ] = useState("");
   const [dept, setDept] = useState<"all" | Department>("all");
-  const menuRows = useMemo(() => products.filter((p) => retail || !p.direct_sale).map((p) => {
+  const menuRows = useMemo(() => {
+    // One pass over batches and purchases instead of one pass per product.
+    const latestBy = new Map<string, (typeof batches)[number]>();
+    for (const b of batches) { if (b.plates <= 0) continue; const c = latestBy.get(b.product_id); if (!c || b.created_at > c.created_at) latestBy.set(b.product_id, b); }
+    const costBy = retail ? retailUnitCostMap(products, purchases) : null;
+    return products.filter((p) => retail || !p.direct_sale).map((p) => {
     const stock = availablePlates(p.id);
-    const latest = batches.filter((b) => b.product_id === p.id && b.plates > 0).sort((a, b) => b.created_at - a.created_at)[0];
-    const cost = retail ? (retailUnitCost(p, purchases.filter((x) => x.store_id === p.store_id)) || p.cost_price || 0) : latest?.unit_cost ?? 0;
+    const latest = latestBy.get(p.id);
+    const cost = costBy ? (costBy.get(p.id) || p.cost_price || 0) : latest?.unit_cost ?? 0;
     const margin = cost > 0 && p.price > 0 ? ((p.price - cost) / p.price) * 100 : null;
     const low = retail ? p.low_stock_threshold ?? 0 : 3;
     const status = (stock == null ? "none" : stock <= 0 ? "out" : stock <= low ? "low" : "ok") as "none" | "ok" | "low" | "out";
     return { p, stock, cost, margin, status, dep: productDepartment(p), value: Math.round(Math.max(0, stock ?? 0) * cost) };
-  }), [products, batches, purchases, availablePlates, retail]);
+  }); }, [products, batches, purchases, availablePlates, retail]);
   const [mPage, setMPage] = useState(1);
   const [mSize, setMSize] = useState(10);
   const filteredMenu = menuRows.filter((x) => (dept === "all" || x.dep === dept) && (!menuQ.trim() || `${x.p.name} ${x.p.category} ${x.p.sku ?? ""} ${x.p.barcode ?? ""}`.toLowerCase().includes(menuQ.trim().toLowerCase())));
@@ -513,16 +519,18 @@ function MenuPanel() {
   ];
   const importMenu = (list: Record<string, string>[]) => {
     const names = new Set(products.map((p) => p.name.trim().toLowerCase()));
-    let added = 0, skipped = 0;
+    let skipped = 0;
+    const rows: Omit<Product, "id" | "store_id">[] = [];
     for (const x of list) {
       const name = (x.name ?? "").trim(); const price = Math.round(Number(x.price) || 0);
       if (!name || price <= 0 || names.has(name.toLowerCase())) { skipped++; continue; }
       const n = (v?: string) => Math.max(0, Number(v) || 0);
-      addProduct({ name, description: x.description ?? "", price, category: x.category ?? "", department: x.department?.trim() || undefined, emoji: "🍽️", gradient: GRADIENTS[0], image: undefined,
+      rows.push({ name, description: x.description ?? "", price, category: x.category ?? "", department: x.department?.trim() || undefined, emoji: "🍽️", gradient: GRADIENTS[0], image: undefined,
         ...(retail ? { unit: ((TRADE_UNITS as readonly string[]).includes(x.unit) ? x.unit : "pcs") as Product["unit"], sku: x.sku || undefined, barcode: x.barcode || undefined, cost_price: Math.round(n(x.cost_price)), opening_stock: n(x.opening_stock), low_stock_threshold: n(x.low_stock_threshold) } : {}) });
-      names.add(name.toLowerCase()); added++;
+      names.add(name.toLowerCase());
     }
-    return { added, skipped };
+    const added = addProducts(rows);
+    return { added, skipped: skipped + rows.length - added };
   };
 
   const reset = () => { setEditingId(null);

@@ -1,7 +1,7 @@
 import { maxLineQty, remainingStock } from "@/lib/pos-stock";
 import { LipaNumbersList } from "@/components/lipa-numbers";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Search, User, Wallet, Plus, Minus, Trash2, Printer, ArrowUpCircle, CheckCircle2, X, Banknote, Download, Receipt, QrCode, Smartphone, RotateCcw, MessageSquare, WifiOff, CloudUpload, ClipboardCheck, Save, ListOrdered, ScanBarcode, Camera, BedDouble } from "lucide-react";
 import { useStore, formatTZS, type Product, type Profile, type Order } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
@@ -98,7 +98,22 @@ function POS() {
   const departments = useMemo(() => Array.from(new Set(products.map(productDepartment))), [products]);
   const categories = useMemo(() => ["All", ...Array.from(new Set(products.filter((p) => productKind === "all" || productDepartment(p) === productKind).map((p) => p.category)))], [products, productKind]);
   const [itemSearch, setItemSearch] = useState("");
-  const filtered = products.filter((p) => (category === "All" || p.category === category) && (productKind === "all" || productDepartment(p) === productKind) && (!itemSearch.trim() || `${p.name} ${p.sku ?? ""} ${p.barcode ?? ""}`.toLowerCase().includes(itemSearch.trim().toLowerCase())));
+  // Search text and barcode lookups are prepared once per catalog change, not on every keystroke.
+  const searchIndex = useMemo(() => products.map((p) => ({ p, dep: productDepartment(p), hay: `${p.name} ${p.sku ?? ""} ${p.barcode ?? ""}`.toLowerCase() })), [products]);
+  const codeIndex = useMemo(() => {
+    const m = new Map<string, Product>();
+    for (const p of products) for (const c of [p.barcode, p.sku]) { const k = c?.trim().toLowerCase(); if (k && !m.has(k)) m.set(k, p); }
+    return m;
+  }, [products]);
+  const searchText = useDeferredValue(itemSearch).trim().toLowerCase();
+  const inBillIds = useMemo(() => new Set(lines.map((l) => l.product.id)), [lines]);
+  // Shops hide items with no stock from the default grid; search and scan still find them as "Out of stock".
+  const hideEmpty = retail && !searchText;
+  const filtered = useMemo(() => searchIndex.filter((x) => (category === "All" || x.p.category === category) && (productKind === "all" || x.dep === productKind) && (!searchText || x.hay.includes(searchText)) && (!hideEmpty || inBillIds.has(x.p.id) || (availablePlates(x.p.id) ?? 1) > 0)).map((x) => x.p), [searchIndex, category, productKind, searchText, hideEmpty, inBillIds, availablePlates]);
+  const PAGE = 48;
+  const [shownCount, setShownCount] = useState(PAGE);
+  useEffect(() => { setShownCount(PAGE); }, [category, productKind, searchText]);
+  const visible = filtered.slice(0, shownCount);
   const isWaiter = currentUser?.staff_role === "waiter";
   const canTakePayment = waiterCanTakePayment(currentUser?.staff_role, store);
   const servers = profiles.filter((p) => p.role === "staff" && !p.disabled);
@@ -194,7 +209,7 @@ function POS() {
   const scanProduct = (raw: string) => {
     const code = raw.trim().toLowerCase();
     if (!code) return false;
-    const p = products.find((x) => x.barcode?.trim().toLowerCase() === code || x.sku?.trim().toLowerCase() === code);
+    const p = codeIndex.get(code);
     if (!p) { showToast(`No item with barcode ${raw.trim()}`); return false; }
     addLine(p); return true;
   };
@@ -625,7 +640,7 @@ function POS() {
           <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
             <div className="relative">
               <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input value={itemSearch} onChange={(e) => setItemSearch(e.target.value)} aria-label="Find product" onKeyDown={(e) => { if (e.key === "Enter" && itemSearch.trim()) { const code = itemSearch.trim().toLowerCase(); if (products.some((p) => p.barcode?.trim().toLowerCase() === code || p.sku?.trim().toLowerCase() === code)) { e.preventDefault(); scanProduct(itemSearch); scanBeep(); setItemSearch(""); } } }} placeholder={retail ? "Find product, SKU or barcode" : "Find item or scan barcode"} className="pl-10 h-12 text-base" />
+              <Input value={itemSearch} onChange={(e) => setItemSearch(e.target.value)} aria-label="Find product" onKeyDown={(e) => { if (e.key === "Enter" && itemSearch.trim()) { const code = itemSearch.trim().toLowerCase(); if (codeIndex.has(code)) { e.preventDefault(); scanProduct(itemSearch); scanBeep(); setItemSearch(""); } } }} placeholder={retail ? "Find product, SKU or barcode" : "Find item or scan barcode"} className="pl-10 h-12 text-base" />
             </div>
             <Button variant="outline" onClick={() => setShowBarcode(true)} aria-label="Scan item barcode" className="h-12 px-4 text-base font-semibold"><ScanBarcode className="w-5 h-5 sm:mr-2" /><span className="hidden sm:inline">Scan</span></Button>
             <Button variant="outline" onClick={() => setShowTabs(true)} className="h-12 px-4 text-base font-semibold relative">
@@ -654,7 +669,7 @@ function POS() {
           </div>
 
           <div className={`mt-3 grid grid-cols-2 min-[480px]:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5 ${productKind === "rooms" ? "hidden" : ""}`}>
-            {filtered.map((p) => {
+            {visible.map((p) => {
               const plates = remainingStock(availablePlates(p.id), p.id, lineItems, openBills, billId);
               const soldOut = plates !== null && plates <= 0;
               const inBill = lines.find((l) => l.product.id === p.id)?.qty ?? 0;
@@ -672,12 +687,18 @@ function POS() {
                   <div className="mt-2 font-semibold text-sm leading-tight line-clamp-2">{p.name}</div>
                   <div className="flex items-center justify-between gap-1 mt-0.5">
                     <span className="font-bold text-primary text-sm">{formatTZS(p.price)}</span>
-                    {plates !== null && <span className={`text-xs font-semibold ${soldOut ? "text-destructive" : "text-muted-foreground"}`}>{soldOut ? "Sold out" : `${plates} ${p.unit ?? (retail ? "pcs" : "")} left`}</span>}
+                    {plates !== null && <span className={`text-xs font-semibold ${soldOut ? "text-destructive" : "text-muted-foreground"}`}>{soldOut ? (retail ? "Out of stock" : "Sold out") : `${plates} ${p.unit ?? (retail ? "pcs" : "")} left`}</span>}
                   </div>
                 </button>
               );
             })}
-            {filtered.length === 0 && <div className="col-span-full text-center text-muted-foreground py-10">No items found</div>}
+            {filtered.length === 0 && <div className="col-span-full text-center text-muted-foreground py-10"><div>No items found</div>{hideEmpty && products.length > 0 && <div className="mt-1 text-sm">Items with no stock are hidden. Search or scan to find them.</div>}</div>}
+            {filtered.length > visible.length && (
+              <div className="col-span-full grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border bg-muted/40 p-3 text-sm">
+                <div className="min-w-0 text-muted-foreground"><span className="font-semibold text-foreground"><span>Showing</span> <span data-no-translate>{visible.length} / {filtered.length.toLocaleString()}</span></span><span className="block">Type a name or scan to find an item faster</span></div>
+                <Button variant="outline" className="h-11 shrink-0" onClick={() => setShownCount((n) => n + PAGE)}>Show more</Button>
+              </div>
+            )}
           </div>
         </section>
 

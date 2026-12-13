@@ -363,4 +363,9 @@ export const SW_APP: Record<string, string> = {
   "Package upgraded": "Kifurushi kimepandishwa",
   "Package will change at your next renewal": "Kifurushi kitabadilika malipo yajayo",
   "Refund Policy": "Sera ya kurejesha pesa",
+  "Show more": "Onyesha zaidi",
+  "Showing": "Inaonyesha",
+  "Type a name or scan to find an item faster": "Andika jina au skani ili kupata bidhaa haraka",
+  "Items with no stock are hidden. Search or scan to find them.": "Bidhaa zisizo na stoo zimefichwa. Tafuta au skani ili kuzipata.",
+  "Reading file…": "Inasoma faili…",
 };

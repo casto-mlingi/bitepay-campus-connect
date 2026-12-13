@@ -16,6 +16,7 @@ export function ItemBulkTools({ cols, rows, fileBase, onImport }: {
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
   const sheet = async (data: Record<string, unknown>[], name: string) => {
     const XLSX = await import("xlsx");
     const ws = XLSX.utils.json_to_sheet(data.map((r) => Object.fromEntries(cols.map((c) => [c.label, r[c.key] ?? ""]))), { header: cols.map((c) => c.label) });
@@ -24,26 +25,32 @@ export function ItemBulkTools({ cols, rows, fileBase, onImport }: {
     save(wb, XLSX, name);
   };
   const importFile = async (f: File) => {
+    setBusy(true); setMsg("");
+    try {
+    await new Promise((r) => setTimeout(r)); // let "Reading file…" paint before the heavy parse
     const XLSX = await import("xlsx");
     const wb = XLSX.read(await f.arrayBuffer());
     const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: "" });
     const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const byHeader = new Map<string, Col>();
+    for (const c of cols) for (const h of [norm(c.label), norm(c.key)]) if (!byHeader.has(h)) byHeader.set(h, c);
     const mapped = raw.map((r) => {
       const out: Record<string, string> = {};
       for (const [k, v] of Object.entries(r)) {
-        const c = cols.find((c) => norm(c.label) === norm(k) || norm(c.key) === norm(k));
+        const c = byHeader.get(norm(k));
         if (c) out[c.key] = String(v).trim();
       }
       return out;
     });
     const { added, skipped } = onImport(mapped);
     setMsg(`Imported ${added} item(s)${skipped ? `, skipped ${skipped} (missing name or duplicate)` : ""}.`);
+    } finally { setBusy(false); }
   };
   const btn = "inline-flex items-center gap-1.5 h-10 px-3 rounded-xl border text-sm font-semibold hover:bg-muted";
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={btn} onClick={() => ref.current?.click()}><Upload className="w-4 h-4" /> Import Excel</button>
+        <button type="button" className={`${btn} disabled:opacity-50`} disabled={busy} onClick={() => ref.current?.click()}><Upload className="w-4 h-4" /> {busy ? "Reading file…" : "Import Excel"}</button>
         <button type="button" className={btn} onClick={() => sheet([Object.fromEntries(cols.map((c) => [c.key, c.example ?? ""]))], `${fileBase}-template.xlsx`)}><FileSpreadsheet className="w-4 h-4" /> Template</button>
         <button type="button" className={btn} onClick={() => sheet(rows, `${fileBase}-${new Date().toISOString().slice(0, 10)}.xlsx`)}><Download className="w-4 h-4" /> Export</button>
         <input ref={ref} type="file" hidden accept=".xlsx,.xls,.csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />

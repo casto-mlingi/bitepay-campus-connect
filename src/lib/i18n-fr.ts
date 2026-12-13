@@ -369,4 +369,9 @@ export const FR_APP: Record<string, string> = {
   "Package upgraded": "Forfait mis à niveau",
   "Package will change at your next renewal": "Le forfait changera au prochain renouvellement",
   "Refund Policy": "Politique de remboursement",
+  "Show more": "Afficher plus",
+  "Showing": "Affichage",
+  "Type a name or scan to find an item faster": "Tapez un nom ou scannez pour trouver plus vite",
+  "Items with no stock are hidden. Search or scan to find them.": "Les articles sans stock sont masqués. Cherchez ou scannez pour les trouver.",
+  "Reading file…": "Lecture du fichier…",
 };

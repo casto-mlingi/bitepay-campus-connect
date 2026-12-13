@@ -15,3 +15,25 @@ export function retailUnitCost(product: ProductStock, purchases: PurchaseStock[]
   const value = (product.opening_stock ?? 0) * (product.cost_price ?? 0) + receipts.reduce((n, p) => n + p.total_cost, 0);
   return qty > 0 ? value / qty : product.cost_price ?? 0;
 }
+/** One pass over purchases and sales for every product at once; same result as retailStock per product. */
+export function retailStockMap(products: ProductStock[], purchases: PurchaseStock[], orders: SaleStock[]): Map<string, number> {
+  const received = new Map<string, number>();
+  for (const p of purchases) if (p.product_id) received.set(p.product_id, (received.get(p.product_id) ?? 0) + p.qty);
+  const sold = new Map<string, number>();
+  for (const o of orders) for (const i of o.items) sold.set(i.product_id, (sold.get(i.product_id) ?? 0) + i.qty);
+  const out = new Map<string, number>();
+  for (const p of products) out.set(p.id, Math.max(0, (p.opening_stock ?? 0) + (received.get(p.id) ?? 0) - (sold.get(p.id) ?? 0)));
+  return out;
+}
+/** One pass average cost for every product at once; same result as retailUnitCost per product. */
+export function retailUnitCostMap(products: ProductStock[], purchases: PurchaseStock[]): Map<string, number> {
+  const qty = new Map<string, number>(), value = new Map<string, number>();
+  for (const p of purchases) if (p.product_id) { qty.set(p.product_id, (qty.get(p.product_id) ?? 0) + p.qty); value.set(p.product_id, (value.get(p.product_id) ?? 0) + p.total_cost); }
+  const out = new Map<string, number>();
+  for (const p of products) {
+    const q = (p.opening_stock ?? 0) + (qty.get(p.id) ?? 0);
+    const v = (p.opening_stock ?? 0) * (p.cost_price ?? 0) + (value.get(p.id) ?? 0);
+    out.set(p.id, q > 0 ? v / q : p.cost_price ?? 0);
+  }
+  return out;
+}
