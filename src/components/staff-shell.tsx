@@ -111,7 +111,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
               {can("shift.manage") && <TopLink to="/shift" icon={<ClipboardCheck className="w-4 h-4" />} label={t("Shift")} active={active === "shift"} />}
               {can("customers.view") && <TopLink to="/customers" icon={<Users className="w-4 h-4" />} label={t("Customers")} active={active === "customers"} />}
               {features.prepaidWallet && can("customers.topup") && <TopLink to="/topups" icon={<ReceiptText className="w-4 h-4" />} label={t("Top-ups")} active={false} badge={pendingTopUps} />}
-              {hasStaffRole("supervisor") && <TopLink to="/inventory" icon={<Package className="w-4 h-4" />} label={t("Inventory")} active={active === "inventory"} />}
+              {(hasStaffRole("supervisor") || can("grn.receive")) && <TopLink to="/inventory" icon={<Package className="w-4 h-4" />} label={t("Inventory")} active={active === "inventory"} />}
               {hasStaffRole("supervisor") && <TopLink to="/finance" icon={<Wallet className="w-4 h-4" />} label={t("Finance")} active={active === "finance"} />}
               {hasStaffRole("supervisor") && <TopLink to="/analytics" icon={<BarChart3 className="w-4 h-4" />} label={t("Analytics")} active={active === "analytics"} />}
               {can("customers.topup") && <TopLink to="/credit" icon={<HandCoins className="w-4 h-4" />} label={t("Credit")} active={active === "credit"} />}

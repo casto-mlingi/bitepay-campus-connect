@@ -80,6 +80,7 @@ function SettingsPage() {
   const [carryOver, setCarryOver] = useState(store?.allow_safe_carry_over ?? false);
   const [shiftCount, setShiftCount] = useState(stockCountEnabled(store, isRetail(store?.business_type)));
   const [cashierAutofill, setCashierAutofill] = useState(store?.allow_cashier_count_autofill ?? false);
+  const [grnVatInclusive, setGrnVatInclusive] = useState(store?.grn_vat_inclusive ?? false);
   const [mobile, setMobile] = useState<boolean>(store?.enable_mobile_tender ?? true);
   const [serviceRate, setServiceRate] = useState<number>(store?.service_rate ?? 5);
   const [commissionRate, setCommissionRate] = useState<number>(store?.commission_rate ?? 0);
@@ -100,6 +101,7 @@ function SettingsPage() {
     setCarryOver(store.allow_safe_carry_over ?? false);
     setShiftCount(stockCountEnabled(store, isRetail(store.business_type)));
     setCashierAutofill(store.allow_cashier_count_autofill ?? false);
+    setGrnVatInclusive(store.grn_vat_inclusive ?? false);
     setServiceRate(store.service_rate ?? 5);
     setCommissionRate(store.commission_rate ?? 0);
     setWaiterTables(store.enable_waiter_tables ?? false);
@@ -120,7 +122,7 @@ function SettingsPage() {
     e.preventDefault();
     updateStore({ loyalty_percentage: loyalty });
     if (!can("settings.manage")) { updateStore({ customer_debt_limit: debtLimit }); setToast("Customer settings saved"); return; }
-    updateStore({ allow_safe_carry_over: carryOver, shift_stock_count: store?.shift_stock_count === undefined && shiftCount === stockCountEnabled({}, isRetail(businessType)) ? undefined : shiftCount, allow_cashier_count_autofill: cashierAutofill, customer_debt_limit: debtLimit, business_type: businessType, name, location, contact_phone: contact, receipt_logo: receiptLogo || undefined, receipt_email: receiptEmail.trim() || undefined, tin_number: tin.trim() || undefined, vrn_number: vrn.trim() || undefined, receipt_paper: paper, currency, low_balance_threshold: low, enable_mobile_tender: mobile, service_rate: Math.max(0, Math.min(100, serviceRate)), commission_rate: Math.max(0, Math.min(100, commissionRate)), enable_waiter_tables: waiterTables, waiter_payment_mode: waiterPay, allow_waiter_payments: waiterPay !== "none", delivery_fee: Math.max(0, deliveryFee), retail_markup_percentage: markup, food_margin_percentage: foodMargin, food_margin_floor_percentage: Math.min(foodFloor, foodMargin) });
+    updateStore({ allow_safe_carry_over: carryOver, shift_stock_count: store?.shift_stock_count === undefined && shiftCount === stockCountEnabled({}, isRetail(businessType)) ? undefined : shiftCount, allow_cashier_count_autofill: cashierAutofill, grn_vat_inclusive: grnVatInclusive, customer_debt_limit: debtLimit, business_type: businessType, name, location, contact_phone: contact, receipt_logo: receiptLogo || undefined, receipt_email: receiptEmail.trim() || undefined, tin_number: tin.trim() || undefined, vrn_number: vrn.trim() || undefined, receipt_paper: paper, currency, low_balance_threshold: low, enable_mobile_tender: mobile, service_rate: Math.max(0, Math.min(100, serviceRate)), commission_rate: Math.max(0, Math.min(100, commissionRate)), enable_waiter_tables: waiterTables, waiter_payment_mode: waiterPay, allow_waiter_payments: waiterPay !== "none", delivery_fee: Math.max(0, deliveryFee), retail_markup_percentage: markup, food_margin_percentage: foodMargin, food_margin_floor_percentage: Math.min(foodFloor, foodMargin) });
     setToast("Settings saved");
     setTimeout(() => setToast(""), 1800);
   };
@@ -306,6 +308,10 @@ function SettingsPage() {
             <Input type="number" min={0} max={100} step="0.01" value={serviceRate}
               onChange={(e) => setServiceRate(Number(e.target.value) || 0)} className="w-20 sm:w-24 shrink-0 text-right" />
           </div>
+        </div>
+        <div className="flex items-center justify-between gap-3 border rounded-lg p-3">
+          <Label htmlFor="grn-vat-inclusive" className="grid gap-1"><span>Supplier invoices include VAT</span><span className="text-xs font-normal text-muted-foreground">Default for receiving goods (GRN). On: invoice prices already include VAT 18%. Off: VAT 18% is added on top. Each GRN can still change it.</span></Label>
+          <Switch id="grn-vat-inclusive" checked={grnVatInclusive} onCheckedChange={setGrnVatInclusive} />
         </div>
         <div className="flex items-center justify-between gap-3 border rounded-lg p-3">
           <Label htmlFor="shift-stock-count" className="grid gap-1"><span>Enable Shift Stock Count</span><span className="text-xs font-normal text-muted-foreground">Off: cashiers close a shift with the cash drawer count only. On: they also count stock — shops see only the items sold during that shift.</span></Label>

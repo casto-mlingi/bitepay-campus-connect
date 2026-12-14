@@ -75,6 +75,12 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
         }
         // Price catalogs and billing records belong to the platform admin only.
         if (field === "commercialConfig" || field === "billingRecords") continue;
+        // Posted GRNs are frozen: only reversal, returns and price decisions can change. A stale or
+        // edited copy keeps the server version instead of failing the upload (never block other sales).
+        if (field === "goodsReceipts" && existing && existing.status !== "draft") {
+          if (authorizedStores.has(String(existing.store_id))) rows.set(row.id, mergePostedReceipt(existing, row));
+          continue;
+        }
         const allowed = (r: Record<string, unknown>) => role === "customer"
           ? field === "profiles" ? r.id === userId : ["orders", "topUpRequests", "notifications", "payLaterRequests"].includes(field) && (r.customer_id === userId || r.user_id === userId)
           : field === "stores" ? authorizedStores.has(String(r.id))
@@ -110,7 +116,7 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
           rows.set(row.id, next);
         }
       }
-      result[field] = [...rows.values()];
+      result[field] = field === "goodsReceipts" ? flagDuplicateInvoices([...rows.values()], authorizedStores) : [...rows.values()];
     } else if (field === "treasuries" && role !== "customer" && value && typeof value === "object") {
       const treasury = { ...(previous.treasuries as Record<string, unknown> ?? {}) };
       for (const [id, balance] of Object.entries(value)) if (authorizedStores.has(id)) treasury[id] = balance;
@@ -120,6 +126,48 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
   }
   assertPreservesRecords(previous, result);
   return result;
+}
+
+type Grn = Record<string, unknown> & { id: string; status?: string; returns?: { id: string }[]; price_requests?: { id: string; status?: string }[]; updated_at?: number };
+
+/** Allowed changes to a posted GRN: posted → reversed, appended returns, pending price requests decided. */
+export function mergePostedReceipt(existing: Grn, incoming: Grn): Grn {
+  const returns = new Map((existing.returns ?? []).map((r) => [r.id, r]));
+  for (const r of Array.isArray(incoming.returns) ? incoming.returns : []) if (r && typeof r.id === "string" && !returns.has(r.id)) returns.set(r.id, r);
+  const requests = new Map((existing.price_requests ?? []).map((r) => [r.id, r]));
+  for (const r of Array.isArray(incoming.price_requests) ? incoming.price_requests : []) {
+    const cur = requests.get(r?.id);
+    if (!cur) requests.set(r.id, r);
+    else if (cur.status === "pending" && (r.status === "approved" || r.status === "rejected")) requests.set(r.id, r);
+  }
+  const reverse = existing.status === "posted" && incoming.status === "reversed";
+  return {
+    ...existing,
+    returns: [...returns.values()],
+    price_requests: [...requests.values()],
+    ...(reverse ? { status: "reversed", reversed_at: incoming.reversed_at, reversed_by: incoming.reversed_by, reversal_reason: incoming.reversal_reason } : {}),
+    updated_at: Math.max(Number(existing.updated_at ?? 0), Number(incoming.updated_at ?? 0)),
+  };
+}
+
+/**
+ * Two devices offline can post the same supplier invoice. The server never
+ * rejects that upload (it would block every other sale in it); the later GRN
+ * is flagged duplicate_suspect for a manager to review and reverse.
+ */
+export function flagDuplicateInvoices(rows: Record<string, unknown>[], stores: Set<string>): Record<string, unknown>[] {
+  const norm = (s: unknown) => String(s ?? "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const key = (g: Record<string, unknown>) => `${g.store_id}|${g.vendor_id ? `v:${g.vendor_id}` : `s:${String(g.supplier ?? "").trim().toLowerCase()}`}|${norm(g.invoice_no)}`;
+  const live = rows.filter((g) => g.status === "posted" && stores.has(String(g.store_id)) && norm(g.invoice_no))
+    .sort((a, b) => Number(a.posted_at ?? 0) - Number(b.posted_at ?? 0) || String(a.id).localeCompare(String(b.id)));
+  const first = new Map<string, string>();
+  const suspects = new Set<string>();
+  for (const g of live) { const k = key(g); if (first.has(k)) suspects.add(String(g.id)); else first.set(k, String(g.id)); }
+  return rows.map((g) => {
+    if (!stores.has(String(g.store_id))) return g;
+    const flag = suspects.has(String(g.id));
+    return !!g.duplicate_suspect === flag ? g : { ...g, duplicate_suspect: flag };
+  });
 }
 
 /**

@@ -1,18 +1,24 @@
-export type StaffRole = "cashier" | "waiter" | "kitchen" | "supervisor" | "owner";
+/** grn_manager = storekeeper: receives supplier goods (GRN) only; no sales, money screens or settings. */
+export type StaffRole = "cashier" | "waiter" | "kitchen" | "grn_manager" | "supervisor" | "owner";
 export type Permission =
   | "pos.sell" | "pos.wallet" | "pos.wallet_qr" | "pos.refund" | "shift.manage"
   | "customers.view" | "customers.topup"
   | "inventory.view" | "inventory.edit"
   | "finance.view" | "finance.edit" | "analytics.view"
-  | "team.view" | "team.manage_cashier" | "team.manage_all" | "settings.manage" | "settings.credit" | "kitchen.produce";
+  | "team.view" | "team.manage_cashier" | "team.manage_all" | "settings.manage" | "settings.credit" | "kitchen.produce"
+  /** Receive goods (GRN drafts, posting, returns with a manager's PIN). */
+  | "grn.receive"
+  /** Approve GRN differences, reversals and selling-price changes. */
+  | "grn.approve";
 
 export const PERMISSIONS: Record<StaffRole, Permission[]> = {
   waiter: ["pos.sell", "pos.wallet_qr", "shift.manage"],
   // Cooks log pots and move orders; no money, wallets, refunds or settings.
   kitchen: ["kitchen.produce"],
+  grn_manager: ["grn.receive", "inventory.view"],
   cashier: ["pos.sell", "pos.wallet", "pos.refund", "shift.manage", "customers.view", "customers.topup", "inventory.view"],
-  supervisor: ["pos.sell", "pos.wallet", "pos.refund", "shift.manage", "customers.view", "customers.topup", "inventory.view", "inventory.edit", "finance.view", "finance.edit", "analytics.view", "team.view", "team.manage_cashier", "settings.credit", "kitchen.produce"],
-  owner: ["pos.sell", "pos.wallet", "pos.refund", "shift.manage", "customers.view", "customers.topup", "inventory.view", "inventory.edit", "finance.view", "finance.edit", "analytics.view", "team.view", "team.manage_cashier", "team.manage_all", "settings.manage", "kitchen.produce"],
+  supervisor: ["pos.sell", "pos.wallet", "pos.refund", "shift.manage", "customers.view", "customers.topup", "inventory.view", "inventory.edit", "finance.view", "finance.edit", "analytics.view", "team.view", "team.manage_cashier", "settings.credit", "kitchen.produce", "grn.receive", "grn.approve"],
+  owner: ["pos.sell", "pos.wallet", "pos.refund", "shift.manage", "customers.view", "customers.topup", "inventory.view", "inventory.edit", "finance.view", "finance.edit", "analytics.view", "team.view", "team.manage_cashier", "team.manage_all", "settings.manage", "kitchen.produce", "grn.receive", "grn.approve"],
 };
 
 export function requiresStaffPin(role: StaffRole) { return role !== "waiter"; }

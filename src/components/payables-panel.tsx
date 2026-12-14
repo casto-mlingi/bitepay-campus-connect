@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Truck, Plus, X, AlertTriangle, Clock, CheckCircle2, Banknote } from "lucide-react";
 import { useStore, formatTZS, type PaymentMethod, type Purchase } from "@/lib/store";
-import { agingOf, billBalance, paidOn, type Aging } from "@/lib/payables";
+import { agingOf, billBalance, creditedOn, isBill, paidOn, type Aging } from "@/lib/payables";
 
 const STATUS: Record<Aging, { label: string; cls: string }> = {
   overdue: { label: "Overdue", cls: "bg-destructive/10 text-destructive" },
@@ -17,8 +17,9 @@ export function PayablesPanel() {
   const [filter, setFilter] = useState<"open" | "all">("open");
   const now = Date.now();
 
-  const bills = useMemo(() => purchases.filter((p) => p.on_credit).map((p) => ({
-    p, balance: billBalance(p, vendorPayments), paid: paidOn(p.id, vendorPayments), aging: agingOf(p, vendorPayments, now),
+  // Credit notes (goods returned on a credit GRN) reduce their bill instead of showing as bills.
+  const bills = useMemo(() => purchases.filter(isBill).map((p) => ({
+    p, balance: billBalance(p, vendorPayments, purchases), paid: paidOn(p.id, vendorPayments) + creditedOn(p.id, purchases), aging: agingOf(p, vendorPayments, now, purchases),
   })).sort((a, b) => (a.p.due_date ?? a.p.date) - (b.p.due_date ?? b.p.date)), [purchases, vendorPayments, now]);
 
   const totals = useMemo(() => {
@@ -149,7 +150,7 @@ export function PayablesPanel() {
 
       {showVendor && <VendorModal onClose={() => setShowVendor(false)} onSave={(v) => { if (saveVendor(v)) setShowVendor(false); }} />}
       {paying && (
-        <PayModal bill={paying} owed={billBalance(paying, vendorPayments)} cash={cash} bank={bank}
+        <PayModal bill={paying} owed={billBalance(paying, vendorPayments, purchases)} cash={cash} bank={bank}
           onClose={() => setPaying(null)}
           onPay={(amount, method, reference) => {
             const r = payVendorBill({ purchase_id: paying.id, amount, method, reference });

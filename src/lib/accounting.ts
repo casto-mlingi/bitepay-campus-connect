@@ -4,7 +4,7 @@
  */
 
 export type AccountCode =
-  | "1000" | "1010" | "1100" | "1200"
+  | "1000" | "1010" | "1100" | "1200" | "1300"
   | "2000" | "2100" | "3000" | "3100"
   | "4000" | "5000" | "6000";
 
@@ -13,6 +13,7 @@ export const ACCOUNTS: Record<AccountCode, { name: string; kind: "asset" | "liab
   "1010": { name: "Bank & mobile money", kind: "asset" },
   "1100": { name: "Customer receivables", kind: "asset" },
   "1200": { name: "Inventory (stock)", kind: "asset" },
+  "1300": { name: "Input VAT (claimable)", kind: "asset" },
   "2000": { name: "Customer wallet deposits", kind: "liability" },
   "2100": { name: "Accounts payable (suppliers)", kind: "liability" },
   "3000": { name: "Opening balance & unrecorded movements", kind: "equity" },
@@ -26,7 +27,7 @@ export type LedgerLine = { account: AccountCode; debit: number; credit: number }
 export type LedgerEntry = { id: string; date: number; memo: string; source: "sale" | "purchase" | "expense" | "payment" | "adjustment"; lines: LedgerLine[] };
 
 type OrderLike = { id: string; created_at: number; total_amount: number; receipt_no?: string; cash_paid?: number; wallet_paid?: number; cash_delta?: number; bank_delta?: number; change_saved?: number; change_debt_settled?: number; loyalty_earned?: number; tender?: "cash" | "mobile"; payment_status: "paid" | "unpaid"; amount_paid?: number; payments?: { amount: number; tender: "cash" | "mobile" }[]; customer_name?: string };
-type PurchaseLike = { id: string; date: number; supplier: string; raw_name: string; total_cost: number; payment_method: "cash" | "bank"; on_credit?: boolean };
+type PurchaseLike = { id: string; date: number; supplier: string; raw_name: string; total_cost: number; payment_method: "cash" | "bank"; on_credit?: boolean; vat_line?: boolean; return_id?: string };
 type VendorPaymentLike = { id: string; created_at: number; amount: number; method: "cash" | "bank"; purchase_id: string; reference?: string };
 type ExpenseLike = { id: string; date: number; category: string; description: string; amount: number; payment_method: "cash" | "bank" };
 
@@ -77,7 +78,9 @@ export function buildLedger(input: {
   for (const p of input.walletPayouts ?? []) entries.push({ id: `wallet-payout-${p.id}`, date: p.created_at, memo: "Customer credit returned in cash", source: "payment", lines: [dr("2000", p.amount), cr("1000", p.amount)] });
   for (const p of input.purchases) {
     const acct = p.on_credit ? "2100" : p.payment_method === "bank" ? "1010" : "1000";
-    entries.push({ id: `pur-${p.id}`, date: p.date, memo: `${p.on_credit ? "Supplier bill" : "Stock purchase"} · ${p.raw_name}${p.supplier ? ` from ${p.supplier}` : ""}`, source: "purchase", lines: [dr("1200", p.total_cost), cr(acct, p.total_cost)] });
+    // GRN VAT rows go to Input VAT (1300); returns are negative rows, so dr/cr flip to the reverse entry.
+    const kind = p.return_id ? "Return to supplier" : p.on_credit ? "Supplier bill" : "Stock purchase";
+    entries.push({ id: `pur-${p.id}`, date: p.date, memo: `${kind} · ${p.raw_name}${p.supplier ? ` from ${p.supplier}` : ""}`, source: "purchase", lines: [dr(p.vat_line ? "1300" : "1200", p.total_cost), cr(acct, p.total_cost)] });
   }
   for (const v of input.vendorPayments ?? []) {
     const acct = v.method === "bank" ? "1010" : "1000";
