@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { storeFeatures } from "./store-modules";
 import { secretMatches } from "@/lib/secret-hash";
 import { liveWallet, canonicalWallet, loyaltyReward } from "./wallet-balances";
 import { shiftEvidence, type FundTransfer } from "./shift-controls";
@@ -98,6 +99,8 @@ export type Store = {
   receipt_email?: string;
   tin_number?: string;
   vrn_number?: string;
+  /** Owner's module switches (store-modules): switched-off modules disappear from every screen. */
+  modules?: import("./store-modules").StoreModules;
   /** GRN default: supplier invoice prices include VAT (true) or exclude it (false, default). */
   grn_vat_inclusive?: boolean;
   /** Thermal paper width: 80mm desktop (default) or 58mm handheld/Bluetooth. */
@@ -1402,7 +1405,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const can = useCallback((perm: Permission) => {
     if (!currentUser || currentUser.role !== "staff") return false;
-    const features = businessFeatures(store?.business_type, store?.subscription.plan);
+    const features = storeFeatures(store);
     if (!features.staffPermissions && ["team.manage_all", "team.manage_cashier"].includes(perm)) return false;
     const role = currentUser.staff_role ?? "cashier";
     return PERMISSIONS[role].includes(perm);

@@ -1,4 +1,5 @@
 import { DEFAULT_FOOD_MARGIN, DEFAULT_FOOD_FLOOR, marginStatus } from "@/lib/costing-rules";
+import { storeFeatures } from "@/lib/store-modules";
 import { GrnPanel } from "@/components/grn/grn-panel";
 import { Truck } from "lucide-react";
 import { Paged } from "@/components/paged";
@@ -61,7 +62,9 @@ function InventoryPage() {
   const retail = isRetail(store?.business_type);
   // GRN Managers (storekeepers) only see Suppliers & GRN.
   const grnOnly = can("grn.receive") && !can("inventory.edit");
-  const currentTab = grnOnly || tab === "receive" ? (can("grn.receive") ? "receive" : "menu") : retail ? "menu" : tab;
+  const kitchenOn = storeFeatures(store).kitchen;
+  const wanted = !kitchenOn && (tab === "batches" || tab === "requests") ? "raw" : tab;
+  const currentTab = grnOnly || tab === "receive" ? (can("grn.receive") ? "receive" : "menu") : retail ? "menu" : wanted;
   const pendingRequests = customDishRequests.filter((r) => r.status === "confirmed").length;
 
   useEffect(() => {
@@ -82,7 +85,7 @@ function InventoryPage() {
         {!grnOnly && <>{!retail && <TabBtn active={currentTab === "raw"} onClick={() => setTab("raw")} icon={<Package className="w-4 h-4" />} label="Raw Materials" />}
         {!retail && <TabBtn active={currentTab === "finished"} onClick={() => setTab("finished")} icon={<Boxes className="w-4 h-4" />} label="Finished Goods" />}
         <TabBtn active={currentTab === "menu"} onClick={() => setTab("menu")} icon={<Utensils className="w-4 h-4" />} label={retail ? "Products" : "Menu / Dishes"} />
-        {!retail && <><TabBtn active={currentTab === "batches"} onClick={() => setTab("batches")} icon={<ChefHat className="w-4 h-4" />} label="Recipes & Production" />
+        {!retail && kitchenOn && <><TabBtn active={currentTab === "batches"} onClick={() => setTab("batches")} icon={<ChefHat className="w-4 h-4" />} label="Recipes & Production" />
         <TabBtn active={currentTab === "requests"} onClick={() => setTab("requests")} icon={<ClipboardList className="w-4 h-4" />} label={`Menu Requests${pendingRequests ? ` (${pendingRequests})` : ""}`} /></>}</>}
         {can("grn.receive") && <TabBtn active={currentTab === "receive"} onClick={() => setTab("receive")} icon={<Truck className="w-4 h-4" />} label="Suppliers & GRN" />}
       </div>

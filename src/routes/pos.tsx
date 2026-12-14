@@ -1,7 +1,8 @@
 import { maxLineQty, remainingStock } from "@/lib/pos-stock";
+import { storeFeatures } from "@/lib/store-modules";
 import { LipaNumbersList } from "@/components/lipa-numbers";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Search, User, Wallet, Plus, Minus, Trash2, Printer, ArrowUpCircle, CheckCircle2, X, Banknote, Download, Receipt, QrCode, Smartphone, RotateCcw, MessageSquare, WifiOff, CloudUpload, ClipboardCheck, Save, ListOrdered, ScanBarcode, Camera, BedDouble } from "lucide-react";
 import { useStore, formatTZS, type Product, type Profile, type Order } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
@@ -14,7 +15,6 @@ import { useHardwareScanner } from "@/lib/use-hardware-scanner";
 import { scanBeep, scanErrorBeep } from "@/lib/scan-feedback";
 import { productDepartment, deptLabel } from "@/lib/pack-units";
 import { isRetail, waiterCanTakePayment, waiterWalletOnly } from "@/lib/business-rules";
-import { businessFeatures } from "@/lib/subscription-rules";
 import { walletSettlement, wholeAmount } from "@/lib/pos-payments";
 import { WalletPinDialog } from "@/components/wallet-pin-dialog";
 import { ReceiptScannerModal } from "@/components/receipt-scanner-modal";
@@ -39,7 +39,7 @@ function POS() {
     waiterTablesEnabled, waiterForTable, can, store, scanWalletCustomer, requestRefund, tableAssignments, openBills, saveBill, closeBill, hotelStays, chargeToRoom } = useStore();
   const navigate = useNavigate();
   const retail = isRetail(store?.business_type);
-  const features = businessFeatures(store?.business_type, store?.subscription.plan);
+  const features = storeFeatures(store);
   const [selectedMode, setMode] = useState<Mode>("wallet");
   useEffect(() => { setMode(retail ? "cash" : "wallet"); }, [retail]);
   const qrOnly = can("pos.wallet_qr") && !can("pos.wallet");
@@ -95,11 +95,14 @@ function POS() {
 
   const freshCustomer = customer ? profiles.find((p) => p.id === customer.id) ?? null : null;
 
-  const departments = useMemo(() => Array.from(new Set(products.map(productDepartment))), [products]);
-  const categories = useMemo(() => ["All", ...Array.from(new Set(products.filter((p) => productKind === "all" || productDepartment(p) === productKind).map((p) => p.category)))], [products, productKind]);
+  // Shops use only the POS sections the owner set (e.g. via the Excel "POS section" column);
+  // groceries are never guessed into a "Food" tab. Hospitality keeps its Food/Drinks/Resale tabs.
+  const sectionOf = useCallback((p: Product): string => (retail ? p.department ?? "" : productDepartment(p)), [retail]);
+  const departments = useMemo(() => Array.from(new Set(products.map(sectionOf))).filter(Boolean), [products, sectionOf]);
+  const categories = useMemo(() => ["All", ...Array.from(new Set(products.filter((p) => productKind === "all" || sectionOf(p) === productKind).map((p) => p.category)))], [products, productKind, sectionOf]);
   const [itemSearch, setItemSearch] = useState("");
   // Search text and barcode lookups are prepared once per catalog change, not on every keystroke.
-  const searchIndex = useMemo(() => products.map((p) => ({ p, dep: productDepartment(p), hay: `${p.name} ${p.sku ?? ""} ${p.barcode ?? ""}`.toLowerCase() })), [products]);
+  const searchIndex = useMemo(() => products.map((p) => ({ p, dep: sectionOf(p), hay: `${p.name} ${p.sku ?? ""} ${p.barcode ?? ""}`.toLowerCase() })), [products, sectionOf]);
   const codeIndex = useMemo(() => {
     const m = new Map<string, Product>();
     for (const p of products) for (const c of [p.barcode, p.sku]) { const k = c?.trim().toLowerCase(); if (k && !m.has(k)) m.set(k, p); }

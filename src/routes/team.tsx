@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { rolesFor } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
 import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, X, Pencil, ConciergeBell, Activity } from "lucide-react";
 import { useStore, type Profile, type StaffRole, type AddStaffInput } from "@/lib/store";
@@ -125,6 +126,7 @@ function RoleBadge({ role }: { role: StaffRole }) {
 }
 
 function AddStaffModal({ onClose, onSubmit, canManageAll }: { onClose: () => void; onSubmit: (input: AddStaffInput) => { ok: true } | { ok: false; reason: string }; canManageAll: boolean }) {
+  const { store } = useStore();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
@@ -141,7 +143,7 @@ function AddStaffModal({ onClose, onSubmit, canManageAll }: { onClose: () => voi
         {requiresStaffPin(role) && <Field label="Staff PIN (4–6 digits)"><Input required type="password" pattern="[0-9]{4,6}" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="••••" /></Field>}
         <Field label="Role">
           <div className="grid grid-cols-3 gap-2">
-            {(["cashier", "waiter", "kitchen", "grn_manager", "supervisor", "owner"] as StaffRole[]).map((r) => {
+            {rolesFor(store).map((r) => {
               const disabled = r !== "cashier" && r !== "waiter" && r !== "kitchen" && !canManageAll;
               return (
                 <Button key={r} type="button" variant="outline" disabled={disabled} onClick={() => { setRole(r); setError(""); }}
@@ -161,6 +163,9 @@ function AddStaffModal({ onClose, onSubmit, canManageAll }: { onClose: () => voi
 }
 
 function EditStaffModal({ p, onClose, onSubmit, canManageAll }: { p: Profile; onClose: () => void; onSubmit: (patch: Partial<Pick<Profile, "full_name" | "phone" | "staff_role">>) => void; canManageAll: boolean }) {
+  const { store } = useStore();
+  // Existing staff keep their current role even if the store no longer offers it.
+  const roleChoices = [...new Set([...rolesFor(store), ...(p.staff_role ? [p.staff_role] : [])])];
   const [name, setName] = useState(p.full_name);
   const [phone, setPhone] = useState(p.phone);
   const [role, setRole] = useState<StaffRole>(p.staff_role ?? "cashier");
@@ -172,7 +177,7 @@ function EditStaffModal({ p, onClose, onSubmit, canManageAll }: { p: Profile; on
         <Field label="Phone"><Input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
         <Field label="Role">
           <div className="grid grid-cols-3 gap-2">
-            {(["cashier", "waiter", "kitchen", "grn_manager", "supervisor", "owner"] as StaffRole[]).map((r) => {
+            {roleChoices.map((r) => {
               const disabled = r !== "cashier" && r !== "waiter" && r !== "kitchen" && !canManageAll;
               return (
                 <Button key={r} type="button" variant="outline" disabled={disabled} onClick={() => setRole(r)}

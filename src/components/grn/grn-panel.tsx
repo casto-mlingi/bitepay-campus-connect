@@ -305,13 +305,14 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
 }
 
 function QuickAddDialog({ barcode, onClose, onAdded }: { barcode: string; onClose: () => void; onAdded: (p: Product) => void }) {
-  const { quickAddProduct } = useStore();
-  const [f, setF] = useState({ name: "", barcode, price: "", pack_unit: "", pack_size: "", category: "", department: "resale" });
+  const { quickAddProduct, store } = useStore();
+  const retail = isRetail(store?.business_type);
+  const [f, setF] = useState({ name: "", barcode, price: "", pack_unit: "", pack_size: "", category: "", department: retail ? "" : "resale" });
   const [err, setErr] = useState("");
   const save = () => {
     const price = Math.round(Number(f.price.replace(/[^\d]/g, "")));
     if (!f.name.trim() || !(price > 0)) { setErr("Enter the name and a selling price"); return; }
-    const p = quickAddProduct({ name: f.name, price, barcode: f.barcode, category: f.category, department: f.department, pack_unit: (f.pack_unit || undefined) as never, pack_size: Number(f.pack_size) || undefined });
+    const p = quickAddProduct({ name: f.name, price, barcode: f.barcode, category: f.category, department: f.department || undefined, pack_unit: (f.pack_unit || undefined) as never, pack_size: Number(f.pack_size) || undefined });
     if (!p) { setErr("Could not add — the barcode may already belong to another item"); return; }
     onAdded(p);
   };
@@ -328,7 +329,7 @@ function QuickAddDialog({ barcode, onClose, onAdded }: { barcode: string; onClos
         </div>
         <Input className="h-11" placeholder="Category (e.g. Beverages)" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} />
         <select aria-label="POS section" className="h-11 rounded-lg border bg-background px-2" value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })}>
-          <option value="resale">Resale</option><option value="drinks">Drinks</option><option value="food">Food</option>
+          {retail && <option value="">No POS section</option>}<option value="resale">Resale</option><option value="drinks">Drinks</option>{!retail && <option value="food">Food</option>}
         </select>
       </div>
       {err && <p className="text-sm text-destructive mt-2">{err}</p>}

@@ -1,5 +1,15 @@
 // French for in-app screens (English -> French, exact visible text).
 export const FR_APP: Record<string, string> = {
+  "Modules": "Modules",
+  "Switch off what this store does not use. Switched-off modules disappear from menus and reports; no records are deleted.": "Désactivez ce que cette boutique n'utilise pas. Les modules désactivés disparaissent des menus et rapports ; aucune donnée n'est supprimée.",
+  "Kitchen & recipes": "Cuisine et recettes",
+  "Kitchen screen, pot recipes, production, menu requests and the Kitchen staff role.": "Écran cuisine, recettes, production, demandes de menu et rôle Cuisine.",
+  "Customer prepaid wallets & Top-ups": "Portefeuilles prépayés et recharges",
+  "Customers keep money on a wallet and pay from it. Off: customer credit and debt still work.": "Les clients gardent de l'argent sur un portefeuille et paient avec. Désactivé : le crédit et les dettes clients restent disponibles.",
+  "A kitchen inside a shop or supermarket (cooked food sold next to shelf stock) needs the mixed-stock setup. Ask BitePay support to enable it when your kitchen is ready.": "Une cuisine dans une boutique ou un supermarché (plats vendus à côté du stock en rayon) nécessite le stock mixte. Demandez au support BitePay de l'activer quand votre cuisine est prête.",
+  "Prepaid wallets need the Growth package or higher.": "Les portefeuilles prépayés nécessitent l'offre Growth ou supérieure.",
+  "The kitchen is switched off for this store. The owner can turn it on in Settings → Modules.": "La cuisine est désactivée pour cette boutique. Le propriétaire peut l'activer dans Paramètres → Modules.",
+  "No POS section": "Sans section caisse",
   "Suppliers & GRN": "Fournisseurs et réceptions",
   "Receive goods": "Réceptionner",
   "Received goods": "Réceptions enregistrées",

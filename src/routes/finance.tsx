@@ -1,10 +1,10 @@
 import { hospitalityCosting } from "@/lib/hospitality-costing";
+import { storeFeatures } from "@/lib/store-modules";
 import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { toPieces, packSize } from "@/lib/pack-units";
 import { isRetail } from "@/lib/business-rules";
 import { retailStockMap, retailUnitCost, retailUnitCostMap } from "@/lib/retail-stock";
-import { businessFeatures } from "@/lib/subscription-rules";
 import { DEFAULT_RETAIL_MARKUP, suggestSellingPrice, costChangePercent, marginPercent, voucherTotal } from "@/lib/costing-rules";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
@@ -67,7 +67,7 @@ function FinancePage() {
     [hospitality.inventoryValue]
   );
   const retail = isRetail(store?.business_type);
-  const features = businessFeatures(store?.business_type, store?.subscription.plan);
+  const features = storeFeatures(store);
   const retailInventoryValue = useMemo(() => {
     if (!retail) return 0;
     const stock = retailStockMap(products, purchases, orders), cost = retailUnitCostMap(products, purchases);

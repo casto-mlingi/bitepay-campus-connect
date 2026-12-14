@@ -1,5 +1,15 @@
 // Kiswahili for in-app screens (English -> Kiswahili, exact visible text).
 export const SW_APP: Record<string, string> = {
+  "Modules": "Moduli",
+  "Switch off what this store does not use. Switched-off modules disappear from menus and reports; no records are deleted.": "Zima kile ambacho duka hili halitumii. Moduli iliyozimwa inaondoka kwenye menyu na ripoti; hakuna kumbukumbu inayofutwa.",
+  "Kitchen & recipes": "Jiko na mapishi",
+  "Kitchen screen, pot recipes, production, menu requests and the Kitchen staff role.": "Skrini ya jiko, mapishi ya sufuria, uzalishaji, maombi ya menyu na cheo cha Mpishi.",
+  "Customer prepaid wallets & Top-ups": "Pochi za wateja (malipo kabla) na Top-ups",
+  "Customers keep money on a wallet and pay from it. Off: customer credit and debt still work.": "Wateja wanaweka pesa kwenye pochi na kulipia kutoka humo. Ikizimwa: mikopo na madeni ya wateja bado yanafanya kazi.",
+  "A kitchen inside a shop or supermarket (cooked food sold next to shelf stock) needs the mixed-stock setup. Ask BitePay support to enable it when your kitchen is ready.": "Jiko ndani ya duka au supermarket (chakula kilichopikwa kinachouzwa pamoja na bidhaa za rafu) kinahitaji mpangilio wa stoo mseto. Omba msaada wa BitePay uwashe jiko likiwa tayari.",
+  "Prepaid wallets need the Growth package or higher.": "Pochi za malipo kabla zinahitaji kifurushi cha Growth au zaidi.",
+  "The kitchen is switched off for this store. The owner can turn it on in Settings → Modules.": "Jiko limezimwa kwa duka hili. Mmiliki anaweza kuliwasha kwenye Mipangilio → Moduli.",
+  "No POS section": "Bila sehemu ya POS",
   "Suppliers & GRN": "Wasambazaji na Mizigo",
   "Receive goods": "Pokea Mzigo",
   "Received goods": "Mizigo Iliyopokelewa",

@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { storeFeatures } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
 import { ChefHat, Trash2, Lock, ClipboardList } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -55,6 +56,7 @@ function KitchenPage() {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const queue = orders.filter((o) => o.status === "new" || o.status === "in-progress").length;
   if (!currentUser || currentUser.role !== "staff") return null;
+  if (!storeFeatures(store).kitchen) return <StaffShell active="kitchen"><p className="text-sm text-muted-foreground">{t("The kitchen is switched off for this store. The owner can turn it on in Settings → Modules.")}</p></StaffShell>;
   if (!can("kitchen.produce")) return <StaffShell active="kitchen"><p className="text-sm text-muted-foreground">{t("Only kitchen staff, a supervisor or owner can open this page.")}</p></StaffShell>;
 
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 3500); };
