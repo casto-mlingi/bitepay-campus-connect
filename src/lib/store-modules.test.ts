@@ -26,6 +26,14 @@ test("prepaid wallets: owner can switch off; cannot switch on beyond the package
 
 test("Team only offers roles the store uses", () => {
   assert.deepEqual(rolesFor({ business_type: "supermarket", subscription: sub("pro") }), ["cashier", "grn_manager", "supervisor", "owner"]);
-  assert.deepEqual(rolesFor({ business_type: "restaurant", subscription: sub("pro") }), ["cashier", "waiter", "kitchen", "grn_manager", "supervisor", "owner"]);
-  assert.deepEqual(rolesFor({ business_type: "bar", subscription: sub("pro"), modules: { kitchen: false } }), ["cashier", "waiter", "grn_manager", "supervisor", "owner"]);
+  assert.deepEqual(rolesFor({ business_type: "restaurant", subscription: sub("pro") }), ["cashier", "waiter", "kitchen", "grn_manager", "delivery", "supervisor", "owner"]);
+  assert.deepEqual(rolesFor({ business_type: "bar", subscription: sub("pro"), modules: { kitchen: false } }), ["cashier", "waiter", "grn_manager", "delivery", "supervisor", "owner"]);
+});
+
+test("online orders: shops opt in, food businesses keep them unless switched off; riders follow", () => {
+  const shop = { business_type: "supermarket" as const, subscription: sub("pro") };
+  assert.equal(storeFeatures(shop).onlineOrders, false);
+  assert.equal(storeFeatures({ ...shop, modules: { delivery: true } }).onlineOrders, true);
+  assert.deepEqual(rolesFor({ ...shop, modules: { delivery: true } }), ["cashier", "grn_manager", "delivery", "supervisor", "owner"]);
+  assert.equal(storeFeatures({ business_type: "restaurant", subscription: sub("pro"), modules: { delivery: false } }).onlineOrders, false);
 });

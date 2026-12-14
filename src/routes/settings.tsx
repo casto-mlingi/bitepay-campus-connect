@@ -1,3 +1,4 @@
+import { DeliverySettingsCard } from "@/components/delivery-settings-card";
 import { BuffetRatesCard } from "@/components/hotel/buffet-rates-card";
 import { moduleAvailable } from "@/lib/store-modules";
 import { hasBuffet } from "@/lib/hotel";
@@ -393,6 +394,7 @@ function SettingsPage() {
         <Button type="submit" className="w-full h-11 rounded-xl"><Save className="w-4 h-4 mr-2" /> Save settings</Button>
       </form>
 
+      {store && can("settings.manage") && <DeliverySettingsCard key={store.id} store={store} />}
       {store && can("settings.manage") && <LipaNumbersManager value={store.lipa_numbers} onSave={(list) => updateStore({ lipa_numbers: list })} />}
       {store && can("settings.manage") && <SelcomSettingsCard storeId={store.id} />}
 

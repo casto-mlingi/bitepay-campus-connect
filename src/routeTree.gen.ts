@@ -16,6 +16,7 @@ import { Route as CartRouteImport } from './routes/cart'
 import { Route as CreditRouteImport } from './routes/credit'
 import { Route as CustomersRouteImport } from './routes/customers'
 import { Route as DashboardRouteImport } from './routes/dashboard'
+import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as GatewayRouteImport } from './routes/gateway'
 import { Route as GuestRegisterRouteImport } from './routes/guest-register'
@@ -82,6 +83,11 @@ const CustomersRoute = CustomersRouteImport.update({
 const DashboardRoute = DashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeliveriesRoute = DeliveriesRouteImport.update({
+  id: '/deliveries',
+  path: '/deliveries',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FinanceRoute = FinanceRouteImport.update({
@@ -255,6 +261,7 @@ export interface FileRoutesByFullPath {
   '/credit': typeof CreditRoute
   '/customers': typeof CustomersRoute
   '/dashboard': typeof DashboardRoute
+  '/deliveries': typeof DeliveriesRoute
   '/finance': typeof FinanceRoute
   '/gateway': typeof GatewayRoute
   '/guest-register': typeof GuestRegisterRoute
@@ -296,6 +303,7 @@ export interface FileRoutesByTo {
   '/credit': typeof CreditRoute
   '/customers': typeof CustomersRoute
   '/dashboard': typeof DashboardRoute
+  '/deliveries': typeof DeliveriesRoute
   '/finance': typeof FinanceRoute
   '/gateway': typeof GatewayRoute
   '/guest-register': typeof GuestRegisterRoute
@@ -338,6 +346,7 @@ export interface FileRoutesById {
   '/credit': typeof CreditRoute
   '/customers': typeof CustomersRoute
   '/dashboard': typeof DashboardRoute
+  '/deliveries': typeof DeliveriesRoute
   '/finance': typeof FinanceRoute
   '/gateway': typeof GatewayRoute
   '/guest-register': typeof GuestRegisterRoute
@@ -381,6 +390,7 @@ export interface FileRouteTypes {
     | '/credit'
     | '/customers'
     | '/dashboard'
+    | '/deliveries'
     | '/finance'
     | '/gateway'
     | '/guest-register'
@@ -422,6 +432,7 @@ export interface FileRouteTypes {
     | '/credit'
     | '/customers'
     | '/dashboard'
+    | '/deliveries'
     | '/finance'
     | '/gateway'
     | '/guest-register'
@@ -463,6 +474,7 @@ export interface FileRouteTypes {
     | '/credit'
     | '/customers'
     | '/dashboard'
+    | '/deliveries'
     | '/finance'
     | '/gateway'
     | '/guest-register'
@@ -505,6 +517,7 @@ export interface RootRouteChildren {
   CreditRoute: typeof CreditRoute
   CustomersRoute: typeof CustomersRoute
   DashboardRoute: typeof DashboardRoute
+  DeliveriesRoute: typeof DeliveriesRoute
   FinanceRoute: typeof FinanceRoute
   GatewayRoute: typeof GatewayRoute
   GuestRegisterRoute: typeof GuestRegisterRoute
@@ -588,6 +601,13 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard'
       preLoaderRoute: typeof DashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/deliveries': {
+      id: '/deliveries'
+      path: '/deliveries'
+      fullPath: '/deliveries'
+      preLoaderRoute: typeof DeliveriesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/finance': {
@@ -825,6 +845,7 @@ const rootRouteChildren: RootRouteChildren = {
   CreditRoute: CreditRoute,
   CustomersRoute: CustomersRoute,
   DashboardRoute: DashboardRoute,
+  DeliveriesRoute: DeliveriesRoute,
   FinanceRoute: FinanceRoute,
   GatewayRoute: GatewayRoute,
   GuestRegisterRoute: GuestRegisterRoute,

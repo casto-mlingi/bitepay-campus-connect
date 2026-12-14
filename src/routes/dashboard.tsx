@@ -1,3 +1,4 @@
+import { OnlineOrderTracker } from "@/components/shop/shop";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Wallet, ShoppingBag, ClipboardList, ArrowUpCircle, ArrowRight, Clock, CheckCircle2, ChefHat, Bell, Download, Printer, QrCode, AlertTriangle, X } from "lucide-react";
@@ -32,6 +33,8 @@ function Dashboard() {
   if (!currentUser || currentUser.role !== "customer") return null;
 
   const myOrders = orders.filter((o) => o.customer_id === currentUser.id).slice(0, 4);
+  // Online orders still on their way, plus anything finished in the last 12 hours.
+  const liveOnline = orders.filter((o) => o.customer_id === currentUser.id && o.channel === "online" && !o.is_reversal && (!(o.status === "completed" || o.reversed) || Date.now() - (o.updated_at ?? o.created_at) < 12 * 3600_000)).sort((a, b) => b.created_at - a.created_at).slice(0, 3);
   const featured = products.slice(0, 6);
   const isLow = currentUser.wallet_balance < LOW_BALANCE_THRESHOLD;
   const myNotifs = notifications.filter((n) => n.user_id === currentUser.id);
@@ -151,6 +154,13 @@ function Dashboard() {
           </div>
         </div>
       </section>
+
+      {liveOnline.length > 0 && (
+        <section className="mt-8">
+          <h2 className="text-lg font-bold mb-3">Your online orders</h2>
+          <div className="grid gap-3">{liveOnline.map((o) => <OnlineOrderTracker key={o.id} order={o} />)}</div>
+        </section>
+      )}
 
       <section className="mt-8">
         <div className="flex items-center justify-between mb-3">

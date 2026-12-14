@@ -16,6 +16,8 @@ export type StoreModules = {
   kitchen?: boolean;
   /** Customer prepaid wallets and the Top-ups screen. */
   prepaidWallet?: boolean;
+  /** Online orders with delivery riders. Shops opt in; food businesses have it on unless switched off. */
+  delivery?: boolean;
 };
 type StoreLike = { business_type?: BusinessType; modules?: StoreModules; subscription?: { plan: SubscriptionPlan } } | null | undefined;
 
@@ -23,7 +25,8 @@ export function storeFeatures(store: StoreLike, plan?: SubscriptionPlan) {
   const base = businessFeatures(store?.business_type, plan ?? store?.subscription?.plan);
   const m = store?.modules ?? {};
   const kitchen = base.kitchen && m.kitchen !== false;
-  return { ...base, kitchen, recipes: base.recipes && kitchen, prepaidWallet: base.prepaidWallet && m.prepaidWallet !== false };
+  const onlineOrders = isRetail(store?.business_type) ? m.delivery === true : m.delivery !== false;
+  return { ...base, kitchen, recipes: base.recipes && kitchen, prepaidWallet: base.prepaidWallet && m.prepaidWallet !== false, onlineOrders };
 }
 
 export type ModuleKey = keyof StoreModules;
@@ -40,6 +43,6 @@ export function moduleAvailable(key: ModuleKey, store: StoreLike, plan?: Subscri
 /** Staff roles offered in Team for this store (existing staff keep their role). */
 export function rolesFor(store: StoreLike, features = storeFeatures(store)): StaffRole[] {
   const retail = isRetail(store?.business_type);
-  return (["cashier", "waiter", "kitchen", "grn_manager", "supervisor", "owner"] as StaffRole[])
-    .filter((r) => (r !== "kitchen" || features.kitchen) && (r !== "waiter" || !retail));
+  return (["cashier", "waiter", "kitchen", "grn_manager", "delivery", "supervisor", "owner"] as StaffRole[])
+    .filter((r) => (r !== "kitchen" || features.kitchen) && (r !== "waiter" || !retail) && (r !== "delivery" || features.onlineOrders));
 }

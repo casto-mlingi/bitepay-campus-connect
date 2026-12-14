@@ -26,7 +26,7 @@ const STAFF_ONLY = new Set([
   "expenses", "purchases", "goodsReceipts", "shifts", "safeMovements", "fundTransfers", "staffDebtPayments", "vendors", "vendorPayments",
   "commissionPayouts", "smsLogs", "pendingSales", "hotelStays", "members", "subscriptionPayments", "billingRecords",
   "adminAuditLog", "tickets", "menuAudits", "tableAssignments", "openBills", "rawMaterials", "rawStockMovements",
-  "cookedPotRecipes", "batches", "wastage",
+  "cookedPotRecipes", "batches", "wastage", "riderHandovers",
 ]);
 /** Fields with a per-customer owner column; customers only see their own rows. */
 const CUSTOMER_KEYS = ["customer_id", "user_id"];

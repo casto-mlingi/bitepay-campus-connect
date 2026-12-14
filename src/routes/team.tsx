@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { rolesFor } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
-import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, X, Pencil, ConciergeBell, Activity } from "lucide-react";
+import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, X, Pencil, ConciergeBell, Activity, Bike } from "lucide-react";
 import { useStore, type Profile, type StaffRole, type AddStaffInput } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { AccessDenied } from "@/components/access-denied";
@@ -120,6 +120,7 @@ function RoleBadge({ role }: { role: StaffRole }) {
     waiter: { label: "Waiter", cls: "bg-sky-100 text-sky-700", icon: <ConciergeBell className="w-3 h-3" /> },
     kitchen: { label: "Kitchen", cls: "bg-orange-100 text-orange-700", icon: <ConciergeBell className="w-3 h-3" /> },
     grn_manager: { label: "GRN Manager", cls: "bg-emerald-100 text-emerald-700", icon: <Shield className="w-3 h-3" /> },
+    delivery: { label: "Delivery rider", cls: "bg-violet-100 text-violet-700", icon: <Bike className="w-3 h-3" /> },
   };
   const m = map[role];
   return <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${m.cls}`}>{m.icon}{m.label}</span>;
@@ -148,7 +149,7 @@ function AddStaffModal({ onClose, onSubmit, canManageAll }: { onClose: () => voi
               return (
                 <Button key={r} type="button" variant="outline" disabled={disabled} onClick={() => { setRole(r); setError(""); }}
                   className={`px-3 py-2 rounded-lg text-sm font-semibold border capitalize ${role === r ? "border-primary bg-primary/10 text-primary" : "border-transparent bg-muted"} ${disabled ? "opacity-40 cursor-not-allowed" : ""}`}>
-                  {r === "grn_manager" ? "GRN Manager" : r}
+                  {r === "grn_manager" ? "GRN Manager" : r === "delivery" ? "Delivery rider" : r}
                 </Button>
               );
             })}
@@ -182,7 +183,7 @@ function EditStaffModal({ p, onClose, onSubmit, canManageAll }: { p: Profile; on
               return (
                 <Button key={r} type="button" variant="outline" disabled={disabled} onClick={() => setRole(r)}
                   className={`px-3 py-2 rounded-lg text-sm font-semibold border capitalize ${role === r ? "border-primary bg-primary/10 text-primary" : "border-transparent bg-muted"} ${disabled ? "opacity-40 cursor-not-allowed" : ""}`}>
-                  {r === "grn_manager" ? "GRN Manager" : r}
+                  {r === "grn_manager" ? "GRN Manager" : r === "delivery" ? "Delivery rider" : r}
                 </Button>
               );
             })}

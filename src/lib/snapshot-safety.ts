@@ -2,6 +2,7 @@ import { validateCommercial, validateBillingRecord, mergeBillingRecord, type Bil
 import { ownerPackage, storeCreationReason, type PlanStore } from "./subscription-rules";
 import { validatePotSnapshot } from "./pot-snapshot-safety";
 import { mergeIncomingSecrets } from "./secret-hash";
+import { isRetail } from "./business-rules";
 export type SnapshotData = Record<string, unknown>;
 
 export function isLocalSyncHost(host: string): boolean {
@@ -81,6 +82,8 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
           if (authorizedStores.has(String(existing.store_id))) rows.set(row.id, mergePostedReceipt(existing, row));
           continue;
         }
+        // Online orders (and every order of a shop) are written by the server (online-order), never by a customer's phone.
+        if (role === "customer" && field === "orders" && (row.channel === "online" || existing?.channel === "online" || isRetail((oldStores.find((s) => s.id === row.store_id) as { business_type?: never } | undefined)?.business_type))) continue;
         const allowed = (r: Record<string, unknown>) => role === "customer"
           ? field === "profiles" ? r.id === userId : ["orders", "topUpRequests", "notifications", "payLaterRequests"].includes(field) && (r.customer_id === userId || r.user_id === userId)
           : field === "stores" ? authorizedStores.has(String(r.id))

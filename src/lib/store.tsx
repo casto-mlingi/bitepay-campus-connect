@@ -1,5 +1,7 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
 import { storeFeatures } from "./store-modules";
+import { riderCash, outstanding as orderOutstanding, type RiderHandover, type OnlinePayment, type GeoPoint } from "./delivery";
+import { placeOnlineOrderFn } from "./online-order.functions";
 import { secretMatches } from "@/lib/secret-hash";
 import { liveWallet, canonicalWallet, loyaltyReward } from "./wallet-balances";
 import { shiftEvidence, type FundTransfer } from "./shift-controls";
@@ -139,6 +141,14 @@ export type Store = {
   waiter_payment_mode?: "none" | "wallet" | "all";
   /** Flat fee added when a customer chooses delivery. 0 = free delivery. */
   delivery_fee?: number;
+  /** Online orders & delivery (delivery.ts): store pin, free radius, per-km fee, max km, pay-on-delivery limit, minimum basket. */
+  store_lat?: number;
+  store_lng?: number;
+  delivery_free_km?: number;
+  delivery_per_km?: number;
+  delivery_max_km?: number;
+  pod_limit?: number;
+  delivery_min_order?: number;
   enable_mobile_tender: boolean;
   created_at: number;
   subscription: Subscription;
@@ -284,6 +294,9 @@ export type OrderPayment = {
   receipt_no: string;
   created_at: number;
   by_name: string;
+  by_id?: string;
+  /** Rider holding this cash until it is handed over (riderHandovers). */
+  held_by?: string;
 };
 
 // Funnel: pending → accepted (staff quotes a price) → confirmed (customer accepts
@@ -416,6 +429,24 @@ export type Order = {
   delivery_address?: string;
   delivery_note?: string;
   delivery_fee?: number;
+  /** Online order written by the server (online-order.ts). */
+  channel?: "online";
+  payment_method?: OnlinePayment;
+  customer_phone?: string;
+  delivery_km?: number;
+  delivery_lat?: number;
+  delivery_lng?: number;
+  lipa_checkout_id?: string;
+  lipa_paid_at?: number;
+  accepted_at?: number;
+  accepted_by?: string;
+  packed_at?: number;
+  rider_id?: string;
+  rider_name?: string;
+  assigned_at?: number;
+  out_at?: number;
+  delivered_at?: number;
+  cancel_reason?: string;
 };
 
 /** A saved, unpaid bill (open tab) a waiter keeps adding to until the cashier takes payment. */
@@ -838,6 +869,16 @@ type Ctx = {
   /** Save and post in one step (stock, money, bill, prices). */
   postGoodsReceipt: (grn: GoodsReceipt) => { ok: boolean; reason?: string; pendingPrices?: number };
   returnGoodsToSupplier: (grnId: string, wanted: { item_id: string; pieces: number }[] | "all", reason: string, approver_id: string, pin: string) => { ok: boolean; reason?: string; value?: number };
+  /** Online orders & delivery. */
+  placeOnlineOrder: (input: { delivery_type: DeliveryType; point?: GeoPoint | null; address?: string; note?: string; payment: OnlinePayment; phone?: string }) => Promise<{ ok: true; order: Order } | { ok: false; reason: string }>;
+  riderHandovers: RiderHandover[];
+  acceptOnlineOrder: (id: string) => Ok | Fail;
+  markOrderPacked: (id: string) => Ok | Fail;
+  assignRider: (id: string, riderId: string | null) => Ok | Fail;
+  riderPickUp: (id: string) => Ok | Fail;
+  completeDelivery: (id: string, pay?: { tender: "cash" | "mobile"; reference?: string }) => Ok | Fail;
+  cancelOnlineOrder: (id: string, reason: string) => Ok | Fail;
+  receiveRiderCash: (riderId: string, riderPin: string) => { ok: true; amount: number } | Fail;
   decideGrnPrice: (grnId: string, requestId: string, approve: boolean) => { ok: boolean; reason?: string };
   quickAddProduct: (p: { name: string; price: number; barcode?: string; department?: string; category?: string; unit?: TradeUnit; pack_unit?: TradeUnit; pack_size?: number }) => Product | null;
   recordPurchaseVoucher: (input: { supplier: string; vendor_id?: string; on_credit?: boolean; terms_days?: number; payment_method: PaymentMethod; invoice_no?: string; lines: { item_id: string; qty: number; total_cost: number; new_price?: number }[] }) => { voucher_id: string; total: number; count: number } | null;
@@ -1046,7 +1087,7 @@ const todayKey = () => {
   return `${d.getFullYear()}${pad(d.getMonth() + 1, 2)}${pad(d.getDate(), 2)}`;
 };
 
-const roleRank: Record<StaffRole, number> = { kitchen: 0, waiter: 1, cashier: 1, grn_manager: 1, supervisor: 2, owner: 3 };
+const roleRank: Record<StaffRole, number> = { kitchen: 0, delivery: 0, waiter: 1, cashier: 1, grn_manager: 1, supervisor: 2, owner: 3 };
 const uid = (prefix: string) => `${prefix}${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -1082,6 +1123,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
   const [fundTransfers, setFundTransfers] = useState<FundTransfer[]>([]);
+  const [riderHandovers, setRiderHandovers] = useState<RiderHandover[]>([]);
   const [vendorPayments, setVendorPayments] = useState<VendorPayment[]>([]);
   const [staffDebtPayments, setStaffDebtPayments] = useState<StaffDebtPayment[]>([]);
   const [safeMovements, setSafeMovements] = useState<SafeMovement[]>([]);
@@ -1174,13 +1216,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
       purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
       smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
       adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq,
     }),
     [profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
      purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
      smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
      adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq],
   );
   type Snapshot = typeof snapshot;
@@ -1218,6 +1260,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (s.openBills) setOpenBills(s.openBills);
     if (s.vendors) setVendors(s.vendors);
     if (s.goodsReceipts) setGoodsReceipts(s.goodsReceipts);
+    if (s.riderHandovers) setRiderHandovers(s.riderHandovers);
     if (s.vendorPayments) setVendorPayments(s.vendorPayments);
     if (s.staffDebtPayments) setStaffDebtPayments(s.staffDebtPayments);
     if (s.safeMovements) setSafeMovements(s.safeMovements);
@@ -2123,7 +2166,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     logout() { saveSessionToken(null); void logoutSession(); setCurrentUserId(null); setSelectedCanteenId(null); setCart([]); },
     addToCart(p) {
-      if (isRetail(stores.find((s) => s.id === p.store_id)?.business_type)) return;
+      const shop = stores.find((s) => s.id === p.store_id);
+      if (isRetail(shop?.business_type) && !storeFeatures(shop).onlineOrders) return;
       setCart((prev) => {
         const found = prev.find((c) => c.product.id === p.id);
         if (found) return prev.map((c) => c.product.id === p.id ? { ...c, qty: c.qty + 1 } : c);
@@ -2797,6 +2841,136 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setGoodsReceipts((prev) => prev.some((x) => x.id === g.id) ? prev.map((x) => (x.id === g.id ? posted : x)) : [posted, ...prev]);
       return { ok: true, pendingPrices: requests.length };
     },
+    riderHandovers: currentStoreId ? riderHandovers.filter((h) => h.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
+    async placeOnlineOrder(input) {
+      if (!currentUser || currentUser.role !== "customer") return { ok: false, reason: "Sign in with a customer account to order" };
+      const sid = activeStoreId;
+      if (!sid || !cart.length) return { ok: false, reason: "Your basket is empty" };
+      if (!isOnline) return { ok: false, reason: "Connect to the internet to place an order" };
+      try {
+        const r = await placeOnlineOrderFn({ data: { store_id: sid, items: cart.map((c) => ({ product_id: c.product.id, qty: c.qty })), delivery_type: input.delivery_type, point: input.point ?? null, address: input.address, note: input.note, payment: input.payment, phone: input.phone } });
+        if (!r.ok) return r;
+        setCart([]);
+        void sync.pullNow().catch(() => {});
+        return { ok: true, order: r.order as unknown as Order };
+      } catch (e) {
+        return { ok: false, reason: e instanceof Error ? e.message : "Could not place the order. Check your internet and try again." };
+      }
+    },
+    acceptOnlineOrder(id) {
+      if (!can("delivery.manage")) return { ok: false, reason: "Only counter staff can accept online orders" };
+      const o = scopedOrders.find((x) => x.id === id);
+      if (!o || o.channel !== "online" || o.reversed) return { ok: false, reason: "Order not found" };
+      if (o.status !== "new") return { ok: false, reason: "Already accepted" };
+      if (o.payment_method === "lipa" && o.payment_status !== "paid") return { ok: false, reason: "Wait until the Lipa Namba payment is confirmed" };
+      const now = Date.now();
+      setOrders((prev) => prev.map((x) => x.id === id ? { ...x, status: "in-progress", accepted_at: now, accepted_by: currentUser?.full_name, updated_at: now } : x));
+      if (o.customer_id !== "guest") pushNotification({ store_id: o.store_id, user_id: o.customer_id, kind: "order", title: "Order accepted 🛒", body: `${o.receipt_no ?? o.id} is being packed.` });
+      return { ok: true };
+    },
+    markOrderPacked(id) {
+      if (!can("delivery.manage")) return { ok: false, reason: "Only counter staff can pack orders" };
+      const o = scopedOrders.find((x) => x.id === id);
+      if (!o || o.channel !== "online" || o.reversed) return { ok: false, reason: "Order not found" };
+      if (o.status !== "in-progress") return { ok: false, reason: "Accept the order first" };
+      const now = Date.now();
+      setOrders((prev) => prev.map((x) => x.id === id ? { ...x, status: "ready", packed_at: now, updated_at: now } : x));
+      if (o.customer_id !== "guest") pushNotification({ store_id: o.store_id, user_id: o.customer_id, kind: "order", title: o.delivery_type === "delivery" ? "Order packed 📦" : "Ready for pickup 📦", body: o.delivery_type === "delivery" ? `${o.receipt_no ?? o.id} is packed and waiting for the rider.` : `${o.receipt_no ?? o.id} is ready at the counter.` });
+      return { ok: true };
+    },
+    assignRider(id, riderId) {
+      if (!can("delivery.manage")) return { ok: false, reason: "Only counter staff can assign riders" };
+      const o = scopedOrders.find((x) => x.id === id);
+      if (!o || o.channel !== "online" || o.delivery_type !== "delivery" || o.reversed || o.status === "completed") return { ok: false, reason: "Order not found" };
+      if (o.out_at) return { ok: false, reason: "The rider already left with this order" };
+      const rider = riderId ? profiles.find((p) => p.id === riderId && p.role === "staff" && !p.disabled) : null;
+      if (riderId && !rider) return { ok: false, reason: "Choose a rider" };
+      const now = Date.now();
+      setOrders((prev) => prev.map((x) => x.id === id ? { ...x, rider_id: rider?.id, rider_name: rider?.full_name, assigned_at: rider ? now : undefined, updated_at: now } : x));
+      if (rider) pushNotification({ store_id: o.store_id, user_id: rider.id, kind: "order", title: "New delivery 🛵", body: `${o.receipt_no ?? o.id} · ${o.customer_name} · ${o.delivery_address ?? ""}` });
+      return { ok: true };
+    },
+    riderPickUp(id) {
+      const o = scopedOrders.find((x) => x.id === id);
+      if (!o || o.channel !== "online" || o.reversed) return { ok: false, reason: "Order not found" };
+      if (!(can("delivery.manage") || (can("delivery.ride") && o.rider_id === currentUser?.id))) return { ok: false, reason: "This delivery is assigned to another rider" };
+      if (!o.rider_id) return { ok: false, reason: "Assign a rider first" };
+      if (o.status !== "ready") return { ok: false, reason: "Wait until the order is packed" };
+      const now = Date.now();
+      setOrders((prev) => prev.map((x) => x.id === id ? { ...x, out_at: now, updated_at: now } : x));
+      if (o.customer_id !== "guest") pushNotification({ store_id: o.store_id, user_id: o.customer_id, kind: "order", title: "On the way 🛵", body: `${o.rider_name ?? "Our rider"} is bringing ${o.receipt_no ?? o.id}.` });
+      return { ok: true };
+    },
+    completeDelivery(id, pay) {
+      if (!currentUser) return { ok: false, reason: "Sign in again" };
+      const o = scopedOrders.find((x) => x.id === id);
+      if (!o || o.channel !== "online" || o.reversed) return { ok: false, reason: "Order not found" };
+      const isRider = can("delivery.ride") && o.rider_id === currentUser.id;
+      if (!(isRider || can("delivery.manage"))) return { ok: false, reason: "This delivery is assigned to another rider" };
+      if (o.status !== "ready") return { ok: false, reason: o.status === "completed" ? "Already delivered" : "The order is not packed yet" };
+      if (o.delivery_type === "delivery" && !o.out_at && isRider) return { ok: false, reason: "Tap Picked up first" };
+      const due = orderOutstanding(o);
+      const now = Date.now();
+      let payment: OrderPayment | undefined;
+      if (due > 0) {
+        if (!pay) return { ok: false, reason: `Collect ${formatTZS(due)} first` };
+        if (pay.tender === "mobile" && !pay.reference?.trim()) return { ok: false, reason: "Enter the Lipa Namba receipt number" };
+        // A rider keeps cash until handover; counter staff put it straight into their drawer.
+        const held = isRider && pay.tender === "cash";
+        payment = { id: uid("pay"), amount: due, tender: pay.tender, reference: pay.reference?.trim() || undefined, receipt_no: o.receipt_no ?? o.id, created_at: now, by_name: currentUser.full_name, by_id: currentUser.id, ...(held ? { held_by: currentUser.id } : {}) };
+        if (pay.tender === "mobile") adjustBank((b) => b + due);
+        else if (!held) adjustCash((c) => c + due);
+      }
+      setOrders((prev) => prev.map((x) => {
+        if (x.id !== id) return x;
+        const next: Order = { ...x, status: "completed", delivered_at: now, out_at: x.out_at ?? (x.delivery_type === "delivery" ? now : undefined), updated_at: now };
+        if (!payment) return next;
+        const counter = !payment.held_by;
+        return {
+          ...next, payments: [...(x.payments ?? []), payment], amount_paid: (x.amount_paid ?? 0) + payment.amount, cash_paid: (x.amount_paid ?? 0) + payment.amount,
+          payment_status: "paid", tender: payment.tender, reference: payment.reference ?? x.reference,
+          ...(counter && activeShift && !x.shift_id ? { shift_id: activeShift.id, cashier_id: currentUser.id, cashier_name: currentUser.full_name, cash_delta: payment.tender === "cash" ? payment.amount : 0, bank_delta: payment.tender === "mobile" ? payment.amount : 0 } : {}),
+        };
+      }));
+      if (o.customer_id !== "guest") pushNotification({ store_id: o.store_id, user_id: o.customer_id, kind: "order", title: o.delivery_type === "delivery" ? "Delivered ✅" : "Collected ✅", body: `${o.receipt_no ?? o.id} — thank you for shopping with us!` });
+      return { ok: true };
+    },
+    cancelOnlineOrder(id, reason) {
+      if (!currentUser || !can("delivery.manage")) return { ok: false, reason: "Only counter staff can cancel online orders" };
+      const o = scopedOrders.find((x) => x.id === id);
+      if (!o || o.channel !== "online") return { ok: false, reason: "Order not found" };
+      if (o.reversed) return { ok: false, reason: "Already cancelled" };
+      if (o.status === "completed") return { ok: false, reason: "Delivered orders are refunded from Sales" };
+      if (!reason.trim()) return { ok: false, reason: "Give a reason" };
+      if ((o.amount_paid ?? 0) > 0) {
+        // Money was taken: a manager reverses it (wallet refunded automatically; Lipa refunded by the store).
+        const r = value.reverseSale(id, `Online order cancelled · ${reason.trim()}`);
+        if (!r.ok) return { ok: false, reason: r.reason === "Manager approval required" ? "A paid order can only be cancelled by a supervisor or the owner" : r.reason };
+      } else {
+        const now = Date.now();
+        const credit: Order = {
+          ...o, id: nextOrderId(), receipt_no: `CN-${o.receipt_no ?? o.id}`, items: o.items.map((i) => ({ ...i, qty: -i.qty })),
+          total_amount: -o.total_amount, cost_amount: o.cost_amount == null ? undefined : -o.cost_amount, delivery_fee: o.delivery_fee == null ? undefined : -o.delivery_fee,
+          status: "completed", is_reversal: true, reversal_of: o.id, created_at: now, updated_at: now, cancel_reason: reason.trim(), payments: [],
+        };
+        setOrders((prev) => [credit, ...prev.map((x) => x.id === id ? { ...x, reversed: true, cancel_reason: reason.trim(), updated_at: now } : x)]);
+      }
+      if (o.customer_id !== "guest") pushNotification({ store_id: o.store_id, user_id: o.customer_id, kind: "order", title: "Order cancelled", body: `${o.receipt_no ?? o.id}: ${reason.trim()}` });
+      return { ok: true };
+    },
+    receiveRiderCash(riderId, riderPin) {
+      if (!currentUser || !currentStoreId || !can("delivery.manage")) return { ok: false, reason: "Only a cashier, supervisor or owner can receive rider cash" };
+      const rider = profiles.find((p) => p.id === riderId && p.role === "staff" && !p.disabled);
+      if (!rider) return { ok: false, reason: "Rider not found" };
+      if (rider.id === currentUser.id) return { ok: false, reason: "Another staff member must receive your cash" };
+      if (!secretMatches(rider.staff_pin, riderPin, rider.id, "staff_pin")) return { ok: false, reason: "Wrong rider PIN" };
+      const open = riderCash(scopedOrders, riderHandovers.filter((h) => h.store_id === currentStoreId), riderId);
+      if (open.total <= 0) return { ok: false, reason: "This rider holds no cash" };
+      const role = currentUser.memberships?.find((m) => m.store_id === currentStoreId)?.staff_role ?? currentUser.staff_role;
+      setRiderHandovers((prev) => [{ id: uid("rh"), store_id: currentStoreId, rider_id: rider.id, rider_name: rider.full_name, amount: open.total, payment_ids: open.open.map((p) => p.payment_id), received_by_id: currentUser.id, received_by_name: currentUser.full_name, received_by_role: role, shift_id: activeShift?.cashier_id === currentUser.id ? activeShift.id : undefined, created_at: Date.now() }, ...prev]);
+      adjustCash((c) => c + open.total);
+      return { ok: true, amount: open.total };
+    },
     returnGoodsToSupplier(grnId, wanted, reason, approver_id, pin) {
       const g = goodsReceipts.find((x) => x.id === grnId && x.store_id === currentStoreId);
       if (!g || !currentStoreId || !currentUser || !can("grn.receive")) return { ok: false, reason: "Not allowed" };
@@ -3197,7 +3371,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!activeShift || !currentUser || activeShift.cashier_id !== currentUser.id) throw new Error("Only the shift cashier can submit the count");
       if (!isOnline) throw new Error("Connect to confirm witnessed handover");
       await sync.pushNow();
-      const evidence = shiftEvidence(activeShift.id, [...orders, ...transactions, ...purchases, ...expenses, ...vendorPayments, ...fundTransfers]);
+      const evidence = shiftEvidence(activeShift.id, [...orders, ...transactions, ...purchases, ...expenses, ...vendorPayments, ...fundTransfers, ...riderHandovers]);
       const closed = await confirmHandover({ data: { ...input, shift_id: activeShift.id, evidence } });
       setShifts((prev) => prev.map((s) => s.id === closed.id ? closed : s));
       setActiveShiftId(null);
@@ -4050,7 +4224,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow]);
+  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is
