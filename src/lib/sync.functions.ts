@@ -36,10 +36,29 @@ async function viewerFor(snapshot: SnapshotData, session: Session | null, sql: S
   return { role: session.role === "customer" ? "customer" : "staff", uid: session.uid, storeIds };
 }
 
-async function viewPayload(snapshot: SnapshotData, viewer: Viewer) {
-  const payload = JSON.stringify(clientView(snapshot, viewer));
-  const { createHash } = await import("node:crypto");
-  return { payload, etag: createHash("sha256").update(payload).digest("base64url").slice(0, 32) };
+/**
+ * Response body for a view: "not modified", a change set from the view the
+ * device holds (etag), or the whole view. Views come from the memory cache.
+ */
+async function respondWithView(entry: NonNullable<Awaited<ReturnType<typeof loadEntry>>>, viewer: Viewer, heldEtag: string | undefined, acceptDelta: boolean) {
+  const { viewFor, deltaSince } = await import("@/lib/snapshot-cache.server");
+  const view = viewFor(entry, viewer);
+  if (heldEtag && heldEtag === view.etag) return { notModified: true as const, payload: null, delta: null, etag: view.etag };
+  const delta = deltaSince(viewer, view, acceptDelta ? heldEtag : undefined);
+  if (delta) return { notModified: false as const, payload: null, delta: JSON.stringify(delta), etag: view.etag };
+  return { notModified: false as const, payload: view.payload, delta: null, etag: view.etag };
+}
+
+/** The decoded snapshot for the current revision, from memory when unchanged. */
+async function loadEntry(sql: Sql | TransactionSql, key: string) {
+  const { cachedSnapshot, rememberSnapshot } = await import("@/lib/snapshot-cache.server");
+  const [head] = await sql<{ revision: number; updated_at: Date }[]>`select revision, updated_at from app_snapshots where key = ${key} limit 1`;
+  if (!head) return null;
+  const hit = cachedSnapshot(key, Number(head.revision), head.updated_at.toISOString());
+  if (hit) return hit;
+  const [row] = await sql<{ revision: number; payload: string; updated_at: Date }[]>`select revision, payload, updated_at from app_snapshots where key = ${key} limit 1`;
+  if (!row) return null;
+  return rememberSnapshot(key, Number(row.revision), row.updated_at.toISOString(), JSON.parse(String(row.payload)) as SnapshotData);
 }
 
 const PushInput = z.object({
@@ -51,10 +70,12 @@ const PushInput = z.object({
   delta: z.boolean().optional(),
   /** false = do not send the updated view back (middle pieces of a split upload). */
   view: z.boolean().optional(),
+  /** View the device holds; lets the reply be a change set instead of the whole view. */
+  etag: z.string().max(80).optional(),
 });
 type PushInputT = z.infer<typeof PushInput>;
 
-const PullInput = z.object({ key: z.string().min(1).max(120), etag: z.string().max(80).optional() });
+const PullInput = z.object({ key: z.string().min(1).max(120), etag: z.string().max(80).optional(), acceptDelta: z.boolean().optional() });
 type PullInputT = z.infer<typeof PullInput>;
 
 export const pushSnapshot = createServerFn({ method: "POST" })
@@ -71,18 +92,23 @@ export const pushSnapshot = createServerFn({ method: "POST" })
     await ensureSnapshotTable(sql);
 
     return withRetry(() => sql.begin(async (tx) => {
-      const [current] = await tx`select revision, payload, updated_at from app_snapshots where key = ${data.key} for update`;
+      // Lock the row, then reuse the decoded copy from memory when it is this exact revision (rules never modify it in place).
+      const [current] = await tx`select revision, updated_at from app_snapshots where key = ${data.key} for update`;
       if (!current || Number(current.revision) !== data.baseRevision) return { ok: false as const, stale: true as const, revision: Number(current?.revision ?? 0), updated_at: current?.updated_at?.toISOString() ?? null };
-      const previous = JSON.parse(String(current.payload));
+      const { cachedSnapshot } = await import("@/lib/snapshot-cache.server");
+      const hit = cachedSnapshot(data.key, Number(current.revision), current.updated_at.toISOString());
+      const previous = hit ? hit.snapshot : JSON.parse(String((await tx`select payload from app_snapshots where key = ${data.key}`)[0].payload));
       const uploaded = data.delta ? overlayDelta(previous, JSON.parse(data.payload)) : JSON.parse(data.payload);
       if (session.role === "super_admin") {
         const { adminSnapshotUpdate } = await import("@/lib/snapshot-safety");
         const saved = adminSnapshotUpdate(previous, uploaded);
         const revision = Number(current.revision) + 1;
         const [row] = await tx`update app_snapshots set revision=${revision}, payload=${JSON.stringify(saved)}, updated_at=now() where key=${data.key} returning updated_at`;
-        if (data.view === false) return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: null, etag: null };
-        const view = await viewPayload(saved, { role: "super_admin", uid: session.uid });
-        return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: view.payload, etag: view.etag };
+        const { rememberSnapshot } = await import("@/lib/snapshot-cache.server");
+        const entry = rememberSnapshot(data.key, revision, row.updated_at.toISOString(), saved);
+        if (data.view === false) return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: null, delta: null, etag: null };
+        const view = await respondWithView(entry, { role: "super_admin", uid: session.uid }, data.etag, true);
+        return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: view.payload, delta: view.delta, etag: view.etag };
       }
       let profile = previous.profiles?.find((p: { id: string; disabled?: boolean }) => p.id === session.uid && !p.disabled);
       if (!profile) {
@@ -100,9 +126,12 @@ export const pushSnapshot = createServerFn({ method: "POST" })
       const saved = applyGatewayCredits(scoped, paid).snapshot;
       const revision = Number(current.revision) + 1;
       const [row] = await tx`update app_snapshots set revision=${revision}, payload=${JSON.stringify(saved)}, updated_at=now() where key=${data.key} returning updated_at`;
-      if (data.view === false) return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: null, etag: null };
-      const view = await viewPayload(saved, await viewerFor(saved, session, tx));
-      return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: view.payload, etag: view.etag };
+      const { rememberSnapshot } = await import("@/lib/snapshot-cache.server");
+      // Keyed by revision + this transaction's timestamp, so a rolled-back write can never be served.
+      const entry = rememberSnapshot(data.key, revision, row.updated_at.toISOString(), saved);
+      if (data.view === false) return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: null, delta: null, etag: null };
+      const view = await respondWithView(entry, await viewerFor(saved, session, tx), data.etag, true);
+      return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: view.payload, delta: view.delta, etag: view.etag };
     }));
   });
 
@@ -115,14 +144,9 @@ export const pullSnapshot = createServerFn({ method: "POST" })
     const sql = getSql();
     await ensureSnapshotTable(sql);
 
-    const [row] = await withRetry(() => sql<{ revision: number; payload: string; updated_at: Date }[]>`
-      select revision, payload, updated_at from app_snapshots where key = ${data.key} limit 1
-    `);
-    if (!row) return { ok: true as const, found: false as const };
-    const snapshot = JSON.parse(String(row.payload)) as SnapshotData;
+    const entry = await withRetry(() => loadEntry(sql, data.key));
+    if (!entry) return { ok: true as const, found: false as const };
     // Signed-out devices see only the store directory; nobody receives another business's records or any plain password/PIN.
-    const view = await viewPayload(snapshot, await viewerFor(snapshot, readSessionCookie(), sql));
-    const base = { ok: true as const, found: true as const, revision: Number(row.revision), updated_at: row.updated_at.toISOString(), etag: view.etag };
-    if (data.etag && data.etag === view.etag) return { ...base, notModified: true as const, payload: null };
-    return { ...base, notModified: false as const, payload: view.payload };
+    const view = await respondWithView(entry, await viewerFor(entry.snapshot, readSessionCookie(), sql), data.etag, !!data.acceptDelta);
+    return { ok: true as const, found: true as const, revision: entry.revision, updated_at: entry.updatedAt, ...view };
   });

@@ -185,3 +185,16 @@ test("old other-business leftovers on a device are never re-sent; new own branch
   assert.deepEqual(out.commercialConfig, [{ id: "cfg" }]);
   assert.deepEqual(Object.keys(out.treasuries as object), ["a1"]);
 });
+
+const deepFreeze = <T,>(o: T): T => { if (o && typeof o === "object" && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o as object)) deepFreeze(v); } return o; };
+import { adminSnapshotUpdate } from "./snapshot-safety";
+
+test("server update rules never modify the stored copy in place (safe to keep it in memory)", () => {
+  const prev = deepFreeze(snap() as Record<string, unknown>);
+  const scope = new Set(["a1", "a2"]);
+  const view = clientView(prev, { role: "staff", uid: "ownA", storeIds: scope }) as Record<string, unknown>;
+  const edited = { ...view, products: [...(view.products as unknown[]), { id: "new", store_id: "a1" }], profiles: (view.profiles as Record<string, unknown>[]).map((p) => p.id === "ownA" ? { ...p, staff_pin: "7777", full_name: "X" } : p) };
+  assert.doesNotThrow(() => scopedSnapshotUpdate(prev, edited, "ownA", scope, "staff"));
+  assert.doesNotThrow(() => scopedSnapshotUpdate(prev, overlayDelta(prev, { orders: [{ id: "o9", store_id: "a1" }] }), "ownA", scope, "staff"));
+  assert.doesNotThrow(() => adminSnapshotUpdate(prev, { ...prev, stores: [...(prev.stores as unknown[])] }));
+});

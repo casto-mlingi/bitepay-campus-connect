@@ -20,7 +20,8 @@ import { mergeSnapshots } from "@/lib/snapshot-merge";
 import { isLocalSyncHost } from "@/lib/snapshot-safety";
 import { canonicalStringify, retainDeviceState } from "@/lib/sync-checkpoint";
 import { changedRows, chunkDelta, limitToView, type SnapshotData } from "@/lib/snapshot-scope";
-import { createLatestWriter, deviceGet, devicePut, deviceStoreAvailable } from "@/lib/device-store";
+import { createFieldWriter, deviceDelete, deviceGet, deviceLoadFields, devicePut, deviceStoreAvailable } from "@/lib/device-store";
+import { applyViewDelta, type ViewDelta } from "@/lib/view-delta";
 
 export const SNAPSHOT_KEY = "bitepay.snapshot.v1";
 const DIRTY_KEY = `${SNAPSHOT_KEY}.dirty`;
@@ -175,57 +176,82 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     } catch { /* ignore */ }
   }, []);
 
-  // ---- Device storage (IndexedDB; localStorage only where IndexedDB is missing) ----
-  const writerRef = useRef<ReturnType<typeof createLatestWriter> | null>(null);
+  // ---- Device storage (IndexedDB per field; localStorage only where IndexedDB is missing) ----
+  const writerRef = useRef<ReturnType<typeof createFieldWriter> | null>(null);
+  /** Copy whose fields were last handed to device storage; only fields that differ from it are written. */
+  const persistedRef = useRef<T | null>(null);
   const migratedRef = useRef(false);
-  const lastLocalRef = useRef<string | null>(null);
   const noteDevice = useCallback((ok: boolean, error?: string) => {
     setState((s) => (s.savedOnDevice === ok && (ok || s.deviceError === error)) ? s : { ...s, savedOnDevice: ok, deviceError: ok ? null : error ?? "Could not save on this device" });
   }, []);
-  const persistLocal = useCallback((text: string) => {
-    lastLocalRef.current = text;
+  const persistLocal = useCallback((snap: T) => {
+    const prev = persistedRef.current as Record<string, unknown> | null;
+    persistedRef.current = snap;
     if (deviceStoreAvailable()) {
-      writerRef.current ??= createLatestWriter(SNAPSHOT_KEY, (ok, error) => {
+      if (!writerRef.current) {
+        writerRef.current = createFieldWriter((ok, error) => {
         noteDevice(ok, error);
         if (ok && !migratedRef.current) {
-          // First good write: move the old 5 MB copies out of localStorage so they stop blocking small saves.
+          // First good write: move old single-copy saves out of the way (kept once as the recovery copy).
           migratedRef.current = true;
           void (async () => {
             try {
-              const oldRecovery = localStorage.getItem(RECOVERY_KEY);
-              if (oldRecovery && !(await deviceGet(RECOVERY_KEY))) await devicePut(RECOVERY_KEY, oldRecovery);
+              const old = localStorage.getItem(RECOVERY_KEY) ?? localStorage.getItem(SNAPSHOT_KEY) ?? (await deviceGet(SNAPSHOT_KEY));
+              if (old && !(await deviceGet(RECOVERY_KEY))) await devicePut(RECOVERY_KEY, old);
               localStorage.removeItem(RECOVERY_KEY);
               localStorage.removeItem(SNAPSHOT_KEY);
+              await deviceDelete(SNAPSHOT_KEY);
             } catch { /* keep the old copies; nothing is lost */ }
           })();
         }
-      });
-      writerRef.current.write(text);
+        });
+        // Keep fields already stored (from boot) in the saved field list.
+        writerRef.current.remember(Object.keys(prev ?? {}));
+      }
+      const changed: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(snap as Record<string, unknown>)) if (!prev || prev[k] !== v) changed[k] = v;
+      if (Object.keys(changed).length) writerRef.current.write(changed);
       return;
     }
-    try { localStorage.setItem(SNAPSHOT_KEY, text); noteDevice(true); }
+    try { localStorage.setItem(SNAPSHOT_KEY, serialize(snap)); noteDevice(true); }
     catch (e) { noteDevice(false, e instanceof Error ? e.message : "Phone storage is full"); }
-  }, [noteDevice]);
+  }, [noteDevice, serialize]);
   /** Keep the copy the device had before its first server refresh, once, for recovery. */
-  const keepRecoveryCopy = useCallback((incoming: string) => {
-    const old = lastLocalRef.current;
-    if (!old || old === incoming || !deviceStoreAvailable()) return;
+  const keepRecoveryCopy = useCallback(() => {
+    if (!deviceStoreAvailable()) return;
+    try { if (localStorage.getItem(`${RECOVERY_KEY}.kept`) === "1") return; localStorage.setItem(`${RECOVERY_KEY}.kept`, "1"); } catch { return; }
+    const current = snapshotRef.current as Record<string, unknown>;
+    if (!current || !Object.values(current).some((v) => Array.isArray(v) && v.length)) return;
+    const old = JSON.stringify(current);
     void deviceGet(RECOVERY_KEY).then((has) => (has ? undefined : devicePut(RECOVERY_KEY, old))).catch(() => { /* database versions remain the primary backup */ });
   }, []);
 
-  /** Adopt a payload as the new local truth without re-triggering a push. */
-  const adopt = useCallback((payload: string, revision: number, etag?: string | null) => {
+  /** The server view the device holds (matching etagRef); change-only downloads are applied to it. */
+  const etagViewRef = useRef<T | null>(null);
+  /** Turn a download (whole view or change set) into the current server view, or null if it cannot be rebuilt. */
+  const viewFrom = useCallback((res: { payload?: string | null; delta?: string | null }): T | null => {
+    if (res.payload) return JSON.parse(res.payload) as T;
+    if (res.delta && etagViewRef.current) return applyViewDelta(etagViewRef.current as Record<string, unknown>, JSON.parse(res.delta) as ViewDelta) as T;
+    return null;
+  }, []);
+  const rememberView = useCallback((view: T | null, etag: string | null | undefined) => {
+    etagViewRef.current = view && etag ? view : null;
+    saveEtag(view && etag ? etag : null);
+  }, [saveEtag]);
+
+  /** Adopt a server view as the new local truth without re-triggering a push. */
+  const adopt = useCallback((view: T, revision: number, etag?: string | null) => {
     // Preserve the pre-refresh device copy for recovery, including old offline history.
-    keepRecoveryCopy(payload);
-    const parsed = retainDeviceState(JSON.parse(payload) as T, snapshotRef.current);
+    keepRecoveryCopy();
+    const parsed = retainDeviceState(view, snapshotRef.current);
     suppressedRef.current = parsed;
     syncedRef.current = parsed;
     snapshotRef.current = parsed;
     applyRef.current(parsed);
-    persistLocal(serialize(parsed));
-    saveEtag(etag);
+    persistLocal(parsed);
+    rememberView(view, etag);
     markClean(revision);
-  }, [markClean, serialize, saveEtag, persistLocal, keepRecoveryCopy]);
+  }, [markClean, persistLocal, keepRecoveryCopy, rememberView]);
 
   /**
    * Upload a change set in pieces (~400 KB each, dependency order). Each piece
@@ -237,7 +263,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     for (let i = 0; i < pieces.length; i++) {
       const payload = JSON.stringify(pieces[i]);
       const last = i === pieces.length - 1;
-      res = await withTimeout(pushSnapshot({ data: { key, revision, baseRevision: base, payload, delta: true, view: last } }), "Database upload", payload.length > LARGE_PAYLOAD ? LONG_SYNC_TIMEOUT_MS : SYNC_TIMEOUT_MS);
+      res = await withTimeout(pushSnapshot({ data: { key, revision, baseRevision: base, payload, delta: true, view: last, etag: last && etagViewRef.current ? etagRef.current ?? undefined : undefined } }), "Database upload", payload.length > LARGE_PAYLOAD ? LONG_SYNC_TIMEOUT_MS : SYNC_TIMEOUT_MS);
       if (!res.ok) return res;
       base = res.revision;
       baseRevisionRef.current = res.revision;
@@ -251,12 +277,11 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
    * Merge the remote payload with local edits, adopt it, then upload only what
    * the server does not have yet (never other businesses' leftovers), in pieces.
    */
-  const mergeAndPublish = useCallback(async (remotePayload: string, remoteRevision: number) => {
+  const mergeAndPublish = useCallback(async (remote: T, remoteRevision: number, remoteEtag?: string | null) => {
     setState((s) => ({ ...s, status: "merging" }));
+    rememberView(remote, remoteEtag);
     let merged: T;
-    let remote: T | null = null;
     try {
-      remote = JSON.parse(remotePayload) as T;
       merged = mergeSnapshots(snapshotRef.current, remote);
     } catch {
       merged = snapshotRef.current;
@@ -267,16 +292,16 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     suppressedRef.current = merged;
     snapshotRef.current = merged;
     applyRef.current(merged);
-    persistLocal(serialize(merged));
+    persistLocal(merged);
     try {
       localStorage.setItem(BASE_KEY, String(remoteRevision));
       localStorage.setItem(DIRTY_KEY, "1");
     } catch { /* retry from memory */ }
-    const delta = remote ? limitToView(changedRows(merged as SnapshotData, remote as SnapshotData).delta, remote as SnapshotData) : (merged as SnapshotData);
+    const delta = limitToView(changedRows(merged as SnapshotData, remote as SnapshotData).delta, remote as SnapshotData);
     const count = Object.values(delta).reduce<number>((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
     if (count === 0) {
       // Nothing of ours is missing on the server: take its copy (drops stale other-business leftovers).
-      if (snapshotRef.current === merged) adopt(remotePayload, remoteRevision);
+      if (snapshotRef.current === merged) adopt(remote, remoteRevision, remoteEtag);
       noteSuccess();
       setState((s) => ({ ...s, status: "synced", pendingPush: dirtyRef.current, revision: revisionRef.current, lastSyncedAt: Date.now(), error: null, waiting: 0 }));
       return;
@@ -286,8 +311,9 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
       const res = await sendChanges(delta, remoteRevision, revision);
       if (res?.ok) {
         // Acknowledge only the exact copy sent: any edit since replaced the snapshot object.
-        if (snapshotRef.current === merged && res.payload) adopt(res.payload, res.revision, res.etag);
-        else syncedRef.current = merged;
+        const view = viewFrom(res);
+        if (snapshotRef.current === merged && view) adopt(view, res.revision, res.etag);
+        else { syncedRef.current = merged; rememberView(view, res.etag); }
         noteSuccess();
         setState((s) => ({ ...s, status: "synced", pendingPush: dirtyRef.current, revision: revisionRef.current, lastSyncedAt: Date.now(), error: null, waiting: countWaiting() }));
         return;
@@ -300,7 +326,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     revisionRef.current = revision;
     dirtyRef.current = true;
     setState((s) => ({ ...s, status: "pushing", pendingPush: true, revision }));
-  }, [adopt, noteFailure, noteSuccess, persistLocal, serialize, sendChanges, countWaiting]);
+  }, [adopt, noteFailure, noteSuccess, persistLocal, sendChanges, countWaiting, rememberView, viewFrom]);
 
   const remotePull = useCallback(async (force = false) => {
     if (activeDbProfile() !== "postgres") return;
@@ -309,7 +335,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     setState((s) => ({ ...s, status: "pulling", error: null }));
     try {
       const etag = force ? undefined : etagRef.current ?? undefined;
-      const res = await withTimeout(pullSnapshot({ data: { key, etag } }), "Database refresh", etag ? SYNC_TIMEOUT_MS : LONG_SYNC_TIMEOUT_MS);
+      const res = await withTimeout(pullSnapshot({ data: { key, etag, acceptDelta: !!etag && !!etagViewRef.current } }), "Database refresh", etag ? SYNC_TIMEOUT_MS : LONG_SYNC_TIMEOUT_MS);
       readyRef.current = true;
       if (res.found && res.notModified) {
         // Other businesses changed, ours did not: our copy is current at this revision.
@@ -318,18 +344,19 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
           if (!dirtyRef.current) revisionRef.current = res.revision;
           try { localStorage.setItem(BASE_KEY, String(res.revision)); } catch { /* retry */ }
         }
-      } else if (res.found && res.payload && (force || res.revision > baseRevisionRef.current || res.etag !== etagRef.current)) {
+      } else if (res.found && (res.payload || res.delta) && (force || res.revision > baseRevisionRef.current || res.etag !== etagRef.current)) {
+        const view = viewFrom(res);
+        if (!view) { rememberView(null, null); return; }
         if (dirtyRef.current) {
           if (isLocalSyncHost(window.location.host)) {
             // Keep test/offline data local, never publish it during a refresh.
             setState((s) => ({ ...s, status: "idle", pendingPush: true }));
             return;
           }
-          saveEtag(res.etag);
-          await mergeAndPublish(res.payload, res.revision);
+          await mergeAndPublish(view, res.revision, res.etag);
           return;
         }
-        adopt(res.payload, res.revision, res.etag);
+        adopt(view, res.revision, res.etag);
       }
       noteSuccess();
       setState((s) => ({
@@ -344,7 +371,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     } finally {
       busyRef.current = false;
     }
-  }, [key, adopt, mergeAndPublish, noteFailure, noteSuccess, saveEtag]);
+  }, [key, adopt, mergeAndPublish, noteFailure, noteSuccess, viewFrom, rememberView]);
 
   const remotePush = useCallback(async () => {
     if (activeDbProfile() !== "postgres") return;
@@ -367,10 +394,12 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
         // Unsent work with no agreed copy (e.g. saved before an update): fetch the
         // server copy, merge, and send only the difference — never the whole store.
         const remote = await withTimeout(pullSnapshot({ data: { key } }), "Database recovery", LONG_SYNC_TIMEOUT_MS);
-        if (remote.found && remote.payload) { saveEtag(remote.etag); await mergeAndPublish(remote.payload, remote.revision); }
+        const remoteView = remote.found ? viewFrom(remote) : null;
+        if (remote.found && remoteView) await mergeAndPublish(remoteView, remote.revision, remote.etag);
         else if (!remote.found) {
           const first = await sendChanges(sent as SnapshotData, 0, revision);
-          if (first?.ok && first.payload && snapshotRef.current === sent) adopt(first.payload, first.revision, first.etag);
+          const view = first?.ok ? viewFrom(first) : null;
+          if (first?.ok && view && snapshotRef.current === sent) adopt(view, first.revision, first.etag);
         }
         return;
       }
@@ -379,7 +408,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
         const fullDue = Date.now() - lastFullRef.current > FULL_UPLOAD_EVERY_MS && serialize(sent).length < LARGE_PAYLOAD;
         if (fullDue) {
           lastFullRef.current = Date.now();
-          return withTimeout(pushSnapshot({ data: { key, revision, baseRevision: base, payload: serialize(sent), delta: false } }), "Database upload");
+          return withTimeout(pushSnapshot({ data: { key, revision, baseRevision: base, payload: serialize(sent), delta: false, etag: etagViewRef.current ? etagRef.current ?? undefined : undefined } }), "Database upload");
         }
         const diff = changedRows(sent as SnapshotData, syncedRef.current as SnapshotData);
         if (diff.count === 0) return null;
@@ -396,13 +425,16 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
       }
       if (!res.ok && res.stale) {
         // The server moved on. If our business's view is unchanged (another store saved), retry at the new revision.
-        const remote = await withTimeout(pullSnapshot({ data: { key, etag: etagRef.current ?? undefined } }), "Database recovery", etagRef.current ? SYNC_TIMEOUT_MS : LONG_SYNC_TIMEOUT_MS);
+        const held = etagViewRef.current ? etagRef.current ?? undefined : undefined;
+        const remote = await withTimeout(pullSnapshot({ data: { key, etag: held, acceptDelta: !!held } }), "Database recovery", held ? SYNC_TIMEOUT_MS : LONG_SYNC_TIMEOUT_MS);
         if (remote.found && remote.notModified && syncedRef.current) {
           baseRevisionRef.current = remote.revision;
           res = await upload(remote.revision);
           if (res === null) { noteSuccess(); return; }
         } else {
-          if (remote.found && remote.payload) { saveEtag(remote.etag); await mergeAndPublish(remote.payload, remote.revision); }
+          const remoteView = remote.found ? viewFrom(remote) : null;
+          if (remote.found && remoteView) await mergeAndPublish(remoteView, remote.revision, remote.etag);
+          else rememberView(null, null);
           return;
         }
         if (!res.ok) { revisionRef.current = revision; setState((s) => ({ ...s, status: "pushing", pendingPush: true })); return; }
@@ -411,8 +443,9 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
       baseRevisionRef.current = res.revision;
       try { localStorage.setItem(BASE_KEY, String(res.revision)); } catch { /* retry */ }
       // Acknowledge only the exact copy sent: any edit since replaced the snapshot object.
-      if (snapshotRef.current === sent && res.payload) adopt(res.payload, res.revision, res.etag);
-      else syncedRef.current = sent;
+      const view = viewFrom(res);
+      if (snapshotRef.current === sent && view) adopt(view, res.revision, res.etag);
+      else { syncedRef.current = sent; rememberView(view, res.etag); }
       noteSuccess();
       setState((s) => ({ ...s, status: "synced", pendingPush: dirtyRef.current, revision: revisionRef.current, lastSyncedAt: Date.now(), error: null, waiting: countWaiting() }));
     } catch (err) {
@@ -420,7 +453,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     } finally {
       busyRef.current = false;
     }
-  }, [key, adopt, mergeAndPublish, noteFailure, noteSuccess, remotePull, serialize, saveEtag, sendChanges, markClean, countWaiting]);
+  }, [key, adopt, mergeAndPublish, noteFailure, noteSuccess, remotePull, serialize, sendChanges, markClean, countWaiting, viewFrom, rememberView]);
 
   /** Retained for API compatibility: merging happens automatically. */
   const resolveConflict = useCallback(async (_choice: "local" | "remote") => {
@@ -432,34 +465,44 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     if (typeof window === "undefined") return;
     let cancelled = false;
     void (async () => {
-      // Device storage first (large copies), then the old localStorage copy (migrated on first save).
-      let raw: string | null = null;
-      let fromDevice = false;
-      try { if (deviceStoreAvailable()) { raw = await deviceGet(SNAPSHOT_KEY); fromDevice = !!raw; } } catch { /* fall back */ }
-      if (!raw) { try { raw = localStorage.getItem(SNAPSHOT_KEY); } catch { /* none */ } }
+      // Device storage first (per-field copy), then older single-copy saves (migrated on first save).
+      let cached: T | null = null;
+      let fromFields = false;
+      try {
+        if (deviceStoreAvailable()) {
+          const fields = await deviceLoadFields();
+          if (fields && Object.keys(fields).length) { cached = fields as T; fromFields = true; }
+          if (!cached) { const raw = await deviceGet(SNAPSHOT_KEY); if (raw) cached = JSON.parse(raw) as T; }
+        }
+      } catch { /* fall back */ }
+      if (!cached) { try { const raw = localStorage.getItem(SNAPSHOT_KEY); if (raw) cached = JSON.parse(raw) as T; } catch { /* corrupt — start fresh */ } }
       if (cancelled) return;
       try {
-        if (raw) {
-          const cached = JSON.parse(raw) as T;
+        if (cached) {
           suppressedRef.current = cached;
           snapshotRef.current = cached;
-          lastLocalRef.current = raw;
           applyRef.current(cached);
         }
         revisionRef.current = Number(localStorage.getItem(`${SNAPSHOT_KEY}.rev`) ?? 0);
         baseRevisionRef.current = Number(localStorage.getItem(BASE_KEY) ?? 0);
         dirtyRef.current = localStorage.getItem(DIRTY_KEY) === "1";
         // A clean cached copy is the server view it was downloaded as; unsent work is reconciled by recovery upload.
-        if (raw && !dirtyRef.current) { syncedRef.current = snapshotRef.current; etagRef.current = localStorage.getItem(ETAG_KEY); }
-      } catch {
-        /* corrupt snapshot — start fresh */
-      }
-      if (!raw) suppressedRef.current = snapshotRef.current;
-      if (raw && !fromDevice) persistLocal(raw);
+        if (cached && !dirtyRef.current) {
+          syncedRef.current = cached;
+          const etag = localStorage.getItem(ETAG_KEY);
+          if (etag && fromFields) { etagRef.current = etag; etagViewRef.current = cached; }
+        }
+      } catch { /* start fresh */ }
+      if (!cached) suppressedRef.current = snapshotRef.current;
+      if (fromFields && cached) {
+        persistedRef.current = cached;
+        writerRef.current = null;
+      } else if (cached) persistLocal(cached);
       setHydrated(true);
       setState((s) => ({ ...s, revision: revisionRef.current, pendingPush: dirtyRef.current }));
-      // No unpushed local edits → the database is the source of truth.
-      if (navigator.onLine) void remotePull(!dirtyRef.current);
+      // No unpushed local edits → the database is the source of truth. A copy with a known
+      // view tag only needs "not modified" or a change set; otherwise download it whole.
+      if (navigator.onLine) void remotePull(!dirtyRef.current && !etagViewRef.current);
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -475,12 +518,11 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
       if (syncedRef.current === echo) syncedRef.current = snapshot;
       return;
     }
-    const payload = serialize(snapshot);
     revisionRef.current += 1;
     changeRef.current += 1;
     const rev = revisionRef.current;
     dirtyRef.current = true;
-    persistLocal(payload);
+    persistLocal(snapshot);
     try {
       localStorage.setItem(`${SNAPSHOT_KEY}.rev`, String(rev));
       localStorage.setItem(DIRTY_KEY, "1");
@@ -491,7 +533,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => { void remotePush(); }, 250);
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, [snapshot, hydrated, remotePush, serialize, persistLocal]);
+  }, [snapshot, hydrated, remotePush, persistLocal]);
 
   // Flush the queue as soon as connectivity returns.
   useEffect(() => {

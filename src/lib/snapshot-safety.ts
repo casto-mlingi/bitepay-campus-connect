@@ -86,7 +86,7 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
             ? { ...row, customer_debt_limit: existing.customer_debt_limit }
             : field === "profiles" && existing
             ? { ...row, role: existing.role, store_id: existing.store_id, memberships: existing.memberships, staff_role: existing.staff_role }
-            : row;
+            : { ...row }; // own copy: incoming rows may be the stored objects themselves (change-only uploads, memory cache)
           // Devices hold only hash markers; a missing or hashed secret keeps the stored one, a new value is stored hashed.
           const next = field === "profiles" ? mergeIncomingSecrets(existing, base) : base;
           if (field === "profiles" && existing?.wallet_anchors) next.wallet_anchors = { ...(row.wallet_anchors ?? {}), ...existing.wallet_anchors };

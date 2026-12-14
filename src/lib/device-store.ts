@@ -66,3 +66,71 @@ export function createLatestWriter(key: string, onResult: (ok: boolean, error?: 
     busy: () => writing || next !== null,
   };
 }
+
+// ---- Per-field snapshot storage ----
+// Each top-level field (products, orders, …) is its own record, stored as a
+// structured clone (no JSON). A sale rewrites only the fields it changed, so a
+// 17k-item catalog is not re-encoded on every sale.
+const FIELD_PREFIX = "f:";
+const FIELD_LIST = "f:__fields";
+
+/** The saved working copy, or null when none was saved in this format. */
+export async function deviceLoadFields(): Promise<Record<string, unknown> | null> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, "readonly");
+    const store = tx.objectStore(STORE);
+    const listReq = store.get(FIELD_LIST);
+    const out: Record<string, unknown> = {};
+    listReq.onsuccess = () => {
+      const fields = listReq.result as string[] | undefined;
+      if (!Array.isArray(fields)) return;
+      for (const f of fields) {
+        const r = store.get(FIELD_PREFIX + f);
+        r.onsuccess = () => { if (r.result !== undefined) out[f] = r.result; };
+      }
+    };
+    tx.oncomplete = () => resolve(Array.isArray(listReq.result) ? out : null);
+    tx.onerror = () => reject(tx.error ?? new Error("Phone storage read failed"));
+  });
+}
+
+/**
+ * Serial writer for changed fields: rapid edits coalesce (newest value per
+ * field wins) and each batch commits in one transaction, together with the
+ * field list, so a reload never sees a half-written set.
+ */
+export function createFieldWriter(onResult: (ok: boolean, error?: string) => void) {
+  let writing = false;
+  let next = new Map<string, unknown>();
+  const known = new Set<string>();
+  const pump = async () => {
+    if (writing || next.size === 0) return;
+    writing = true;
+    const batch = next;
+    next = new Map();
+    for (const f of batch.keys()) known.add(f);
+    const list = [...known];
+    try {
+      await run("readwrite", (s) => {
+        for (const [f, v] of batch) s.put(v, FIELD_PREFIX + f);
+        s.put(list, FIELD_LIST);
+      });
+      onResult(true);
+    } catch (e) {
+      // Keep the failed values queued (unless newer ones arrived) so the next write retries them.
+      for (const [f, v] of batch) if (!next.has(f)) next.set(f, v);
+      onResult(false, e instanceof Error ? e.message : String(e));
+      writing = false;
+      return;
+    }
+    writing = false;
+    void pump();
+  };
+  return {
+    /** Seed the field list from what is already stored. */
+    remember(fields: string[]) { for (const f of fields) known.add(f); },
+    write(fields: Record<string, unknown>) { for (const [f, v] of Object.entries(fields)) next.set(f, v); void pump(); },
+    busy: () => writing || next.size > 0,
+  };
+}
