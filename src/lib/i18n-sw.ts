@@ -569,4 +569,8 @@ export const SW_APP: Record<string, string> = {
   "Menu delivery fee": "Ada ya delivery ya menyu",
   "For the food menu checkout when the store location is not set.": "Kwa checkout ya menyu ya chakula pale mahali duka lilipo hapajawekwa.",
   "Settings sections": "Sehemu za mipangilio",
+  "How tax reaches TRA": "Jinsi kodi inavyofika TRA",
+  "The fiscal device (EFD/VFD) sends TRA the details of every sale. It does not send money.": "Mashine ya risiti (EFD/VFD) inatuma TRA taarifa za kila mauzo. Haitumi pesa.",
+  "The VAT itself is still paid by the business through the VAT return on the TRA system, using a control number.": "Kodi ya VAT yenyewe bado inalipwa na mfanyabiashara kupitia ritani ya VAT kwenye mfumo wa TRA, kwa control number.",
+  "BitePay shows the correct amount to pay and the report to fill in the return, but the payment is made through TRA.": "BitePay itakuonyesha kiasi sahihi cha kulipa na ripoti ya kujaza ritani, lakini malipo yanafanyika kwa njia ya TRA.",
 };

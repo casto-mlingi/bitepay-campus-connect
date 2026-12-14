@@ -351,6 +351,7 @@ function SettingsPage() {
                     <Row label="TIN number"><Input value={tin} onChange={(e) => setTin(e.target.value)} placeholder="123-456-789" className="h-11" /></Row>
                     <Row label="VRN number"><Input value={vrn} onChange={(e) => setVrn(e.target.value)} placeholder="40-012345-A" className="h-11" /></Row>
                   </div>
+                  <TaxPaymentNote />
                   <Row label="Receipt email (optional)"><Input type="email" value={receiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} className="h-11" /></Row>
                   <Row label="Business logo on receipt">
                     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
@@ -517,6 +518,20 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
       <div><h2 className="text-lg font-bold">{title}</h2>{hint && <p className="text-sm text-muted-foreground">{hint}</p>}</div>
       {children}
     </section>
+  );
+}
+
+/** Owners often think fiscal receipts pay the tax; they only report sales. */
+function TaxPaymentNote() {
+  return (
+    <div className="rounded-xl border border-sky-200 bg-sky-50 text-sky-950 p-4 text-sm space-y-2">
+      <p className="font-semibold">How tax reaches TRA</p>
+      <ul className="list-disc pl-5 space-y-1.5">
+        <li>The fiscal device (EFD/VFD) sends TRA the details of every sale. It does not send money.</li>
+        <li>The VAT itself is still paid by the business through the VAT return on the TRA system, using a control number.</li>
+        <li>BitePay shows the correct amount to pay and the report to fill in the return, but the payment is made through TRA.</li>
+      </ul>
+    </div>
   );
 }
 

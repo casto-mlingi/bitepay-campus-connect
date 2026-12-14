@@ -504,4 +504,8 @@ export const FR_APP: Record<string, string> = {
   "Customers & wallets": "Clients et portefeuilles",
   "Pricing & stock": "Prix et stock",
   "Staff & shifts": "Personnel et services",
+  "How tax reaches TRA": "Comment la taxe parvient à la TRA",
+  "The fiscal device (EFD/VFD) sends TRA the details of every sale. It does not send money.": "L'appareil fiscal (EFD/VFD) transmet à la TRA les détails de chaque vente. Il n'envoie pas d'argent.",
+  "The VAT itself is still paid by the business through the VAT return on the TRA system, using a control number.": "La TVA elle-même est payée par l'entreprise via la déclaration de TVA sur le système de la TRA, avec un numéro de contrôle.",
+  "BitePay shows the correct amount to pay and the report to fill in the return, but the payment is made through TRA.": "BitePay indique le montant exact à payer et le rapport pour remplir la déclaration, mais le paiement se fait via la TRA.",
 };
