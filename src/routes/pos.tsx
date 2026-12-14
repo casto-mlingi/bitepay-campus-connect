@@ -11,7 +11,7 @@ import { downloadReceipt, printReceipt, printBill, type ReceiptExtras } from "@/
 import { QRScannerModal } from "@/components/qr-scanner-modal";
 import { BarcodeScannerModal } from "@/components/barcode-scanner-modal";
 import { useHardwareScanner } from "@/lib/use-hardware-scanner";
-import { scanBeep } from "@/lib/scan-feedback";
+import { scanBeep, scanErrorBeep } from "@/lib/scan-feedback";
 import { productDepartment, deptLabel } from "@/lib/pack-units";
 import { isRetail, waiterCanTakePayment, waiterWalletOnly } from "@/lib/business-rules";
 import { businessFeatures } from "@/lib/subscription-rules";
@@ -176,14 +176,16 @@ function POS() {
 
   const lineItems = lines.map((l) => ({ product_id: l.product.id, qty: l.qty }));
   const capFor = (id: string) => maxLineQty(availablePlates(id), id, openBills, billId);
-  const addLine = (p: Product) => {
+  const addLine = (p: Product): boolean => {
     const cap = capFor(p.id);
     const have = lines.find((l) => l.product.id === p.id)?.qty ?? 0;
-    if (have + 1 > cap) { showToast(cap <= 0 ? `${p.name} is out of stock` : `Only ${cap} ${p.name} left`); return; }
+    // Out-of-stock items are found but never sold below zero: restock (Inventory → purchase) first.
+    if (have + 1 > cap) { showToast(cap <= 0 ? `${p.name} is out of stock (0 available) — restock it in Inventory first` : `Only ${cap} ${p.name} left`); return false; }
     setLines((prev) => {
       const f = prev.find((l) => l.product.id === p.id);
       return f ? prev.map((l) => l.product.id === p.id ? { ...l, qty: l.qty + 1 } : l) : [...prev, { product: p, qty: 1 }];
     });
+    return true;
   };
   const setLineQty = (id: string, qty: number) => {
     const cap = capFor(id);
@@ -210,8 +212,9 @@ function POS() {
     const code = raw.trim().toLowerCase();
     if (!code) return false;
     const p = codeIndex.get(code);
-    if (!p) { showToast(`No item with barcode ${raw.trim()}`); return false; }
-    addLine(p); return true;
+    if (!p) { showToast(`No item with barcode ${raw.trim()}`); scanErrorBeep(); return false; }
+    if (!addLine(p)) { scanErrorBeep(); return false; }
+    return true;
   };
   useHardwareScanner((code) => { if (!showScanner && scanProduct(code)) { scanBeep(); setItemSearch(""); } }, !showScanner && !showBarcode);
 
@@ -640,7 +643,7 @@ function POS() {
           <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
             <div className="relative">
               <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input value={itemSearch} onChange={(e) => setItemSearch(e.target.value)} aria-label="Find product" onKeyDown={(e) => { if (e.key === "Enter" && itemSearch.trim()) { const code = itemSearch.trim().toLowerCase(); if (codeIndex.has(code)) { e.preventDefault(); scanProduct(itemSearch); scanBeep(); setItemSearch(""); } } }} placeholder={retail ? "Find product, SKU or barcode" : "Find item or scan barcode"} className="pl-10 h-12 text-base" />
+              <Input value={itemSearch} onChange={(e) => setItemSearch(e.target.value)} aria-label="Find product" onKeyDown={(e) => { if (e.key === "Enter" && itemSearch.trim()) { const code = itemSearch.trim().toLowerCase(); if (codeIndex.has(code)) { e.preventDefault(); if (scanProduct(itemSearch)) scanBeep(); setItemSearch(""); } } }} placeholder={retail ? "Find product, SKU or barcode" : "Find item or scan barcode"} className="pl-10 h-12 text-base" />
             </div>
             <Button variant="outline" onClick={() => setShowBarcode(true)} aria-label="Scan item barcode" className="h-12 px-4 text-base font-semibold"><ScanBarcode className="w-5 h-5 sm:mr-2" /><span className="hidden sm:inline">Scan</span></Button>
             <Button variant="outline" onClick={() => setShowTabs(true)} className="h-12 px-4 text-base font-semibold relative">

@@ -48,3 +48,9 @@
 - Kitchen staff log shared cooked pots (cooked-availability derives dish plates from pot portions); extra pots add to open ones instead of replacing them, so rush top-ups never lose remaining portions.
 - Kitchen cooks only via manager pot recipes (no manual pot/raw form) so stock follows official ratios.
 
+- Downloads are scoped per viewer (snapshot-scope.clientView): staff get their owner group's stores, customers their own records and canteen menus, signed-out devices only the store directory and price catalog. pullSnapshot never returns the unscoped snapshot.
+- Passwords and PINs leave the server only as profile-salted `h1:` hashes (secret-hash); every PIN/password check uses secretMatches (accepts legacy plain copies). Uploads keep the stored secret when a device sends a hash marker or nothing, and store new values hashed.
+- Uploads send only rows whose object changed since the last agreed copy (changedRows); the server overlays them on its locked copy (overlayDelta) so every rule still sees a full snapshot. A full upload still runs every 30 minutes as a safety net. Store actions must replace edited rows, never mutate them in place.
+- Unchanged views answer "not modified" by etag; when another business saved (stale revision) and our view is unchanged, the device retries at the new revision instead of merging.
+- The database guard (scripts/phase0-snapshot-performance.sql) checks record preservation with a set EXCEPT, not a nested loop, and writes one version per revision.
+- Shift stock count is a store setting (shift-stock): unset means off for shops/supermarkets and on for food & hospitality. Shops count only items moved on the shift. Autofilled lines carry is_autofilled/autofilled_by/autofilled_at; any edit drops the mark, cashiers autofill only with allow_cashier_count_autofill, and reports label autofilled lines.

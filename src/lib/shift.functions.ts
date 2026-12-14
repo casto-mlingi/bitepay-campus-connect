@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { secretMatches } from "./secret-hash";
 import { shiftTotals, validHandover, transferTotals, shiftEvidence, type FundTransfer } from "./shift-controls";
 import type { Profile, Shift, Order, Transaction, Purchase, Expense, VendorPayment } from "./store";
 export const confirmHandover = createServerFn({ method: "POST" }).inputValidator(z.object({ shift_id: z.string(), evidence: z.string().max(1000000), counted_cash: z.number(), counted_mobile: z.number(), retained_float: z.number(), cash_drop: z.number(), witness_id: z.string(), witness_pin: z.string(), notes: z.string().max(1000).optional() })).handler(async ({ data }) => {
@@ -20,7 +21,7 @@ export const confirmHandover = createServerFn({ method: "POST" }).inputValidator
     if (evidence !== data.evidence) throw new Error("Some shift records are still syncing; wait and confirm again");
     const witness = snap.profiles.find((p) => p.id === data.witness_id && !p.disabled && p.role === "staff");
     const role = witness?.memberships?.find((m) => m.store_id === shift.store_id)?.staff_role ?? (witness?.store_id === shift.store_id ? witness.staff_role : undefined);
-    if (!witness || witness.id === session.uid || !role || role === "waiter" || !witness.staff_pin || witness.staff_pin !== data.witness_pin) throw new Error("A different cashier or manager must confirm with their own PIN");
+    if (!witness || witness.id === session.uid || !role || role === "waiter" || !secretMatches(witness.staff_pin, data.witness_pin, witness.id, "staff_pin")) throw new Error("A different cashier or manager must confirm with their own PIN");
     const outflows = [...snap.purchases.filter((p) => !p.on_credit).map((p) => ({ shift_id: p.shift_id, amount: p.total_cost, method: p.payment_method })), ...snap.expenses.map((p) => ({ shift_id: p.shift_id, amount: p.amount, method: p.payment_method })), ...(snap.vendorPayments ?? [])];
     const totals = shiftTotals(shift.id, shift.opening_float, snap.orders, snap.transactions, outflows);
     const transfers = transferTotals(shift.id, snap.fundTransfers ?? []);

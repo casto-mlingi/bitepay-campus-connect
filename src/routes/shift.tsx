@@ -1,12 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { Boxes, ClipboardCheck, Play, Square, CheckCircle2, ArrowLeftRight, Printer } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Boxes, ClipboardCheck, Play, Square, CheckCircle2, ArrowLeftRight, Printer, Zap } from "lucide-react";
 import { useStore, formatTZS, type Shift, type ShiftStockLine } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { productDepartment } from "@/lib/pack-units";
 import { validHandover } from "@/lib/shift-controls";
+import { isRetail } from "@/lib/business-rules";
+import { stockCountEnabled, canAutofillCount, shiftMovedProductIds, autofillCountLines } from "@/lib/shift-stock";
 import { KitchenDisposalSummary } from "@/components/kitchen-disposal-summary";
 import { disposalSummary } from "@/lib/pot-closure";
 import { useT } from "@/lib/i18n";
@@ -153,33 +155,65 @@ function ShiftPage() {
 }
 
 function StockCount({ onSaved }: { onSaved: (m: string) => void }) {
-  const { products, availablePlates, activeShift, saveShiftStockCount } = useStore();
-  const items = products.filter((p) => !p.archived_at).map((p) => ({ p, expected: availablePlates(p.id) })).filter((x): x is { p: typeof x.p; expected: number } => x.expected !== null);
-  const saved = Object.fromEntries((activeShift?.stock_counts ?? []).map((l) => [l.product_id, l.counted]));
-  const [counts, setCounts] = useState<Record<string, number | undefined>>(saved);
+  const { products, orders, availablePlates, activeShift, saveShiftStockCount, store, currentUser } = useStore();
+  const retail = isRetail(store?.business_type);
+  const enabled = stockCountEnabled(store, retail);
+  const canAutofill = canAutofillCount(store, currentUser?.staff_role);
+  const saved = activeShift?.stock_counts ?? [];
+  const [counts, setCounts] = useState<Record<string, number | undefined>>(() => Object.fromEntries(saved.map((l) => [l.product_id, l.counted])));
+  // Autofill audit marks per product: kept only while the copied number is unchanged.
+  const [marks, setMarks] = useState<Record<string, { by: string; at: number } | undefined>>(() => Object.fromEntries(saved.filter((l) => l.is_autofilled && l.autofilled_by && l.autofilled_at).map((l) => [l.product_id, { by: l.autofilled_by!, at: l.autofilled_at! }])));
   const [q, setQ] = useState("");
-  const [scope, setScope] = useState<"counter" | "all">("counter");
-  if (items.length === 0) return null;
-  const shown = items.filter((x) => (scope === "all" || productDepartment(x.p) !== "food") && x.p.name.toLowerCase().includes(q.toLowerCase()));
-  const save = () => {
-    const lines: ShiftStockLine[] = items.filter((x) => counts[x.p.id] !== undefined).map((x) => ({ product_id: x.p.id, name: x.p.name, expected: x.expected, counted: counts[x.p.id]! }));
-    if (lines.length === 0) return onSaved("Enter at least one counted quantity");
-    saveShiftStockCount(lines); onSaved(`Stock count saved · ${lines.length} item(s)`);
+  const [scope, setScope] = useState<"shift" | "counter" | "all">(retail ? "shift" : "counter");
+  // Shops list only what moved this shift, so a 17,000-item catalog never loads here.
+  const movedIds = useMemo(() => activeShift ? shiftMovedProductIds(activeShift.id, orders) : [], [activeShift, orders]);
+  const items = useMemo(() => {
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const pool = scope === "shift" ? movedIds.map((id) => byId.get(id)).filter((p): p is NonNullable<typeof p> => !!p) : products.filter((p) => !p.archived_at && (scope === "all" || productDepartment(p) !== "food"));
+    return pool.map((p) => ({ p, expected: availablePlates(p.id) })).filter((x): x is { p: typeof x.p; expected: number } => x.expected !== null);
+  }, [products, movedIds, scope, availablePlates]);
+  if (!enabled) return <section className="bg-surface border rounded-2xl p-4"><h2 className="font-bold text-lg flex items-center gap-2"><Boxes className="w-5 h-5 text-primary" /> Stock count</h2><p className="text-sm text-muted-foreground mt-1">Stock count is off for this store — close the shift with the cash drawer count only. The owner can turn it on in Settings.</p></section>;
+  const shown = items.filter((x) => x.p.name.toLowerCase().includes(q.toLowerCase()));
+  const lineFor = (p: { id: string; name: string }, expected: number): ShiftStockLine => {
+    const counted = counts[p.id]!;
+    const mark = marks[p.id];
+    return mark ? { product_id: p.id, name: p.name, expected, counted, is_autofilled: true, autofilled_by: mark.by, autofilled_at: mark.at } : { product_id: p.id, name: p.name, expected, counted };
   };
+  const save = () => {
+    const lines: ShiftStockLine[] = items.filter((x) => counts[x.p.id] !== undefined).map((x) => lineFor(x.p, x.expected));
+    if (lines.length === 0) return onSaved("Enter at least one counted quantity");
+    if (!saveShiftStockCount(lines)) return onSaved("Stock count not saved — autofill needs the manager's permission");
+    onSaved(`Stock count saved · ${lines.length} item(s)`);
+  };
+  const autofill = () => {
+    if (!currentUser || !shown.length) return;
+    if (!window.confirm(`Copy the system quantity into ${shown.length} item(s)? Each line will be marked as autofilled by ${currentUser.full_name}, not physically counted.`)) return;
+    const now = Date.now();
+    const filled = autofillCountLines(shown.map((x) => ({ product_id: x.p.id, name: x.p.name, expected: x.expected })), currentUser.id, now);
+    setCounts((c) => ({ ...c, ...Object.fromEntries(filled.map((l) => [l.product_id, l.counted])) }));
+    setMarks((m) => ({ ...m, ...Object.fromEntries(filled.map((l) => [l.product_id, { by: currentUser.id, at: now }])) }));
+  };
+  const edit = (id: string, value: number | undefined) => {
+    setCounts((c) => ({ ...c, [id]: value }));
+    if (marks[id] && value !== counts[id]) setMarks((m) => ({ ...m, [id]: undefined }));
+  };
+  const scopes = (retail ? [["shift", "Sold this shift"], ["counter", "Drinks & counter items"]] : [["shift", "Sold this shift"], ["counter", "Drinks & counter items"], ["all", "All items"]]) as [typeof scope, string][];
   return (
     <section className="bg-surface border rounded-2xl p-4">
       <h2 className="font-bold text-lg flex items-center gap-2"><Boxes className="w-5 h-5 text-primary" /> Stock count</h2>
       <p className="text-xs text-muted-foreground">Count items on the shelf. Differences appear on the handover report.</p>
       <Input placeholder="Search item…" value={q} onChange={(e) => setQ(e.target.value)} className="mt-3" />
-      <div className="mt-3 flex gap-2">{([["counter", "Drinks & counter items"], ["all", "All items"]] as const).map(([k, l]) => <button key={k} type="button" onClick={() => setScope(k)} className={`h-10 px-4 rounded-full text-sm font-semibold border ${scope === k ? "bg-foreground text-background border-foreground" : "bg-surface border-border"}`}>{l}</button>)}</div>
-      {shown.length === 0 && <p className="mt-3 text-sm text-muted-foreground">No items in this view.</p>}
+      <div className="mt-3 flex flex-wrap gap-2">{scopes.map(([k, l]) => <button key={k} type="button" onClick={() => setScope(k)} className={`h-10 px-4 rounded-full text-sm font-semibold border ${scope === k ? "bg-foreground text-background border-foreground" : "bg-surface border-border"}`}>{l}</button>)}</div>
+      {canAutofill && shown.length > 0 && <Button type="button" variant="outline" onClick={autofill} className="w-full mt-3 h-11"><Zap className="w-4 h-4 mr-2" />Autofill System Quantity</Button>}
+      {shown.length === 0 && <p className="mt-3 text-sm text-muted-foreground">{scope === "shift" ? "Nothing sold on this shift yet." : "No items in this view."}</p>}
       <ul className="mt-3 divide-y max-h-96 overflow-y-auto">
-        {shown.map(({ p, expected }) => { const c = counts[p.id]; const diff = c === undefined ? null : c - expected; return (
+        {shown.slice(0, 200).map(({ p, expected }) => { const c = counts[p.id]; const diff = c === undefined ? null : c - expected; return (
           <li key={p.id} className="flex items-center gap-3 py-2">
-            <div className="flex-1 min-w-0"><div className="font-medium truncate">{p.name}</div><div className="text-xs text-muted-foreground">System: {expected}{diff !== null && <span className={diff === 0 ? " text-success" : " text-destructive font-semibold"}> · {diff === 0 ? "OK" : diff > 0 ? `+${diff}` : diff}</span>}</div></div>
-            <Input aria-label={`${p.name} counted`} inputMode="numeric" type="number" min={0} className="w-24 h-11" placeholder="Count" value={c ?? ""} onChange={(e) => setCounts({ ...counts, [p.id]: e.target.value === "" ? undefined : Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
+            <div className="flex-1 min-w-0"><div className="font-medium truncate">{p.name}</div><div className="text-xs text-muted-foreground">System: {expected}{diff !== null && <span className={diff === 0 ? " text-success" : " text-destructive font-semibold"}> · {diff === 0 ? "OK" : diff > 0 ? `+${diff}` : diff}</span>}{marks[p.id] && <span className="ml-1 font-semibold text-amber-700">· Autofilled</span>}</div></div>
+            <Input aria-label={`${p.name} counted`} inputMode="numeric" type="number" min={0} className="w-24 h-11" placeholder="Count" value={c ?? ""} onChange={(e) => edit(p.id, e.target.value === "" ? undefined : Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
           </li>); })}
       </ul>
+      {shown.length > 200 && <p className="text-xs text-muted-foreground mt-2">Showing 200 of {shown.length.toLocaleString()} — search to find an item.</p>}
       <Button onClick={save} className="w-full mt-3 h-11">Save stock count</Button>
       {activeShift?.stock_counted_at && <p className="text-xs text-muted-foreground mt-2">Last saved {new Date(activeShift.stock_counted_at).toLocaleTimeString()}</p>}
     </section>
@@ -219,8 +253,8 @@ function ShiftReport({ shift, onClose }: { shift: Shift; onClose: () => void }) 
   const kitchen = disposalSummary(cookedCommodityBatches, cookedCommodityUsages, shift.opened_at, (shift.closed_at ?? Date.now()) + 1);
   const fields: [string, number][] = [["Starting drawer cash", shift.opening_float], ["Expected cash", shift.expected_cash ?? (shift.counted_cash ?? 0) - (shift.cash_variance ?? 0)], ["Counted cash", shift.counted_cash ?? 0], ["Shortage / surplus", shift.cash_variance ?? 0], ["Float left in drawer", shift.retained_float ?? 0], ["Handed to manager / safe", shift.cash_drop ?? 0], ["Expected mobile", shift.expected_mobile ?? (shift.counted_mobile ?? 0) - (shift.mobile_variance ?? 0)], ["Counted mobile", shift.counted_mobile ?? 0], ["Mobile difference", shift.mobile_variance ?? 0]];
   const stock = shift.stock_counts ?? [];
-  const print = () => { const w = window.open("", "_blank"); if (!w) return; const text = ["BitePay — Shift handover", shift.id, `Cashier: ${shift.cashier_name}`, `Receiver: ${shift.witness_name ?? "Legacy report — no witness"}`, `Closed: ${new Date(shift.closed_at ?? 0).toLocaleString()}`, ...fields.map(([label, value]) => `${label}: ${value.toLocaleString()}`), ...kitchen.map((s) => `${t("Kitchen closure summary")}: ${t("Wastage")} ${s.waste} ${s.unit}; ${t("Safe Carry-Over")} ${s.carry} ${s.unit}`), ...(stock.length ? ["Stock count (counted/system, difference):", ...stock.map((l) => `${l.name}: ${l.counted}/${l.expected} (${l.counted - l.expected})${l.disposition ? ` — ${lossText(l)}` : ""}`)] : []), shift.notes ?? ""].join("\n"); w.document.title = "BitePay Shift Handover"; const pre = w.document.createElement("pre"); pre.textContent = text; w.document.body.appendChild(pre); w.print(); };
-  return <div className="fixed inset-0 z-50 bg-foreground/50 flex items-center justify-center p-4"><section role="dialog" aria-label="Shift handover report" className="bg-background border rounded-lg p-5 w-full max-w-lg max-h-[85dvh] overflow-y-auto"><h2 className="font-bold text-xl">Shift handover report</h2><p className="text-sm text-muted-foreground break-all">{shift.id}</p><p className="mt-3 text-sm">Cashier: {shift.cashier_name}<br />Receiver: {shift.witness_name ?? "Not recorded"}</p><dl className="mt-4 space-y-2">{fields.map(([label, value]) => <div key={label} className="flex justify-between gap-4 text-sm"><dt>{label}</dt><dd className={value < 0 ? "text-destructive font-bold" : "font-semibold"}>{value.toLocaleString()}</dd></div>)}</dl>{shift.notes && <p className="mt-3 text-sm">{shift.notes}</p>}{stock.length > 0 && <div className="mt-4 border-t pt-3"><h3 className="font-semibold text-sm">Stock count</h3><dl className="mt-2 space-y-1">{stock.map((l) => <div key={l.product_id} className="flex flex-wrap justify-between gap-x-4 text-sm"><dt>{l.name} <span className="text-muted-foreground">({l.counted}/{l.expected})</span></dt><dd className={l.counted - l.expected < 0 ? "text-destructive font-bold" : "font-semibold"}>{l.counted - l.expected}</dd>{l.disposition && <p className="basis-full text-xs text-muted-foreground">{lossText(l)}</p>}</div>)}</dl></div>}<KitchenDisposalSummary from={shift.opened_at} until={(shift.closed_at ?? Date.now()) + 1} /><div className="mt-5 flex gap-2"><Button onClick={print}><Printer className="w-4 h-4 mr-2" />Print report</Button><Button variant="outline" onClick={onClose}>Close</Button></div></section></div>;
+  const print = () => { const w = window.open("", "_blank"); if (!w) return; const text = ["BitePay — Shift handover", shift.id, `Cashier: ${shift.cashier_name}`, `Receiver: ${shift.witness_name ?? "Legacy report — no witness"}`, `Closed: ${new Date(shift.closed_at ?? 0).toLocaleString()}`, ...fields.map(([label, value]) => `${label}: ${value.toLocaleString()}`), ...kitchen.map((s) => `${t("Kitchen closure summary")}: ${t("Wastage")} ${s.waste} ${s.unit}; ${t("Safe Carry-Over")} ${s.carry} ${s.unit}`), ...(stock.length ? ["Stock count (counted/system, difference):", ...stock.map((l) => `${l.name}: ${l.counted}/${l.expected} (${l.counted - l.expected})${l.is_autofilled ? " [AUTOFILLED, not counted]" : ""}${l.disposition ? ` — ${lossText(l)}` : ""}`)] : []), shift.notes ?? ""].join("\n"); w.document.title = "BitePay Shift Handover"; const pre = w.document.createElement("pre"); pre.textContent = text; w.document.body.appendChild(pre); w.print(); };
+  return <div className="fixed inset-0 z-50 bg-foreground/50 flex items-center justify-center p-4"><section role="dialog" aria-label="Shift handover report" className="bg-background border rounded-lg p-5 w-full max-w-lg max-h-[85dvh] overflow-y-auto"><h2 className="font-bold text-xl">Shift handover report</h2><p className="text-sm text-muted-foreground break-all">{shift.id}</p><p className="mt-3 text-sm">Cashier: {shift.cashier_name}<br />Receiver: {shift.witness_name ?? "Not recorded"}</p><dl className="mt-4 space-y-2">{fields.map(([label, value]) => <div key={label} className="flex justify-between gap-4 text-sm"><dt>{label}</dt><dd className={value < 0 ? "text-destructive font-bold" : "font-semibold"}>{value.toLocaleString()}</dd></div>)}</dl>{shift.notes && <p className="mt-3 text-sm">{shift.notes}</p>}{stock.length > 0 && <div className="mt-4 border-t pt-3"><h3 className="font-semibold text-sm">Stock count</h3><dl className="mt-2 space-y-1">{stock.map((l) => <div key={l.product_id} className="flex flex-wrap justify-between gap-x-4 text-sm"><dt>{l.name} <span className="text-muted-foreground">({l.counted}/{l.expected})</span>{l.is_autofilled && <span className="ml-1 text-xs font-semibold text-amber-700">Autofilled</span>}</dt><dd className={l.counted - l.expected < 0 ? "text-destructive font-bold" : "font-semibold"}>{l.counted - l.expected}</dd>{l.disposition && <p className="basis-full text-xs text-muted-foreground">{lossText(l)}</p>}</div>)}</dl></div>}<KitchenDisposalSummary from={shift.opened_at} until={(shift.closed_at ?? Date.now()) + 1} /><div className="mt-5 flex gap-2"><Button onClick={print}><Printer className="w-4 h-4 mr-2" />Print report</Button><Button variant="outline" onClick={onClose}>Close</Button></div></section></div>;
 }
 
 function lossText(l: ShiftStockLine) {

@@ -1,6 +1,7 @@
 import { validateCommercial, validateBillingRecord, mergeBillingRecord, type BillingRecord } from "./commercial";
 import { ownerPackage, storeCreationReason, type PlanStore } from "./subscription-rules";
 import { validatePotSnapshot } from "./pot-snapshot-safety";
+import { mergeIncomingSecrets } from "./secret-hash";
 export type SnapshotData = Record<string, unknown>;
 
 export function isLocalSyncHost(host: string): boolean {
@@ -81,11 +82,13 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
           : field === "profiles" ? r.id === userId || storeIds.has(String(r.store_id))
           : authorizedStores.has(String(r.store_id));
         if (allowed(row) && (!existing || allowed(existing))) {
-          const next = field === "stores" && existing && row.customer_debt_limit == null
+          const base = field === "stores" && existing && row.customer_debt_limit == null
             ? { ...row, customer_debt_limit: existing.customer_debt_limit }
             : field === "profiles" && existing
             ? { ...row, role: existing.role, store_id: existing.store_id, memberships: existing.memberships, staff_role: existing.staff_role }
             : row;
+          // Devices hold only hash markers; a missing or hashed secret keeps the stored one, a new value is stored hashed.
+          const next = field === "profiles" ? mergeIncomingSecrets(existing, base) : base;
           if (field === "profiles" && existing?.wallet_anchors) next.wallet_anchors = { ...(row.wallet_anchors ?? {}), ...existing.wallet_anchors };
           if (field === "stores" && existing && row.loyalty_percentage == null) next.loyalty_percentage = existing.loyalty_percentage;
           if (field === "stores" && existing) { next.subscription = existing.subscription; next.owner_user_id = existing.owner_user_id; }
