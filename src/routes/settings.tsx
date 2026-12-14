@@ -14,7 +14,7 @@ import { getCardBilling, changeCardPlan, openCardPortal } from "@/lib/payments.f
 import { getPaddleEnvironment, cardPaymentsConfigured, openCardCheckout } from "@/lib/paddle";
 import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, Save, Store as StoreIcon, Sparkles, ArrowUpRight, Clock, Smartphone, X, CheckCircle2 } from "lucide-react";
+import { Settings as SettingsIcon, Save, Store as StoreIcon, Sparkles, ArrowUpRight, Clock, Smartphone, X, CheckCircle2, ReceiptText, Users, Bike, Tag, UserCog, ChefHat } from "lucide-react";
 import { useStore, PLAN_LABEL, PLAN_PRICE, PLAN_FEATURES, BILLING_LIPA, formatTZS, type SubscriptionPlan } from "@/lib/store";
 import { ownerPackage, STORE_LIMIT, PAID_PLANS, businessFeatures } from "@/lib/subscription-rules";
 import { StaffShell } from "@/components/staff-shell";
@@ -45,6 +45,8 @@ function SettingsPage() {
   const { currentUser, sessionReady, store, can, updateStore, subscriptionDaysLeft, submitSubscriptionPayment, subscriptionPayments, stores, sync, commercial } = useStore();
   const navigate = useNavigate();
   const [toast, setToast] = useState("");
+  const [group, setGroup] = useState("profile");
+  useEffect(() => { const h = window.location.hash.slice(1); if (h) setGroup(h); }, []);
   const [showPlans, setShowPlans] = useState(false);
   const [payPlan, setPayPlan] = useState<SubscriptionPlan | null>(null);
   const [card, setCard] = useState<CardBilling>(null);
@@ -193,16 +195,37 @@ function SettingsPage() {
 
   const pendingPayment = subscriptionPayments.find((x) => x.store_id === store?.id && x.status === "pending");
 
-  return (
-    <StaffShell active="settings">
-      {isOwner && <div className="mb-4 rounded-xl overflow-hidden empty:hidden"><PaymentTestModeBanner /></div>}
-      <div className="mb-6">
-        <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2"><SettingsIcon className="w-7 h-7 text-primary" /> Store settings</h1>
-        <p className="text-muted-foreground">{can("settings.manage") ? "Store profile and payment settings" : "Customer debt limit"}</p>
-      </div>
 
+  // Settings grouped by what they control; owners switch groups, supervisors see only customer credit.
+  const groups = [
+    { key: "profile", label: "Store profile", icon: StoreIcon },
+    { key: "receipts", label: "Receipts & tax", icon: ReceiptText },
+    { key: "payments", label: "Payments", icon: Smartphone },
+    { key: "customers", label: "Customers & wallets", icon: Users },
+    { key: "delivery", label: "Online orders", icon: Bike },
+    { key: "pricing", label: "Pricing & stock", icon: Tag },
+    { key: "staff", label: "Staff & shifts", icon: UserCog },
+    { key: "kitchen", label: "Kitchen", icon: ChefHat },
+    ...(sub ? [{ key: "plan", label: "Subscription", icon: Sparkles }] : []),
+  ] as const;
+  const openGroup = (key: string) => {
+    setGroup(key);
+    try { window.history.replaceState(null, "", `#${key}`); } catch { /* sandboxed */ }
+  };
+  const customerFields = (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Row label="Customer debt limit (TZS)"><Input aria-label="Customer debt limit" type="number" min={0} step={1} inputMode="numeric" value={debtLimit || ""} placeholder="0 — disabled" onChange={(e) => setDebtLimit(Math.max(0, Math.round(Number(e.target.value) || 0)))} className="h-11" /></Row>
+      <Row label="Customer loyalty reward (%)"><Input aria-label="Customer loyalty reward" type="number" min={0} max={100} step="0.01" inputMode="decimal" value={loyalty} onChange={(e) => setLoyalty(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} className="h-11" /><Hint>Paid back to the wallet on every wallet purchase. 0% — no loyalty rewards.</Hint></Row>
+    </div>
+  );
+  const moduleRow = ({ moduleKey, title, hint, value, onChange }: { moduleKey: "kitchen" | "prepaidWallet"; title: string; hint: string; value: boolean; onChange: (v: boolean) => void }) => {
+    const avail = moduleAvailable(moduleKey, store, account.plan);
+    return <ToggleRow id={`module-${moduleKey}`} title={title} hint={avail.available ? hint : avail.reason ?? hint} checked={avail.available && value} disabled={!avail.available} onChange={onChange} />;
+  };
+  const subscriptionCard = (
+    <>
       {sub && can("settings.manage") && (
-        <div className="max-w-2xl mb-6 bg-gradient-to-br from-primary to-warning text-primary-foreground rounded-2xl p-6 shadow-lg">
+        <div className="bg-gradient-to-br from-primary to-warning text-primary-foreground rounded-2xl p-6 shadow-lg">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider opacity-90"><Sparkles className="w-4 h-4" /> Subscription</div>
           <div className="mt-2 flex items-end justify-between gap-4 flex-wrap">
             <div>
@@ -259,150 +282,192 @@ function SettingsPage() {
         </div>
       )}
 
-      {hasBuffet(store?.business_type) && <div className="mb-4"><BuffetRatesCard /></div>}
-      <form onSubmit={save} className="max-w-2xl min-w-0 bg-surface border rounded-2xl p-4 sm:p-6 space-y-4">
-        <Row label="Customer debt limit (TZS)"><Input aria-label="Customer debt limit" type="number" min={0} step={1} inputMode="numeric" value={debtLimit || ""} placeholder="0 — disabled" onChange={(e) => setDebtLimit(Math.max(0, Math.round(Number(e.target.value) || 0)))} className="h-12" /></Row>
-        <Row label="Customer loyalty reward (%)"><Input aria-label="Customer loyalty reward" type="number" min={0} max={100} step="0.01" inputMode="decimal" value={loyalty} onChange={(e) => setLoyalty(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} className="h-12" /><span className="text-xs text-muted-foreground">0% — no loyalty rewards</span></Row>
-        {can("settings.manage") && <>
-        <h2 className="font-bold">Pricing & margins</h2>
-        {retail ? <Row label="Target retail markup (%)"><Input aria-label="Target retail markup (%)" type="number" min={0} max={100} step="0.5" inputMode="decimal" value={markup} onChange={(e) => setMarkup(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} className="h-12" /><span className="text-xs text-muted-foreground">Suggests a new selling price when purchase cost changes</span></Row> : <>
-        <Row label="Target food margin (%)"><Input aria-label="Target food margin (%)" type="number" min={0} max={100} step="0.5" inputMode="decimal" value={foodMargin} onChange={(e) => setFoodMargin(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} className="h-12" /><span className="text-xs text-muted-foreground">Dishes below this show as squeezed</span></Row>
-        <Row label="Minimum margin floor (%)"><Input aria-label="Minimum margin floor (%)" type="number" min={0} max={100} step="0.5" inputMode="decimal" value={foodFloor} onChange={(e) => setFoodFloor(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} className="h-12" /><span className="text-xs text-muted-foreground">Dishes below this show a red alert</span></Row>
-        </>}
-        <div className="flex items-center gap-2 mb-1"><StoreIcon className="w-5 h-5 text-primary" /><h2 className="font-bold">Profile</h2></div>
-        <Row label="Store name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Row>
-        <Row label="Business type">
-          <Select value={businessType} onValueChange={(v) => setBusinessType(v as BusinessType)}>
-            <SelectTrigger aria-label="Business type"><span>{BUSINESS_LABELS[businessType] ?? BUSINESS_LABELS[store?.business_type ?? "canteen"]}</span></SelectTrigger>
-            <SelectContent>{BUSINESS_GROUPS.map((g) => <SelectGroup key={g.label}><SelectLabel>{g.label}</SelectLabel>{g.types.map((t) => <SelectItem key={t} value={t}>{BUSINESS_LABELS[t]}</SelectItem>)}</SelectGroup>)}</SelectContent>
-          </Select>
-        </Row>
-        <Row label="Location"><Input value={location} onChange={(e) => setLocation(e.target.value)} /></Row>
-        <Row label="Contact phone"><Input value={contact} onChange={(e) => setContact(e.target.value)} /></Row>
-        <h2 className="font-bold pt-2">Receipt details</h2>
-        <Row label="Receipt printer paper">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {([["80", "80mm (3-inch)", "Desktop thermal printer"], ["58", "58mm (2-inch)", "Handheld POS / Bluetooth printer"]] as const).map(([v, l, d]) => (
-              <button key={v} type="button" onClick={() => setPaper(v)} aria-pressed={paper === v} className={`rounded-lg border p-3 text-left min-h-12 ${paper === v ? "border-primary bg-primary/10" : "bg-card"}`}>
-                <div className="font-semibold">{l}</div><div className="text-xs text-muted-foreground">{d}</div>
-              </button>
-            ))}
-          </div>
-        </Row>
-        <Row label="Receipt email (optional)"><Input type="email" value={receiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} /></Row>
-        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
-          <Row label="TIN number"><Input value={tin} onChange={(e) => setTin(e.target.value)} placeholder="123-456-789" /></Row>
-          <Row label="VRN number"><Input value={vrn} onChange={(e) => setVrn(e.target.value)} placeholder="40-012345-A" /></Row>
-        </div>
-        <Row label="Business logo on receipt">
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
-            {receiptLogo && <img src={receiptLogo} alt="Receipt logo" className="h-14 w-14 shrink-0 object-contain rounded border bg-card" />}
-            <Input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setReceiptLogo(await shrinkLogo(f)); }} />
-            {receiptLogo && <Button type="button" variant="outline" size="sm" className="col-start-2 justify-self-start" onClick={() => setReceiptLogo("")}>Remove</Button>}
-          </div>
-        </Row>
-        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
-          <Row label="Currency"><Input value={currency} onChange={(e) => setCurrency(e.target.value)} /></Row>
-          <Row label="Low-balance nudge"><Input type="number" value={low} onChange={(e) => setLow(Number(e.target.value) || 0)} /></Row>
-        </div>
-        <div className="p-3 rounded-lg border">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-            <div>
-              <div className="font-semibold text-sm">Extra charge (%)</div>
-              <div className="text-xs text-muted-foreground">Added on top of the customer's basket at checkout. Set <b>0</b> to charge the full item amount only.</div>
-            </div>
-            <Input type="number" min={0} max={100} step="0.01" value={serviceRate}
-              onChange={(e) => setServiceRate(Number(e.target.value) || 0)} className="w-20 sm:w-24 shrink-0 text-right" />
-          </div>
-        </div>
-        {can("settings.manage") && <div className="rounded-lg border p-3 space-y-3">
-          <div><div className="font-semibold text-sm">Modules</div><div className="text-xs text-muted-foreground">Switch off what this store does not use. Switched-off modules disappear from menus and reports; no records are deleted.</div></div>
-          {([
-            ["kitchen", "Kitchen & recipes", "Kitchen screen, pot recipes, production, menu requests and the Kitchen staff role.", kitchenModule, setKitchenModule],
-            ["prepaidWallet", "Customer prepaid wallets & Top-ups", "Customers keep money on a wallet and pay from it. Off: customer credit and debt still work.", walletModule, setWalletModule],
-          ] as const).map(([key, title, hint, value, setValue]) => {
-            const avail = moduleAvailable(key, store, account.plan);
-            return (
-              <div key={key} className="flex items-center justify-between gap-3">
-                <Label htmlFor={`module-${key}`} className="grid gap-1"><span>{title}</span><span className="text-xs font-normal text-muted-foreground">{avail.available ? hint : avail.reason}</span></Label>
-                <Switch id={`module-${key}`} checked={avail.available && value} disabled={!avail.available} onCheckedChange={setValue} />
-              </div>
-            );
-          })}
-        </div>}
-        <div className="flex items-center justify-between gap-3 border rounded-lg p-3">
-          <Label htmlFor="grn-vat-inclusive" className="grid gap-1"><span>Supplier invoices include VAT</span><span className="text-xs font-normal text-muted-foreground">Default for receiving goods (GRN). On: invoice prices already include VAT 18%. Off: VAT 18% is added on top. Each GRN can still change it.</span></Label>
-          <Switch id="grn-vat-inclusive" checked={grnVatInclusive} onCheckedChange={setGrnVatInclusive} />
-        </div>
-        <div className="flex items-center justify-between gap-3 border rounded-lg p-3">
-          <Label htmlFor="shift-stock-count" className="grid gap-1"><span>Enable Shift Stock Count</span><span className="text-xs font-normal text-muted-foreground">Off: cashiers close a shift with the cash drawer count only. On: they also count stock — shops see only the items sold during that shift.</span></Label>
-          <Switch id="shift-stock-count" checked={shiftCount} onCheckedChange={setShiftCount} />
-        </div>
-        {shiftCount && <div className="flex items-center justify-between gap-3 border rounded-lg p-3">
-          <Label htmlFor="cashier-autofill" className="grid gap-1"><span>Allow Cashiers to Autofill Shift Count</span><span className="text-xs font-normal text-muted-foreground">Lets cashiers copy the system quantity into the count. Every copied line is marked with who did it and when. Supervisors and owners can always autofill.</span></Label>
-          <Switch id="cashier-autofill" checked={cashierAutofill} onCheckedChange={setCashierAutofill} />
-        </div>}
-        {!retail && <><div className="flex items-center justify-between gap-3 border rounded-lg p-3">
-          <Label htmlFor="safe-carry" className="grid gap-1"><span>Allow Safe Carry-Over</span><span className="text-xs font-normal text-muted-foreground">Off: closed pot leftovers are wastage. On: safely stored portions may return next day after a food safety check.</span></Label>
-          <Switch id="safe-carry" checked={carryOver} onCheckedChange={setCarryOver} />
-        </div><div className="p-3 rounded-lg border">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-            <div>
-              <div className="font-semibold text-sm">Delivery cost</div>
-              <div className="text-xs text-muted-foreground">Flat fee shown to the customer when they choose <b>Delivery</b> at checkout. Set <b>0</b> for free delivery.</div>
-            </div>
-            <Input type="number" min={0} step="any" value={deliveryFee}
-              onChange={(e) => setDeliveryFee(Number(e.target.value) || 0)} className="w-20 sm:w-28 shrink-0 text-right" />
-          </div>
-        </div>
-        <div className="p-3 rounded-lg border">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-            <div>
-              <div className="font-semibold text-sm">Staff commission (%)</div>
-              <div className="text-xs text-muted-foreground">Default share of the sales value each staff member handled. Override per member in <b>Team → Performance</b>. Set <b>0</b> to disable commissions.</div>
-            </div>
-            <Input type="number" min={0} max={100} step="0.01" value={commissionRate}
-              onChange={(e) => setCommissionRate(Number(e.target.value) || 0)} className="w-20 sm:w-24 shrink-0 text-right" />
-          </div>
-        </div>
-        <label className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3 rounded-lg border cursor-pointer">
-          <div>
-            <div className="font-semibold text-sm">Waiter tables &amp; sections</div>
-            <div className="text-xs text-muted-foreground">Credit each sale to the waiter serving that table. Assign tables in <b>Tables</b>. Off = sales are credited to whoever rings them up.</div>
-          </div>
-          <input type="checkbox" checked={waiterTables} onChange={(e) => setWaiterTables(e.target.checked)} className="w-5 h-5 accent-primary" />
-        </label>
-        <div className="p-3 rounded-lg border space-y-2">
-          <div className="font-semibold text-sm">Waiter payments</div>
-          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Waiter payments">
-            {([["none", "Save bill only", "Cashier takes every payment"], ["wallet", "Wallet only", "Scan customer QR; no cash, no debt"], ["all", "All payments", "Wallet, cash and Lipa Namba"]] as const).map(([value, label, hint]) => (
-              <label key={value} className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer ${waiterPay === value ? "border-primary bg-primary/5" : ""}`}>
-                <input type="radio" name="waiter-pay" checked={waiterPay === value} onChange={() => setWaiterPay(value)} className="mt-0.5 w-4 h-4 accent-primary" />
-                <span><span className="block text-sm font-medium">{label}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
-              </label>
-            ))}
-          </div>
-        </div>
-        </>}<label className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3 rounded-lg border cursor-pointer">
-          <div>
-            <div className="font-semibold text-sm">Mobile Money (Lipa Namba) tender</div>
-            <div className="text-xs text-muted-foreground">Enable mobile-money as a POS tender option.</div>
-          </div>
-          <input type="checkbox" checked={mobile} onChange={(e) => setMobile(e.target.checked)} className="w-5 h-5 accent-primary" />
-        </label>
-        </>}
-        <Button type="submit" className="w-full h-11 rounded-xl"><Save className="w-4 h-4 mr-2" /> Save settings</Button>
-      </form>
+    </>
+  );
 
-      {store && can("settings.manage") && <DeliverySettingsCard key={store.id} store={store} />}
-      {store && can("settings.manage") && <LipaNumbersManager value={store.lipa_numbers} onSave={(list) => updateStore({ lipa_numbers: list })} />}
-      {store && can("settings.manage") && <SelcomSettingsCard storeId={store.id} />}
+  return (
+    <StaffShell active="settings">
+      {isOwner && <div className="mb-4 rounded-xl overflow-hidden empty:hidden"><PaymentTestModeBanner /></div>}
+      <div className="mb-6">
+        <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2"><SettingsIcon className="w-7 h-7 text-primary" /> Store settings</h1>
+        <p className="text-muted-foreground">{can("settings.manage") ? "Store profile and payment settings" : "Customer debt limit"}</p>
+      </div>
 
-      {store && can("settings.manage") && (
-        <Link to="/gateway" className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border bg-card p-4 hover:bg-muted">
-          <span className="flex items-center gap-3 min-w-0"><Smartphone className="w-5 h-5 text-primary shrink-0" /><span className="min-w-0 break-words"><b>BytePay Gateway</b><br /><span className="text-sm text-muted-foreground">Confirm mobile money payments automatically from a counter phone</span></span></span>
-          <ArrowUpRight className="w-4 h-4" />
-        </Link>
+      {!isOwner ? (
+        <form onSubmit={save} className="max-w-3xl">
+          <Section title="Customers & wallets" hint="Credit and rewards for customers of this store.">
+            {customerFields}
+          </Section>
+          <SaveBar />
+        </form>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8 items-start">
+          <nav aria-label="Settings sections" className="min-w-0 lg:sticky lg:top-36">
+            <div className="-mx-3 px-3 flex gap-2 overflow-x-auto pb-1 md:mx-0 md:px-0 md:flex-wrap lg:flex-col lg:gap-1 lg:overflow-visible [scrollbar-width:none]">
+              {groups.map((g) => (
+                <button key={g.key} type="button" onClick={() => openGroup(g.key)} aria-current={group === g.key ? "page" : undefined}
+                  className={`shrink-0 inline-flex items-center gap-2 h-10 px-3.5 rounded-full lg:rounded-lg border lg:border-transparent text-sm font-semibold text-left whitespace-nowrap transition-colors ${group === g.key ? "bg-primary text-primary-foreground border-primary lg:bg-primary/10 lg:text-primary" : "bg-card text-muted-foreground hover:text-foreground lg:bg-transparent lg:hover:bg-muted"}`}>
+                  <g.icon className="w-4 h-4 shrink-0" />{g.label}
+                </button>
+              ))}
+            </div>
+          </nav>
+
+          <div className="min-w-0 max-w-3xl w-full">
+            {group === "profile" && (
+              <form onSubmit={save}>
+                <Section title="Store profile" hint="How the store appears to staff and customers.">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Row label="Store name"><Input value={name} onChange={(e) => setName(e.target.value)} className="h-11" /></Row>
+                    <Row label="Business type">
+                      <Select value={businessType} onValueChange={(v) => setBusinessType(v as BusinessType)}>
+                        <SelectTrigger aria-label="Business type" className="h-11"><span className="truncate">{BUSINESS_LABELS[businessType] ?? BUSINESS_LABELS[store?.business_type ?? "canteen"]}</span></SelectTrigger>
+                        <SelectContent>{BUSINESS_GROUPS.map((g) => <SelectGroup key={g.label}><SelectLabel>{g.label}</SelectLabel>{g.types.map((t) => <SelectItem key={t} value={t}>{BUSINESS_LABELS[t]}</SelectItem>)}</SelectGroup>)}</SelectContent>
+                      </Select>
+                    </Row>
+                    <Row label="Location"><Input value={location} onChange={(e) => setLocation(e.target.value)} className="h-11" /></Row>
+                    <Row label="Contact phone"><Input value={contact} onChange={(e) => setContact(e.target.value)} inputMode="tel" className="h-11" /></Row>
+                    <Row label="Currency"><Input value={currency} onChange={(e) => setCurrency(e.target.value)} className="h-11" /></Row>
+                    <Row label="Low-balance nudge"><Input type="number" inputMode="numeric" value={low} onChange={(e) => setLow(Number(e.target.value) || 0)} className="h-11" /><Hint>Customers are reminded to top up below this wallet balance.</Hint></Row>
+                  </div>
+                </Section>
+                <SaveBar />
+              </form>
+            )}
+
+            {group === "receipts" && (
+              <form onSubmit={save}>
+                <Section title="Receipts & tax" hint="Printed on every receipt.">
+                  <Row label="Receipt printer paper">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {([["80", "80mm (3-inch)", "Desktop thermal printer"], ["58", "58mm (2-inch)", "Handheld POS / Bluetooth printer"]] as const).map(([v, l, d]) => (
+                        <button key={v} type="button" onClick={() => setPaper(v)} aria-pressed={paper === v} className={`rounded-lg border p-3 text-left min-h-12 ${paper === v ? "border-primary bg-primary/10" : "bg-card"}`}>
+                          <div className="font-semibold">{l}</div><div className="text-xs text-muted-foreground">{d}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </Row>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Row label="TIN number"><Input value={tin} onChange={(e) => setTin(e.target.value)} placeholder="123-456-789" className="h-11" /></Row>
+                    <Row label="VRN number"><Input value={vrn} onChange={(e) => setVrn(e.target.value)} placeholder="40-012345-A" className="h-11" /></Row>
+                  </div>
+                  <Row label="Receipt email (optional)"><Input type="email" value={receiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} className="h-11" /></Row>
+                  <Row label="Business logo on receipt">
+                    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+                      {receiptLogo && <img src={receiptLogo} alt="Receipt logo" className="h-14 w-14 shrink-0 object-contain rounded border bg-card" />}
+                      <Input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setReceiptLogo(await shrinkLogo(f)); }} />
+                      {receiptLogo && <Button type="button" variant="outline" size="sm" className="col-start-2 justify-self-start" onClick={() => setReceiptLogo("")}>Remove</Button>}
+                    </div>
+                  </Row>
+                </Section>
+                <SaveBar />
+              </form>
+            )}
+
+            {group === "payments" && (
+              <>
+                <form onSubmit={save}>
+                  <Section title="Payments" hint="How customers pay at the counter.">
+                    <ToggleRow id="mobile-tender" title="Mobile Money (Lipa Namba) tender" hint="Enable mobile-money as a POS tender option." checked={mobile} onChange={setMobile} />
+                  </Section>
+                  <SaveBar />
+                </form>
+                <div className="mt-4 grid gap-4 [&>*]:mt-0 [&>*]:max-w-none">
+                  {store && <LipaNumbersManager value={store.lipa_numbers} onSave={(list) => updateStore({ lipa_numbers: list })} />}
+                  {store && (
+                    <Link to="/gateway" className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border bg-card p-4 hover:bg-muted">
+                      <span className="flex items-center gap-3 min-w-0"><Smartphone className="w-5 h-5 text-primary shrink-0" /><span className="min-w-0 break-words"><b>BytePay Gateway</b><br /><span className="text-sm text-muted-foreground">Confirm mobile money payments automatically from a counter phone</span></span></span>
+                      <ArrowUpRight className="w-4 h-4" />
+                    </Link>
+                  )}
+                  {store && <SelcomSettingsCard storeId={store.id} />}
+                </div>
+              </>
+            )}
+
+            {group === "customers" && (
+              <form onSubmit={save}>
+                <Section title="Customers & wallets" hint="Credit, rewards and prepaid wallets.">
+                  {customerFields}
+                  {!retail && <NumberRow title="Extra charge (%)" hint={<>Added on top of the customer's basket at menu checkout. Set <b>0</b> to charge the full item amount only.</>} value={serviceRate} onChange={setServiceRate} max={100} step="0.01" />}
+                  {moduleRow({ moduleKey: "prepaidWallet", title: "Customer prepaid wallets & Top-ups", hint: "Customers keep money on a wallet and pay from it. Off: customer credit and debt still work.", value: walletModule, onChange: setWalletModule })}
+                </Section>
+                <SaveBar />
+              </form>
+            )}
+
+            {group === "delivery" && store && (
+              <>
+                <div className="[&>section]:mt-0 [&>section]:max-w-none"><DeliverySettingsCard key={store.id} store={store} /></div>
+                {!retail && (
+                  <form onSubmit={save} className="mt-4">
+                    <Section title="Menu delivery fee" hint="For the food menu checkout when the store location is not set.">
+                      <NumberRow title="Delivery cost" hint={<>Flat fee when the customer chooses <b>Delivery</b>. Set <b>0</b> for free delivery.</>} value={deliveryFee} onChange={setDeliveryFee} />
+                    </Section>
+                    <SaveBar />
+                  </form>
+                )}
+              </>
+            )}
+
+            {group === "pricing" && (
+              <form onSubmit={save}>
+                <Section title="Pricing & stock" hint="Margins and how supplier goods are costed.">
+                  {retail ? (
+                    <NumberRow title="Target retail markup (%)" hint="Suggests a new selling price when purchase cost changes" value={markup} onChange={(n) => setMarkup(Math.max(0, Math.min(100, n)))} max={100} step="0.5" />
+                  ) : (
+                    <>
+                      <NumberRow title="Target food margin (%)" hint="Dishes below this show as squeezed" value={foodMargin} onChange={(n) => setFoodMargin(Math.max(0, Math.min(100, n)))} max={100} step="0.5" />
+                      <NumberRow title="Minimum margin floor (%)" hint="Dishes below this show a red alert" value={foodFloor} onChange={(n) => setFoodFloor(Math.max(0, Math.min(100, n)))} max={100} step="0.5" />
+                    </>
+                  )}
+                  <ToggleRow id="grn-vat-inclusive" title="Supplier invoices include VAT" hint="Default for receiving goods (GRN). On: invoice prices already include VAT 18%. Off: VAT 18% is added on top. Each GRN can still change it." checked={grnVatInclusive} onChange={setGrnVatInclusive} />
+                </Section>
+                <SaveBar />
+              </form>
+            )}
+
+            {group === "staff" && (
+              <form onSubmit={save}>
+                <Section title="Staff & shifts" hint="Commission, shift closing and table service.">
+                  <NumberRow title="Staff commission (%)" hint={<>Default share of the sales value each staff member handled. Override per member in <b>Team → Performance</b>. Set <b>0</b> to disable commissions.</>} value={commissionRate} onChange={setCommissionRate} max={100} step="0.01" />
+                  <ToggleRow id="shift-stock-count" title="Enable Shift Stock Count" hint="Off: cashiers close a shift with the cash drawer count only. On: they also count stock — shops see only the items sold during that shift." checked={shiftCount} onChange={setShiftCount} />
+                  {shiftCount && <ToggleRow id="cashier-autofill" title="Allow Cashiers to Autofill Shift Count" hint="Lets cashiers copy the system quantity into the count. Every copied line is marked with who did it and when. Supervisors and owners can always autofill." checked={cashierAutofill} onChange={setCashierAutofill} />}
+                  {!retail && <>
+                    <ToggleRow id="waiter-tables" title="Waiter tables & sections" hint="Credit each sale to the waiter serving that table. Assign tables in Tables. Off = sales are credited to whoever rings them up." checked={waiterTables} onChange={setWaiterTables} />
+                    <div className="p-3 rounded-lg border space-y-2">
+                      <div className="font-semibold text-sm">Waiter payments</div>
+                      <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Waiter payments">
+                        {([["none", "Save bill only", "Cashier takes every payment"], ["wallet", "Wallet only", "Scan customer QR; no cash, no debt"], ["all", "All payments", "Wallet, cash and Lipa Namba"]] as const).map(([value, label, hint]) => (
+                          <label key={value} className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer ${waiterPay === value ? "border-primary bg-primary/5" : ""}`}>
+                            <input type="radio" name="waiter-pay" checked={waiterPay === value} onChange={() => setWaiterPay(value)} className="mt-0.5 w-4 h-4 accent-primary" />
+                            <span><span className="block text-sm font-medium">{label}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </>}
+                </Section>
+                <SaveBar />
+              </form>
+            )}
+
+            {group === "kitchen" && (
+              <>
+                <form onSubmit={save}>
+                  <Section title="Kitchen" hint="Cooking, recipes and leftovers.">
+                    {moduleRow({ moduleKey: "kitchen", title: "Kitchen & recipes", hint: "Kitchen screen, pot recipes, production, menu requests and the Kitchen staff role.", value: kitchenModule, onChange: setKitchenModule })}
+                    {!retail && <ToggleRow id="safe-carry" title="Allow Safe Carry-Over" hint="Off: closed pot leftovers are wastage. On: safely stored portions may return next day after a food safety check." checked={carryOver} onChange={setCarryOver} />}
+                  </Section>
+                  <SaveBar />
+                </form>
+                {hasBuffet(store?.business_type) && <div className="mt-4"><BuffetRatesCard /></div>}
+              </>
+            )}
+
+            {group === "plan" && (sub ? subscriptionCard : <p className="text-muted-foreground">No subscription found.</p>)}
+          </div>
+        </div>
       )}
 
       {payPlan && (
@@ -445,6 +510,46 @@ function SettingsPage() {
   );
 }
 
+
+function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <section className="bg-surface border rounded-2xl p-4 sm:p-6 space-y-4 min-w-0">
+      <div><h2 className="text-lg font-bold">{title}</h2>{hint && <p className="text-sm text-muted-foreground">{hint}</p>}</div>
+      {children}
+    </section>
+  );
+}
+
+function Hint({ children }: { children: React.ReactNode }) {
+  return <span className="mt-1 block text-xs text-muted-foreground">{children}</span>;
+}
+
+function ToggleRow({ id, title, hint, checked, onChange, disabled }: { id: string; title: string; hint: React.ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border rounded-lg p-3">
+      <Label htmlFor={id} className="grid gap-1 cursor-pointer"><span className="font-semibold text-sm">{title}</span><span className="text-xs font-normal text-muted-foreground">{hint}</span></Label>
+      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
+    </div>
+  );
+}
+
+function NumberRow({ title, hint, value, onChange, max, step = "any" }: { title: string; hint: React.ReactNode; value: number; onChange: (n: number) => void; max?: number; step?: string }) {
+  return (
+    <div className="grid grid-cols-1 min-[420px]:grid-cols-[minmax(0,1fr)_auto] items-center gap-2 min-[420px]:gap-3 border rounded-lg p-3">
+      <div className="min-w-0"><div className="font-semibold text-sm">{title}</div><div className="text-xs text-muted-foreground">{hint}</div></div>
+      <Input type="number" min={0} max={max} step={step} inputMode="decimal" aria-label={title} value={value} onChange={(e) => onChange(Number(e.target.value) || 0)} className="h-11 w-full min-[420px]:w-28 text-right" />
+    </div>
+  );
+}
+
+/** Save stays in reach on long sections: above the phone bottom bar, at the bottom edge on larger screens. */
+function SaveBar() {
+  return (
+    <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-4 z-30 mt-4 rounded-2xl bg-surface/95 supports-[backdrop-filter]:bg-surface/80 backdrop-blur border shadow-lg p-2">
+      <Button type="submit" className="w-full h-11 rounded-xl"><Save className="w-4 h-4 mr-2" /> Save settings</Button>
+    </div>
+  );
+}
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (

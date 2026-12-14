@@ -498,4 +498,10 @@ export const FR_APP: Record<string, string> = {
   "Smallest online order (TZS)": "Commande minimale (TZS)",
   "Pay on delivery up to (TZS)": "Paiement à la livraison jusqu'à (TZS)",
   "Save online order settings": "Enregistrer les réglages",
+  "Store profile": "Profil du magasin",
+  "Receipts & tax": "Reçus et taxes",
+  "Payments": "Paiements",
+  "Customers & wallets": "Clients et portefeuilles",
+  "Pricing & stock": "Prix et stock",
+  "Staff & shifts": "Personnel et services",
 };
