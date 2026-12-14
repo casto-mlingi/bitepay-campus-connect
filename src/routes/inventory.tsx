@@ -1,4 +1,5 @@
 import { DEFAULT_FOOD_MARGIN, DEFAULT_FOOD_FLOOR, marginStatus } from "@/lib/costing-rules";
+import { Paged } from "@/components/paged";
 import { isRetail } from "@/lib/business-rules";
 import { TRADE_UNITS } from "@/lib/retail-stock";
 import { PACK_UNITS, normalizePack, packLabel, packSize, productDepartment, deptLabel, type Department } from "@/lib/pack-units";
@@ -462,7 +463,7 @@ function FinishedGoodsPanel() {
       )}
       {rows.length === 0 ? <div className="text-center text-sm text-muted-foreground border rounded-2xl p-8">No finished goods yet. Add one, or tap "To Finished Goods" on a Raw Materials item.</div> : (
         <div className="grid gap-2">
-          {rows.map(({ p, stock, cost, margin }) => (
+          <Paged items={rows}>{(shownRows) => shownRows.map(({ p, stock, cost, margin }) => (
             <div key={p.id} className="bg-surface border rounded-xl p-3 flex items-center gap-3">
               <div className="w-12 h-12 rounded-lg bg-muted overflow-hidden flex items-center justify-center text-xl shrink-0">{p.image ? <img src={p.image} alt={p.name} className="w-full h-full object-cover" /> : p.emoji}</div>
               <div className="flex-1 min-w-0">
@@ -473,7 +474,7 @@ function FinishedGoodsPanel() {
               {can("inventory.edit") && <><button type="button" onClick={() => edit(p)} className="h-9 px-2 rounded-lg border" aria-label="Edit"><Pencil className="w-4 h-4" /></button>
               <button type="button" onClick={() => window.confirm(`Remove ${p.name} from POS? Past sales are kept.`) && setProductArchived(p.id, true)} className="h-9 px-2 rounded-lg border text-destructive" aria-label="Remove"><Trash2 className="w-4 h-4" /></button></>}
             </div>
-          ))}
+          ))}</Paged>
         </div>
       )}
     </div>
@@ -675,14 +676,14 @@ function MenuPanel() {
       {archivedProducts.length > 0 && (
         <div className="bg-surface border rounded-2xl p-4">
           <div className="font-semibold mb-2">Removed items ({archivedProducts.length})</div>
-          <ul className="divide-y">
-            {archivedProducts.map((p) => (
+          <Paged items={archivedProducts}>{(shownArchived) => (<ul className="divide-y">
+            {shownArchived.map((p) => (
               <li key={p.id} className="flex items-center justify-between py-2 gap-2">
                 <span className="truncate">{p.emoji} {p.name} · {formatTZS(p.price)}</span>
                 <button type="button" onClick={() => setProductArchived(p.id, false)} className="h-9 px-3 rounded-lg border text-sm font-semibold">Restore</button>
               </li>
             ))}
-          </ul>
+          </ul>)}</Paged>
         </div>
       )}
     </div>
