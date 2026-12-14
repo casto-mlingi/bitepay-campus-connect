@@ -20,7 +20,7 @@ import type { Sql, TransactionSql } from "postgres";
 type Session = { uid: string; role: string };
 
 /** The stores a signed-in person belongs to, from the snapshot or the registered-account table. */
-async function viewerFor(snapshot: SnapshotData, session: Session | null, sql: Sql | TransactionSql): Promise<Viewer> {
+export async function viewerFor(snapshot: SnapshotData, session: Session | null, sql: Sql | TransactionSql): Promise<Viewer> {
   if (!session) return null;
   if (session.role === "super_admin") return { role: "super_admin", uid: session.uid };
   const profiles = Array.isArray(snapshot.profiles) ? snapshot.profiles as { id: string; disabled?: boolean; store_id?: string; memberships?: { store_id: string }[] }[] : [];
@@ -50,7 +50,7 @@ async function respondWithView(entry: NonNullable<Awaited<ReturnType<typeof load
 }
 
 /** The decoded snapshot for the current revision, from memory when unchanged. */
-async function loadEntry(sql: Sql | TransactionSql, key: string) {
+export async function loadEntry(sql: Sql | TransactionSql, key: string) {
   const { cachedSnapshot, rememberSnapshot } = await import("@/lib/snapshot-cache.server");
   const [head] = await sql<{ revision: number; updated_at: Date }[]>`select revision, updated_at from app_snapshots where key = ${key} limit 1`;
   if (!head) return null;
@@ -91,7 +91,10 @@ export const pushSnapshot = createServerFn({ method: "POST" })
     const sql = getSql();
     await ensureSnapshotTable(sql);
 
-    return withRetry(() => sql.begin(async (tx) => {
+    // Phase 5 mirror of switched-on stores runs after the upload commits (never blocks a sale).
+    let mirror: { saved: SnapshotData; uploaded: SnapshotData; storeIds: Set<string> } | null = null;
+    const result = await withRetry(() => sql.begin(async (tx) => {
+      mirror = null;
       // Lock the row, then reuse the decoded copy from memory when it is this exact revision (rules never modify it in place).
       const [current] = await tx`select revision, updated_at from app_snapshots where key = ${data.key} for update`;
       if (!current || Number(current.revision) !== data.baseRevision) return { ok: false as const, stale: true as const, revision: Number(current?.revision ?? 0), updated_at: current?.updated_at?.toISOString() ?? null };
@@ -129,10 +132,18 @@ export const pushSnapshot = createServerFn({ method: "POST" })
       const { rememberSnapshot } = await import("@/lib/snapshot-cache.server");
       // Keyed by revision + this transaction's timestamp, so a rolled-back write can never be served.
       const entry = rememberSnapshot(data.key, revision, row.updated_at.toISOString(), saved);
+      mirror = { saved, uploaded: data.delta ? JSON.parse(data.payload) : uploaded, storeIds };
       if (data.view === false) return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: null, delta: null, etag: null };
       const view = await respondWithView(entry, await viewerFor(saved, session, tx), data.etag, true);
       return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: view.payload, delta: view.delta, etag: view.etag };
     }));
+    const job = mirror as { saved: SnapshotData; uploaded: SnapshotData; storeIds: Set<string> } | null;
+    if (result.ok && job) {
+      void import("@/lib/catalog-mirror.server")
+        .then(({ mirrorUpload }) => mirrorUpload(sql, job.saved, job.uploaded, job.storeIds))
+        .catch((e) => console.error("[catalog-mirror] skipped:", e instanceof Error ? e.message : e));
+    }
+    return result;
   });
 
 export const pullSnapshot = createServerFn({ method: "POST" })
