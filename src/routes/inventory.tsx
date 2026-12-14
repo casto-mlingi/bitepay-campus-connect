@@ -1,3 +1,4 @@
+import { TAX_CODES, validTaxCode, type TaxCode } from "@/lib/vat";
 import { DEFAULT_FOOD_MARGIN, DEFAULT_FOOD_FLOOR, marginStatus } from "@/lib/costing-rules";
 import { storeFeatures } from "@/lib/store-modules";
 import { GrnPanel } from "@/components/grn/grn-panel";
@@ -524,7 +525,7 @@ function MenuPanel() {
   const menuCols = [
     { key: "name", label: "Name", example: retail ? "Sugar 1kg" : "Pilau" }, { key: "category", label: "Category", example: retail ? "Groceries" : "Main Course" },
     { key: "price", label: "Price (TZS)", example: 3000 }, { key: "description", label: "Description", example: "" },
-    { key: "department", label: "POS section", example: "resale" },
+    { key: "department", label: "POS section", example: "resale" }, { key: "tax_code", label: "Tax code (A–E)", example: "A" },
     ...(retail ? [{ key: "unit", label: "Sale unit", example: "pcs" }, { key: "sku", label: "SKU", example: "" }, { key: "barcode", label: "Barcode", example: "" }, { key: "cost_price", label: "Cost per unit", example: 2400 }, { key: "opening_stock", label: "Opening stock", example: 20 }, { key: "low_stock_threshold", label: "Low-stock alert", example: 5 }] : []),
   ];
   const importMenu = (list: Record<string, string>[]) => {
@@ -535,7 +536,7 @@ function MenuPanel() {
       const name = (x.name ?? "").trim(); const price = Math.round(Number(x.price) || 0);
       if (!name || price <= 0 || names.has(name.toLowerCase())) { skipped++; continue; }
       const n = (v?: string) => Math.max(0, Number(v) || 0);
-      rows.push({ name, description: x.description ?? "", price, category: x.category ?? "", department: x.department?.trim() || undefined, emoji: "🍽️", gradient: GRADIENTS[0], image: undefined,
+      rows.push({ name, description: x.description ?? "", price, category: x.category ?? "", department: x.department?.trim() || undefined, tax_code: validTaxCode(x.tax_code?.trim().toUpperCase()) ? x.tax_code.trim().toUpperCase() as TaxCode : undefined, emoji: "🍽️", gradient: GRADIENTS[0], image: undefined,
         ...(retail ? { unit: ((TRADE_UNITS as readonly string[]).includes(x.unit) ? x.unit : "pcs") as Product["unit"], sku: x.sku || undefined, barcode: x.barcode || undefined, cost_price: Math.round(n(x.cost_price)), opening_stock: n(x.opening_stock), low_stock_threshold: n(x.low_stock_threshold) } : {}) });
       names.add(name.toLowerCase());
     }
@@ -548,7 +549,7 @@ function MenuPanel() {
 
   const startEdit = (p: Product) => {
     setEditingId(p.id);
-    setForm({ name: p.name, description: p.description, price: p.price, category: p.category, emoji: p.emoji, gradient: p.gradient, image: p.image, unit: p.unit, pack_unit: p.pack_unit, pack_size: p.pack_size, department: p.department, sku: p.sku, barcode: p.barcode, cost_price: p.cost_price, opening_stock: p.opening_stock, low_stock_threshold: p.low_stock_threshold });
+    setForm({ name: p.name, description: p.description, price: p.price, category: p.category, emoji: p.emoji, gradient: p.gradient, image: p.image, tax_code: p.tax_code, unit: p.unit, pack_unit: p.pack_unit, pack_size: p.pack_size, department: p.department, sku: p.sku, barcode: p.barcode, cost_price: p.cost_price, opening_stock: p.opening_stock, low_stock_threshold: p.low_stock_threshold });
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -613,6 +614,7 @@ function MenuPanel() {
           <label className="col-span-1 text-sm">Supplier pack<select aria-label="Supplier pack" value={form.pack_unit ?? ""} onChange={(e) => setForm({ ...form, pack_unit: (e.target.value || undefined) as Product["pack_unit"] })} className="w-full h-11 border rounded-md bg-background px-3"><option value="">None</option>{TRADE_UNITS.filter((u) => ["crate", "carton", "box", "bale", "packet", "bag"].includes(u)).map((u) => <option key={u}>{u}</option>)}</select></label>
           <label className="col-span-1 text-sm">Pieces per pack<input aria-label="Pieces per pack" type="number" min={0} inputMode="numeric" value={form.pack_size ?? ""} onChange={(e) => setForm({ ...form, pack_size: Math.max(0, Math.round(Number(e.target.value) || 0)) || undefined })} placeholder="e.g. 25" className="w-full h-11 border rounded-md px-3 bg-background" /></label>
           {retail && <><label className="col-span-2 text-sm">Sale unit<select aria-label="Sale unit" value={form.unit ?? "pcs"} onChange={(e) => setForm({ ...form, unit: e.target.value as Product["unit"] })} className="w-full h-11 border rounded-md bg-background px-3">{TRADE_UNITS.map((u) => <option key={u}>{u}</option>)}</select></label><label className="col-span-2 text-sm">SKU<input aria-label="SKU" value={form.sku ?? ""} onChange={(e) => setForm({ ...form, sku: e.target.value })} className="w-full h-11 border rounded-md px-3 bg-background" /></label><div className="col-span-2 text-sm">Barcode<BarcodeField value={form.barcode ?? ""} onChange={(v) => setForm({ ...form, barcode: v })} /></div><label className="col-span-2 text-sm">Cost per unit<input aria-label="Cost per unit" type="number" min={0} value={form.cost_price ?? 0} onChange={(e) => setForm({ ...form, cost_price: Math.max(0, Math.round(Number(e.target.value) || 0)) })} className="w-full h-11 border rounded-md px-3 bg-background" /></label><label className="col-span-2 text-sm">Opening stock<input aria-label="Opening stock" disabled={!!editingId} type="number" min={0} value={form.opening_stock ?? 0} onChange={(e) => setForm({ ...form, opening_stock: Math.max(0, Number(e.target.value) || 0) })} className="w-full h-11 border rounded-md px-3 bg-background" /></label><label className="col-span-2 text-sm">Low-stock alert<input aria-label="Low-stock alert" type="number" min={0} value={form.low_stock_threshold ?? 0} onChange={(e) => setForm({ ...form, low_stock_threshold: Math.max(0, Number(e.target.value) || 0) })} className="w-full h-11 border rounded-md px-3 bg-background" /></label></>}
+          <label className="col-span-2 text-sm">Tax (TRA)<select aria-label="Tax (TRA)" value={form.tax_code ?? "A"} onChange={(e) => setForm({ ...form, tax_code: e.target.value as TaxCode })} className="w-full h-11 border rounded-md bg-background px-3">{TAX_CODES.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.label}</option>)}</select><span className="block text-xs text-muted-foreground mt-1">VAT is counted only when the store has a VRN. Prices include VAT.</span></label>
           <div className="col-span-2 md:col-span-6 flex justify-end gap-2">
             <button type="button" onClick={() => { reset(); setShowForm(false); }} className="px-4 py-2 rounded-lg border text-sm font-semibold">Cancel</button>
             <button

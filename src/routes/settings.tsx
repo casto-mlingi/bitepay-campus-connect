@@ -1,3 +1,5 @@
+import { TaxPaymentNote } from "@/components/tax-payment-note";
+import { FiscalStatus } from "@/components/fiscal-status";
 import { DeliverySettingsCard } from "@/components/delivery-settings-card";
 import { BuffetRatesCard } from "@/components/hotel/buffet-rates-card";
 import { moduleAvailable } from "@/lib/store-modules";
@@ -103,6 +105,8 @@ function SettingsPage() {
   useEffect(() => {
     if (!store) return;
     setName(store.name); setLocation(store.location); setContact(store.contact_phone);
+    // Receipt and tax details too: a page opened before the store loaded must not save them as blank.
+    setReceiptLogo(store.receipt_logo ?? ""); setReceiptEmail(store.receipt_email ?? ""); setTin(store.tin_number ?? ""); setVrn(store.vrn_number ?? ""); setPaper(store.receipt_paper ?? "80");
     setCurrency(store.currency); setLow(store.low_balance_threshold); setMobile(store.enable_mobile_tender);
     setCarryOver(store.allow_safe_carry_over ?? false);
     setShiftCount(stockCountEnabled(store, isRetail(store.business_type)));
@@ -351,6 +355,7 @@ function SettingsPage() {
                     <Row label="TIN number"><Input value={tin} onChange={(e) => setTin(e.target.value)} placeholder="123-456-789" className="h-11" /></Row>
                     <Row label="VRN number"><Input value={vrn} onChange={(e) => setVrn(e.target.value)} placeholder="40-012345-A" className="h-11" /></Row>
                   </div>
+                  <FiscalStatus tin={tin} vrn={vrn} />
                   <TaxPaymentNote />
                   <Row label="Receipt email (optional)"><Input type="email" value={receiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} className="h-11" /></Row>
                   <Row label="Business logo on receipt">
@@ -518,20 +523,6 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
       <div><h2 className="text-lg font-bold">{title}</h2>{hint && <p className="text-sm text-muted-foreground">{hint}</p>}</div>
       {children}
     </section>
-  );
-}
-
-/** Owners often think fiscal receipts pay the tax; they only report sales. */
-function TaxPaymentNote() {
-  return (
-    <div className="rounded-xl border border-sky-200 bg-sky-50 text-sky-950 p-4 text-sm space-y-2">
-      <p className="font-semibold">How tax reaches TRA</p>
-      <ul className="list-disc pl-5 space-y-1.5">
-        <li>The fiscal device (EFD/VFD) sends TRA the details of every sale. It does not send money.</li>
-        <li>The VAT itself is still paid by the business through the VAT return on the TRA system, using a control number.</li>
-        <li>BitePay shows the correct amount to pay and the report to fill in the return, but the payment is made through TRA.</li>
-      </ul>
-    </div>
   );
 }
 

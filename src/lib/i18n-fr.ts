@@ -508,4 +508,10 @@ export const FR_APP: Record<string, string> = {
   "The fiscal device (EFD/VFD) sends TRA the details of every sale. It does not send money.": "L'appareil fiscal (EFD/VFD) transmet à la TRA les détails de chaque vente. Il n'envoie pas d'argent.",
   "The VAT itself is still paid by the business through the VAT return on the TRA system, using a control number.": "La TVA elle-même est payée par l'entreprise via la déclaration de TVA sur le système de la TRA, avec un numéro de contrôle.",
   "BitePay shows the correct amount to pay and the report to fill in the return, but the payment is made through TRA.": "BitePay indique le montant exact à payer et le rapport pour remplir la déclaration, mais le paiement se fait via la TRA.",
+  "VAT report": "Rapport TVA",
+  "Output VAT (sales)": "TVA collectée",
+  "Input VAT (supplier invoices)": "TVA déductible",
+  "VAT to pay TRA": "TVA à payer à la TRA",
+  "Item tax codes by category": "Codes de taxe par catégorie",
+  "Fiscal receipts (EFD/VFD)": "Reçus fiscaux (EFD/VFD)",
 };

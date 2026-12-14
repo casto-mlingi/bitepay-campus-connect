@@ -1,3 +1,4 @@
+import { VatReportPanel } from "@/components/vat-report";
 import { hospitalityCosting } from "@/lib/hospitality-costing";
 import { storeFeatures } from "@/lib/store-modules";
 import { Paged } from "@/components/paged";
@@ -37,9 +38,9 @@ type Section = "overview" | "operations" | "reports";
 const FINANCE_SECTIONS: Record<Section, { value: Tab; label: string }[]> = {
   overview: [{ value: "treasury", label: "Treasury" }, { value: "receivables", label: "Customer Balances" }, { value: "payables", label: "Suppliers & Bills" }, { value: "safe", label: "Safe & Owner Handover" }],
   operations: [{ value: "procurement", label: "Record Purchase / Bill" }, { value: "expenses", label: "Operating Expenses" }],
-  reports: [{ value: "pnl", label: "Income Statement" }, { value: "journal", label: "Daily Journal" }, { value: "books", label: "Books & Balance Sheet" }],
+  reports: [{ value: "vat", label: "VAT report" }, { value: "pnl", label: "Income Statement" }, { value: "journal", label: "Daily Journal" }, { value: "books", label: "Books & Balance Sheet" }],
 };
-type Tab = "safe" | "treasury" | "receivables" | "payables" | "procurement" | "expenses" | "pnl" | "journal" | "books";
+type Tab = "vat" | "safe" | "treasury" | "receivables" | "payables" | "procurement" | "expenses" | "pnl" | "journal" | "books";
 
 function FinancePage() {
   const {
@@ -49,6 +50,7 @@ function FinancePage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("treasury");
   const [section, setSection] = useState<Section>("overview");
+  useEffect(() => { if (window.location.hash === "#vat") { setSection("reports"); setTab("vat"); } }, []);
   const hospitality = useMemo(() => hospitalityCosting(orders, batches, cookedCommodityBatches, cookedCommodityUsages), [orders, batches, cookedCommodityBatches, cookedCommodityUsages]);
 
   useEffect(() => {
@@ -122,6 +124,7 @@ function FinancePage() {
           grossRevenue={grossRevenue} cogs={cogs} opex={opex}
         />
       )}
+      {tab === "vat" && <VatReportPanel />}
       {tab === "procurement" && <Procurement onSubmit={recordPurchase} />}
       {tab === "receivables" && <ReceivablesPanel />}
       {tab === "payables" && <PayablesPanel />}

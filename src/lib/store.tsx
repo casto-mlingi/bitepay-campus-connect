@@ -371,6 +371,8 @@ export type Product = {
   cost_price?: number;
   opening_stock?: number;
   low_stock_threshold?: number;
+  /** TRA tax code (vat.ts): A standard 18% (default), B–E no VAT. */
+  tax_code?: import("./vat").TaxCode;
 };
 
 
@@ -869,6 +871,8 @@ type Ctx = {
   /** Save and post in one step (stock, money, bill, prices). */
   postGoodsReceipt: (grn: GoodsReceipt) => { ok: boolean; reason?: string; pendingPrices?: number };
   returnGoodsToSupplier: (grnId: string, wanted: { item_id: string; pieces: number }[] | "all", reason: string, approver_id: string, pin: string) => { ok: boolean; reason?: string; value?: number };
+  /** Set the TRA tax code of every active product in a category (VAT report). */
+  setCategoryTaxCode: (category: string, code: import("./vat").TaxCode) => number;
   /** Online orders & delivery. */
   placeOnlineOrder: (input: { delivery_type: DeliveryType; point?: GeoPoint | null; address?: string; note?: string; payment: OnlinePayment; phone?: string }) => Promise<{ ok: true; order: Order } | { ok: false; reason: string }>;
   riderHandovers: RiderHandover[];
@@ -2483,6 +2487,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Opening quantities are immutable; subsequent receipts use procurement rows.
       const { opening_stock, ...editable } = patch;
       setProducts((prev) => prev.map((x) => x.id === id && x.store_id === currentStoreId ? { ...x, ...editable, updated_at: Date.now() } : x));
+    },
+    setCategoryTaxCode(category, code) {
+      if (!currentStoreId || !can("inventory.edit") || !["A", "B", "C", "D", "E"].includes(code)) return 0;
+      const now = Date.now();
+      const hit = (x: Product) => x.store_id === currentStoreId && !x.archived_at && (x.category || "Other") === category && (x.tax_code ?? "A") !== code;
+      const n = products.filter(hit).length;
+      if (n) setProducts((prev) => prev.map((x) => (hit(x) ? { ...x, tax_code: code, updated_at: now } : x)));
+      return n;
     },
     setProductArchived(id, archived) {
       const now = Date.now();
