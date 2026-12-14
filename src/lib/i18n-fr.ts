@@ -1,5 +1,8 @@
 // French for in-app screens (English -> French, exact visible text).
 export const FR_APP: Record<string, string> = {
+  "Not saved on phone!": "Non enregistré sur l'appareil !",
+  "Upload status": "État de l'envoi",
+  "Changes are waiting to upload.": "Des modifications attendent l'envoi.",
   "Enable Shift Stock Count": "Activer le comptage du stock en fin de service",
   "Off: cashiers close a shift with the cash drawer count only. On: they also count stock — shops see only the items sold during that shift.": "Désactivé : la clôture se fait avec le comptage de caisse seulement. Activé : le stock est aussi compté — les boutiques ne voient que les articles vendus pendant ce service.",
   "Allow Cashiers to Autofill Shift Count": "Autoriser les caissiers à préremplir le comptage",

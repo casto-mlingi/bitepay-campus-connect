@@ -49,6 +49,8 @@ const PushInput = z.object({
   payload: z.string().max(20_000_000),
   /** true = payload holds only added/edited rows (see overlayDelta). */
   delta: z.boolean().optional(),
+  /** false = do not send the updated view back (middle pieces of a split upload). */
+  view: z.boolean().optional(),
 });
 type PushInputT = z.infer<typeof PushInput>;
 
@@ -78,6 +80,7 @@ export const pushSnapshot = createServerFn({ method: "POST" })
         const saved = adminSnapshotUpdate(previous, uploaded);
         const revision = Number(current.revision) + 1;
         const [row] = await tx`update app_snapshots set revision=${revision}, payload=${JSON.stringify(saved)}, updated_at=now() where key=${data.key} returning updated_at`;
+        if (data.view === false) return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: null, etag: null };
         const view = await viewPayload(saved, { role: "super_admin", uid: session.uid });
         return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: view.payload, etag: view.etag };
       }
@@ -97,6 +100,7 @@ export const pushSnapshot = createServerFn({ method: "POST" })
       const saved = applyGatewayCredits(scoped, paid).snapshot;
       const revision = Number(current.revision) + 1;
       const [row] = await tx`update app_snapshots set revision=${revision}, payload=${JSON.stringify(saved)}, updated_at=now() where key=${data.key} returning updated_at`;
+      if (data.view === false) return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: null, etag: null };
       const view = await viewPayload(saved, await viewerFor(saved, session, tx));
       return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: view.payload, etag: view.etag };
     }));

@@ -19,7 +19,8 @@ import { pushSnapshot, pullSnapshot } from "@/lib/sync.functions";
 import { mergeSnapshots } from "@/lib/snapshot-merge";
 import { isLocalSyncHost } from "@/lib/snapshot-safety";
 import { canonicalStringify, retainDeviceState } from "@/lib/sync-checkpoint";
-import { changedRows, type SnapshotData } from "@/lib/snapshot-scope";
+import { changedRows, chunkDelta, limitToView, type SnapshotData } from "@/lib/snapshot-scope";
+import { createLatestWriter, deviceGet, devicePut, deviceStoreAvailable } from "@/lib/device-store";
 
 export const SNAPSHOT_KEY = "bitepay.snapshot.v1";
 const DIRTY_KEY = `${SNAPSHOT_KEY}.dirty`;
@@ -43,6 +44,11 @@ export type SyncState = {
   lastSyncedAt: number | null;
   pendingPush: boolean;
   error: string | null;
+  /** false when the last save to this device's storage failed (work is then only in the open app). */
+  savedOnDevice: boolean;
+  deviceError: string | null;
+  /** Records changed on this device and not yet in the database (null = not counted yet). */
+  waiting: number | null;
   /** Kept for API compatibility — conflicts are merged automatically now. */
   conflict: null;
 };
@@ -52,6 +58,8 @@ const SYNC_TIMEOUT_MS = 20_000;
 const LONG_SYNC_TIMEOUT_MS = 60_000;
 const LARGE_PAYLOAD = 1_000_000;
 const FULL_UPLOAD_EVERY_MS = 30 * 60_000;
+/** Previous device copy kept once for recovery (moved from localStorage into device storage). */
+const RECOVERY_KEY = `${SNAPSHOT_KEY}.recovery`;
 
 async function withTimeout<T>(operation: Promise<T>, label: string, ms = SYNC_TIMEOUT_MS): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -91,6 +99,9 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     lastSyncedAt: null,
     pendingPush: false,
     error: null,
+    savedOnDevice: true,
+    deviceError: null,
+    waiting: null,
     conflict: null,
   });
   const revisionRef = useRef(0);
@@ -128,6 +139,11 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
   // Exponential backoff with jitter: slow links get breathing room instead of
   // a request storm, and the next attempt is scheduled automatically.
   const nextTryRef = useRef(0);
+  /** How many changed records are still not in the database (null when unknown). */
+  const countWaiting = useCallback(() => {
+    if (!dirtyRef.current) return 0;
+    return syncedRef.current ? changedRows(snapshotRef.current as SnapshotData, syncedRef.current as SnapshotData).count : null;
+  }, []);
   const noteFailure = useCallback((err: unknown, pendingPush: boolean) => {
     failRef.current += 1;
     const delay = Math.min(60_000, 2_000 * 2 ** (failRef.current - 1));
@@ -138,8 +154,10 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
       setState((s) => ({ ...s, status: "idle", pendingPush: pendingPush || s.pendingPush, error: null }));
       return;
     }
-    setState((s) => ({ ...s, status: "error", pendingPush: pendingPush || s.pendingPush, error: message }));
-  }, []);
+    let waiting: number | null = null;
+    try { waiting = countWaiting(); } catch { /* unknown */ }
+    setState((s) => ({ ...s, status: "error", pendingPush: pendingPush || s.pendingPush, error: message, waiting }));
+  }, [countWaiting]);
   const noteSuccess = useCallback(() => {
     failRef.current = 0;
     nextTryRef.current = 0;
@@ -157,65 +175,132 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     } catch { /* ignore */ }
   }, []);
 
+  // ---- Device storage (IndexedDB; localStorage only where IndexedDB is missing) ----
+  const writerRef = useRef<ReturnType<typeof createLatestWriter> | null>(null);
+  const migratedRef = useRef(false);
+  const lastLocalRef = useRef<string | null>(null);
+  const noteDevice = useCallback((ok: boolean, error?: string) => {
+    setState((s) => (s.savedOnDevice === ok && (ok || s.deviceError === error)) ? s : { ...s, savedOnDevice: ok, deviceError: ok ? null : error ?? "Could not save on this device" });
+  }, []);
+  const persistLocal = useCallback((text: string) => {
+    lastLocalRef.current = text;
+    if (deviceStoreAvailable()) {
+      writerRef.current ??= createLatestWriter(SNAPSHOT_KEY, (ok, error) => {
+        noteDevice(ok, error);
+        if (ok && !migratedRef.current) {
+          // First good write: move the old 5 MB copies out of localStorage so they stop blocking small saves.
+          migratedRef.current = true;
+          void (async () => {
+            try {
+              const oldRecovery = localStorage.getItem(RECOVERY_KEY);
+              if (oldRecovery && !(await deviceGet(RECOVERY_KEY))) await devicePut(RECOVERY_KEY, oldRecovery);
+              localStorage.removeItem(RECOVERY_KEY);
+              localStorage.removeItem(SNAPSHOT_KEY);
+            } catch { /* keep the old copies; nothing is lost */ }
+          })();
+        }
+      });
+      writerRef.current.write(text);
+      return;
+    }
+    try { localStorage.setItem(SNAPSHOT_KEY, text); noteDevice(true); }
+    catch (e) { noteDevice(false, e instanceof Error ? e.message : "Phone storage is full"); }
+  }, [noteDevice]);
+  /** Keep the copy the device had before its first server refresh, once, for recovery. */
+  const keepRecoveryCopy = useCallback((incoming: string) => {
+    const old = lastLocalRef.current;
+    if (!old || old === incoming || !deviceStoreAvailable()) return;
+    void deviceGet(RECOVERY_KEY).then((has) => (has ? undefined : devicePut(RECOVERY_KEY, old))).catch(() => { /* database versions remain the primary backup */ });
+  }, []);
+
   /** Adopt a payload as the new local truth without re-triggering a push. */
   const adopt = useCallback((payload: string, revision: number, etag?: string | null) => {
     // Preserve the pre-refresh device copy for recovery, including old offline history.
-    try {
-      const old = localStorage.getItem(SNAPSHOT_KEY);
-      if (old && old !== payload && !localStorage.getItem(`${SNAPSHOT_KEY}.recovery`)) localStorage.setItem(`${SNAPSHOT_KEY}.recovery`, old);
-    } catch { /* Database versions remain the primary backup. */ }
+    keepRecoveryCopy(payload);
     const parsed = retainDeviceState(JSON.parse(payload) as T, snapshotRef.current);
     suppressedRef.current = parsed;
     syncedRef.current = parsed;
     snapshotRef.current = parsed;
     applyRef.current(parsed);
-    try { localStorage.setItem(SNAPSHOT_KEY, serialize(parsed)); } catch { /* ignore */ }
+    persistLocal(serialize(parsed));
     saveEtag(etag);
     markClean(revision);
-  }, [markClean, serialize, saveEtag]);
+  }, [markClean, serialize, saveEtag, persistLocal, keepRecoveryCopy]);
 
-  /** Merge the remote payload with local edits, adopt it and publish the result. */
+  /**
+   * Upload a change set in pieces (~400 KB each, dependency order). Each piece
+   * is committed on its own; only the last asks for the updated view back.
+   */
+  const sendChanges = useCallback(async (delta: SnapshotData, base: number, revision: number) => {
+    const pieces = chunkDelta(delta);
+    let res: Awaited<ReturnType<typeof pushSnapshot>> | null = null;
+    for (let i = 0; i < pieces.length; i++) {
+      const payload = JSON.stringify(pieces[i]);
+      const last = i === pieces.length - 1;
+      res = await withTimeout(pushSnapshot({ data: { key, revision, baseRevision: base, payload, delta: true, view: last } }), "Database upload", payload.length > LARGE_PAYLOAD ? LONG_SYNC_TIMEOUT_MS : SYNC_TIMEOUT_MS);
+      if (!res.ok) return res;
+      base = res.revision;
+      baseRevisionRef.current = res.revision;
+      try { localStorage.setItem(BASE_KEY, String(res.revision)); } catch { /* retry */ }
+      if (!last) setState((s) => ({ ...s, status: "pushing", waiting: s.waiting === null ? null : Math.max(0, s.waiting - Object.values(pieces[i]).reduce<number>((n, v) => n + (Array.isArray(v) ? v.length : 0), 0)) }));
+    }
+    return res;
+  }, [key]);
+
+  /**
+   * Merge the remote payload with local edits, adopt it, then upload only what
+   * the server does not have yet (never other businesses' leftovers), in pieces.
+   */
   const mergeAndPublish = useCallback(async (remotePayload: string, remoteRevision: number) => {
     setState((s) => ({ ...s, status: "merging" }));
     let merged: T;
+    let remote: T | null = null;
     try {
-      merged = mergeSnapshots(snapshotRef.current, JSON.parse(remotePayload) as T);
+      remote = JSON.parse(remotePayload) as T;
+      merged = mergeSnapshots(snapshotRef.current, remote);
     } catch {
       merged = snapshotRef.current;
     }
-    const payload = JSON.stringify(merged);
     const revision = remoteRevision + 1;
     dirtyRef.current = true;
     baseRevisionRef.current = remoteRevision;
     suppressedRef.current = merged;
     snapshotRef.current = merged;
     applyRef.current(merged);
+    persistLocal(serialize(merged));
     try {
-      localStorage.setItem(SNAPSHOT_KEY, payload);
       localStorage.setItem(BASE_KEY, String(remoteRevision));
       localStorage.setItem(DIRTY_KEY, "1");
     } catch { /* retry from memory */ }
+    const delta = remote ? limitToView(changedRows(merged as SnapshotData, remote as SnapshotData).delta, remote as SnapshotData) : (merged as SnapshotData);
+    const count = Object.values(delta).reduce<number>((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
+    if (count === 0) {
+      // Nothing of ours is missing on the server: take its copy (drops stale other-business leftovers).
+      if (snapshotRef.current === merged) adopt(remotePayload, remoteRevision);
+      noteSuccess();
+      setState((s) => ({ ...s, status: "synced", pendingPush: dirtyRef.current, revision: revisionRef.current, lastSyncedAt: Date.now(), error: null, waiting: 0 }));
+      return;
+    }
+    setState((s) => ({ ...s, status: "pushing", waiting: count }));
     try {
-      const res = await withTimeout(pushSnapshot({ data: { key, revision, baseRevision: remoteRevision, payload } }), "Database upload", payload.length > LARGE_PAYLOAD ? LONG_SYNC_TIMEOUT_MS : SYNC_TIMEOUT_MS);
-      if (res.ok) {
-        baseRevisionRef.current = res.revision;
-        try { localStorage.setItem(BASE_KEY, String(res.revision)); } catch { /* retry */ }
+      const res = await sendChanges(delta, remoteRevision, revision);
+      if (res?.ok) {
         // Acknowledge only the exact copy sent: any edit since replaced the snapshot object.
-        if (snapshotRef.current === merged) adopt(res.payload, res.revision, res.etag);
+        if (snapshotRef.current === merged && res.payload) adopt(res.payload, res.revision, res.etag);
         else syncedRef.current = merged;
         noteSuccess();
-        setState((s) => ({ ...s, status: "synced", pendingPush: dirtyRef.current, revision: revisionRef.current, lastSyncedAt: Date.now(), error: null }));
+        setState((s) => ({ ...s, status: "synced", pendingPush: dirtyRef.current, revision: revisionRef.current, lastSyncedAt: Date.now(), error: null, waiting: countWaiting() }));
         return;
       }
     } catch (err) {
       noteFailure(err, true);
       return;
     }
-    // Someone published again mid-merge — the next tick will merge that too.
+    // Someone published again mid-upload — the next tick fetches and sends what is still missing.
     revisionRef.current = revision;
     dirtyRef.current = true;
     setState((s) => ({ ...s, status: "pushing", pendingPush: true, revision }));
-  }, [key, adopt, noteFailure, noteSuccess]);
+  }, [adopt, noteFailure, noteSuccess, persistLocal, serialize, sendChanges, countWaiting]);
 
   const remotePull = useCallback(async (force = false) => {
     if (activeDbProfile() !== "postgres") return;
@@ -278,22 +363,44 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     try {
       const sent = snapshotRef.current;
       const revision = revisionRef.current;
-      const upload = (base: number) => {
-        // Only rows added or edited since the last agreed copy; a full copy when that copy is unknown.
-        // Safety net: a periodic full copy converges even if some edit ever changed a row in place.
-        const fullDue = Date.now() - lastFullRef.current > FULL_UPLOAD_EVERY_MS;
-        const diff = syncedRef.current && !fullDue ? changedRows(sent as SnapshotData, syncedRef.current as SnapshotData) : null;
-        if (!diff) lastFullRef.current = Date.now();
-        const payload = diff ? JSON.stringify(diff.delta) : serialize(sent);
-        return withTimeout(pushSnapshot({ data: { key, revision, baseRevision: base, payload, delta: !!diff } }), "Database upload", payload.length > LARGE_PAYLOAD ? LONG_SYNC_TIMEOUT_MS : SYNC_TIMEOUT_MS);
+      if (!syncedRef.current) {
+        // Unsent work with no agreed copy (e.g. saved before an update): fetch the
+        // server copy, merge, and send only the difference — never the whole store.
+        const remote = await withTimeout(pullSnapshot({ data: { key } }), "Database recovery", LONG_SYNC_TIMEOUT_MS);
+        if (remote.found && remote.payload) { saveEtag(remote.etag); await mergeAndPublish(remote.payload, remote.revision); }
+        else if (!remote.found) {
+          const first = await sendChanges(sent as SnapshotData, 0, revision);
+          if (first?.ok && first.payload && snapshotRef.current === sent) adopt(first.payload, first.revision, first.etag);
+        }
+        return;
+      }
+      const upload = async (base: number) => {
+        // Safety net for small stores: a periodic full copy converges even if an edit ever changed a row in place.
+        const fullDue = Date.now() - lastFullRef.current > FULL_UPLOAD_EVERY_MS && serialize(sent).length < LARGE_PAYLOAD;
+        if (fullDue) {
+          lastFullRef.current = Date.now();
+          return withTimeout(pushSnapshot({ data: { key, revision, baseRevision: base, payload: serialize(sent), delta: false } }), "Database upload");
+        }
+        const diff = changedRows(sent as SnapshotData, syncedRef.current as SnapshotData);
+        if (diff.count === 0) return null;
+        setState((s) => ({ ...s, waiting: diff.count }));
+        return sendChanges(diff.delta, base, revision);
       };
       let res = await upload(baseRevisionRef.current);
+      if (res === null) {
+        // Nothing differs from the server copy.
+        if (snapshotRef.current === sent) markClean(baseRevisionRef.current);
+        noteSuccess();
+        setState((s) => ({ ...s, status: "synced", pendingPush: dirtyRef.current, revision: revisionRef.current, lastSyncedAt: Date.now(), error: null, waiting: 0 }));
+        return;
+      }
       if (!res.ok && res.stale) {
         // The server moved on. If our business's view is unchanged (another store saved), retry at the new revision.
         const remote = await withTimeout(pullSnapshot({ data: { key, etag: etagRef.current ?? undefined } }), "Database recovery", etagRef.current ? SYNC_TIMEOUT_MS : LONG_SYNC_TIMEOUT_MS);
         if (remote.found && remote.notModified && syncedRef.current) {
           baseRevisionRef.current = remote.revision;
           res = await upload(remote.revision);
+          if (res === null) { noteSuccess(); return; }
         } else {
           if (remote.found && remote.payload) { saveEtag(remote.etag); await mergeAndPublish(remote.payload, remote.revision); }
           return;
@@ -304,16 +411,16 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
       baseRevisionRef.current = res.revision;
       try { localStorage.setItem(BASE_KEY, String(res.revision)); } catch { /* retry */ }
       // Acknowledge only the exact copy sent: any edit since replaced the snapshot object.
-      if (snapshotRef.current === sent) adopt(res.payload, res.revision, res.etag);
+      if (snapshotRef.current === sent && res.payload) adopt(res.payload, res.revision, res.etag);
       else syncedRef.current = sent;
       noteSuccess();
-      setState((s) => ({ ...s, status: "synced", pendingPush: dirtyRef.current, revision: revisionRef.current, lastSyncedAt: Date.now(), error: null }));
+      setState((s) => ({ ...s, status: "synced", pendingPush: dirtyRef.current, revision: revisionRef.current, lastSyncedAt: Date.now(), error: null, waiting: countWaiting() }));
     } catch (err) {
       noteFailure(err, true);
     } finally {
       busyRef.current = false;
     }
-  }, [key, adopt, mergeAndPublish, noteFailure, noteSuccess, remotePull, serialize, saveEtag]);
+  }, [key, adopt, mergeAndPublish, noteFailure, noteSuccess, remotePull, serialize, saveEtag, sendChanges, markClean, countWaiting]);
 
   /** Retained for API compatibility: merging happens automatically. */
   const resolveConflict = useCallback(async (_choice: "local" | "remote") => {
@@ -323,27 +430,38 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
   // Boot: local first (instant + offline safe), then remote.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    try {
-      const raw = localStorage.getItem(SNAPSHOT_KEY);
-      if (raw) {
-        const cached = JSON.parse(raw) as T;
-        suppressedRef.current = cached;
-        snapshotRef.current = cached;
-        applyRef.current(cached);
+    let cancelled = false;
+    void (async () => {
+      // Device storage first (large copies), then the old localStorage copy (migrated on first save).
+      let raw: string | null = null;
+      let fromDevice = false;
+      try { if (deviceStoreAvailable()) { raw = await deviceGet(SNAPSHOT_KEY); fromDevice = !!raw; } } catch { /* fall back */ }
+      if (!raw) { try { raw = localStorage.getItem(SNAPSHOT_KEY); } catch { /* none */ } }
+      if (cancelled) return;
+      try {
+        if (raw) {
+          const cached = JSON.parse(raw) as T;
+          suppressedRef.current = cached;
+          snapshotRef.current = cached;
+          lastLocalRef.current = raw;
+          applyRef.current(cached);
+        }
+        revisionRef.current = Number(localStorage.getItem(`${SNAPSHOT_KEY}.rev`) ?? 0);
+        baseRevisionRef.current = Number(localStorage.getItem(BASE_KEY) ?? 0);
+        dirtyRef.current = localStorage.getItem(DIRTY_KEY) === "1";
+        // A clean cached copy is the server view it was downloaded as; unsent work is reconciled by recovery upload.
+        if (raw && !dirtyRef.current) { syncedRef.current = snapshotRef.current; etagRef.current = localStorage.getItem(ETAG_KEY); }
+      } catch {
+        /* corrupt snapshot — start fresh */
       }
-      revisionRef.current = Number(localStorage.getItem(`${SNAPSHOT_KEY}.rev`) ?? 0);
-      baseRevisionRef.current = Number(localStorage.getItem(BASE_KEY) ?? 0);
-      dirtyRef.current = localStorage.getItem(DIRTY_KEY) === "1";
-      // A clean cached copy is the server view it was downloaded as; a dirty one is uploaded in full once.
-      if (raw && !dirtyRef.current) { syncedRef.current = snapshotRef.current; etagRef.current = localStorage.getItem(ETAG_KEY); }
-    } catch {
-      /* corrupt snapshot — start fresh */
-    }
-    if (!localStorage.getItem(SNAPSHOT_KEY)) suppressedRef.current = snapshotRef.current;
-    setHydrated(true);
-    setState((s) => ({ ...s, revision: revisionRef.current, pendingPush: dirtyRef.current }));
-    // No unpushed local edits → the database is the source of truth.
-    if (navigator.onLine) void remotePull(!dirtyRef.current);
+      if (!raw) suppressedRef.current = snapshotRef.current;
+      if (raw && !fromDevice) persistLocal(raw);
+      setHydrated(true);
+      setState((s) => ({ ...s, revision: revisionRef.current, pendingPush: dirtyRef.current }));
+      // No unpushed local edits → the database is the source of truth.
+      if (navigator.onLine) void remotePull(!dirtyRef.current);
+    })();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -362,20 +480,18 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     changeRef.current += 1;
     const rev = revisionRef.current;
     dirtyRef.current = true;
+    persistLocal(payload);
     try {
-      localStorage.setItem(SNAPSHOT_KEY, payload);
       localStorage.setItem(`${SNAPSHOT_KEY}.rev`, String(rev));
       localStorage.setItem(DIRTY_KEY, "1");
-    } catch {
-      /* quota exceeded — remote push still carries the data */
-    }
+    } catch { /* small flags; the snapshot itself is in device storage */ }
     setState((s) => ({ ...s, revision: rev, pendingPush: true }));
     // The 250ms window only coalesces the burst of updates a single user
     // action produces, so every data injection lands in Postgres right away.
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => { void remotePush(); }, 250);
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, [snapshot, hydrated, remotePush, serialize]);
+  }, [snapshot, hydrated, remotePush, serialize, persistLocal]);
 
   // Flush the queue as soon as connectivity returns.
   useEffect(() => {

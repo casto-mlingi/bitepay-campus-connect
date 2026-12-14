@@ -1,4 +1,5 @@
-import { RefreshCw, Cloud, CloudOff, AlertTriangle, GitMerge, CheckCircle2 } from "lucide-react";
+import { useState } from "react";
+import { RefreshCw, Cloud, CloudOff, AlertTriangle, GitMerge, CheckCircle2, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 
 /**
@@ -13,29 +14,37 @@ export function SyncPill({ className = "" }: { className?: string }) {
 
   // Data is always saved on the phone first, so a failed upload is shown as
   // "Saved on phone" (retrying automatically) rather than a red error.
-  const tone = sync.status === "error" || sync.status === "offline"
+  const [open, setOpen] = useState(false);
+  const unsafe = !sync.savedOnDevice;
+  const waiting = sync.waiting ?? 0;
+  const tone = unsafe ? "bg-red-100 text-red-700"
+    : sync.status === "error" || sync.status === "offline"
     ? "bg-amber-100 text-amber-700"
     : busy || sync.pendingPush
       ? "bg-slate-100 text-slate-600"
       : "bg-emerald-100 text-emerald-700";
 
-  const label = needsSignIn ? "Sign in to sync" : sync.status === "error" ? "Saved on phone"
+  const label = unsafe ? "Not saved on phone!" : needsSignIn ? "Sign in to sync" : sync.status === "error" ? (waiting > 0 ? `Saved on phone · ${waiting.toLocaleString()} waiting` : "Saved on phone")
     : sync.status === "offline" ? "Offline"
       : merging ? "Merging…"
-        : busy ? "Syncing…"
+        : busy ? (sync.status === "pushing" && waiting > 0 ? `Uploading ${waiting.toLocaleString()}…` : "Syncing…")
           : sync.pendingPush ? "Pending"
             : sync.lastSyncedAt ? `Synced ${new Date(sync.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Synced";
 
-  const Icon = merging ? GitMerge : sync.status === "error" ? AlertTriangle : sync.status === "offline" ? CloudOff : (!busy && !sync.pendingPush) ? CheckCircle2 : Cloud;
+  const Icon = merging ? GitMerge : unsafe || sync.status === "error" ? AlertTriangle : sync.status === "offline" ? CloudOff : (!busy && !sync.pendingPush) ? CheckCircle2 : Cloud;
 
+  const hasProblem = unsafe || sync.status === "error";
   return (
+    <span className="relative inline-flex">
     <button
       type="button"
       onClick={() => {
         // Saved work stays on the phone and uploads right after signing in.
         if (needsSignIn) { logout(); window.location.assign("/login"); return; }
+        // On a problem, show the real reason (phones have no hover) and retry.
+        if (hasProblem) setOpen((o) => !o);
         void sync.pushNow();
-        void sync.pullNow();
+        if (!sync.pendingPush) void sync.pullNow();
       }}
       title={needsSignIn ? "Your sign-in expired. Your work is safe on this phone — sign in to upload it." : sync.error ?? "Refresh data from the database"}
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 h-8 text-[11px] font-semibold ${tone} ${className}`}
@@ -44,6 +53,19 @@ export function SyncPill({ className = "" }: { className?: string }) {
       <span className="max-[360px]:hidden">{label}</span>
       <RefreshCw className={`w-3 h-3 ${busy ? "animate-spin" : ""}`} />
     </button>
+    {open && hasProblem && (
+      <div role="status" className="absolute right-0 top-10 z-50 w-72 rounded-xl border bg-background p-3 text-left text-xs shadow-lg">
+        <div className="flex items-start justify-between gap-2">
+          <span className="font-bold text-sm">Upload status</span>
+          <button type="button" aria-label="Close" onClick={() => setOpen(false)}><X className="w-4 h-4" /></button>
+        </div>
+        {unsafe && <p className="mt-2 font-semibold text-red-700">This device could not save your latest work ({sync.deviceError}). Keep this app open and online until it shows Synced.</p>}
+        <p className="mt-2">{sync.waiting === null ? "Changes are waiting to upload." : `${waiting.toLocaleString()} change(s) waiting to upload.`} The app retries automatically.</p>
+        {sync.error && <p className="mt-2 break-words text-muted-foreground">Reason: {sync.error}</p>}
+        {sync.lastSyncedAt && <p className="mt-2 text-muted-foreground">Last upload: {new Date(sync.lastSyncedAt).toLocaleString()}</p>}
+      </div>
+    )}
+    </span>
   );
 }
 

@@ -1,5 +1,8 @@
 // Kiswahili for in-app screens (English -> Kiswahili, exact visible text).
 export const SW_APP: Record<string, string> = {
+  "Not saved on phone!": "Haijahifadhiwa kwenye simu!",
+  "Upload status": "Hali ya kupakia",
+  "Changes are waiting to upload.": "Mabadiliko yanasubiri kupakiwa.",
   "Enable Shift Stock Count": "Hesabu ya Stoo Wakati wa Kufunga Shift",
   "Off: cashiers close a shift with the cash drawer count only. On: they also count stock — shops see only the items sold during that shift.": "Ikizimwa, keshia anafunga zamu kwa kuhesabu pesa za droo tu. Ikiwashwa, anahesabu pia stoo — maduka yanaona bidhaa zilizouzwa zamu hiyo tu.",
   "Allow Cashiers to Autofill Shift Count": "Ruhusu keshia kujaza hesabu ya zamu kiotomatiki",
