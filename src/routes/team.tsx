@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { rolesFor } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
-import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, X, Pencil, ConciergeBell, Activity } from "lucide-react";
+import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, X, Pencil, ConciergeBell, Activity, Bike } from "lucide-react";
 import { useStore, type Profile, type StaffRole, type AddStaffInput } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { AccessDenied } from "@/components/access-denied";
@@ -118,12 +119,15 @@ function RoleBadge({ role }: { role: StaffRole }) {
     cashier: { label: "Cashier", cls: "bg-slate-100 text-slate-700", icon: <Shield className="w-3 h-3" /> },
     waiter: { label: "Waiter", cls: "bg-sky-100 text-sky-700", icon: <ConciergeBell className="w-3 h-3" /> },
     kitchen: { label: "Kitchen", cls: "bg-orange-100 text-orange-700", icon: <ConciergeBell className="w-3 h-3" /> },
+    grn_manager: { label: "GRN Manager", cls: "bg-emerald-100 text-emerald-700", icon: <Shield className="w-3 h-3" /> },
+    delivery: { label: "Delivery rider", cls: "bg-violet-100 text-violet-700", icon: <Bike className="w-3 h-3" /> },
   };
   const m = map[role];
   return <span className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${m.cls}`}>{m.icon}{m.label}</span>;
 }
 
 function AddStaffModal({ onClose, onSubmit, canManageAll }: { onClose: () => void; onSubmit: (input: AddStaffInput) => { ok: true } | { ok: false; reason: string }; canManageAll: boolean }) {
+  const { store } = useStore();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
@@ -140,12 +144,12 @@ function AddStaffModal({ onClose, onSubmit, canManageAll }: { onClose: () => voi
         {requiresStaffPin(role) && <Field label="Staff PIN (4–6 digits)"><Input required type="password" pattern="[0-9]{4,6}" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="••••" /></Field>}
         <Field label="Role">
           <div className="grid grid-cols-3 gap-2">
-            {(["cashier", "waiter", "kitchen", "supervisor", "owner"] as StaffRole[]).map((r) => {
+            {rolesFor(store).map((r) => {
               const disabled = r !== "cashier" && r !== "waiter" && r !== "kitchen" && !canManageAll;
               return (
                 <Button key={r} type="button" variant="outline" disabled={disabled} onClick={() => { setRole(r); setError(""); }}
                   className={`px-3 py-2 rounded-lg text-sm font-semibold border capitalize ${role === r ? "border-primary bg-primary/10 text-primary" : "border-transparent bg-muted"} ${disabled ? "opacity-40 cursor-not-allowed" : ""}`}>
-                  {r}
+                  {r === "grn_manager" ? "GRN Manager" : r === "delivery" ? "Delivery rider" : r}
                 </Button>
               );
             })}
@@ -160,6 +164,9 @@ function AddStaffModal({ onClose, onSubmit, canManageAll }: { onClose: () => voi
 }
 
 function EditStaffModal({ p, onClose, onSubmit, canManageAll }: { p: Profile; onClose: () => void; onSubmit: (patch: Partial<Pick<Profile, "full_name" | "phone" | "staff_role">>) => void; canManageAll: boolean }) {
+  const { store } = useStore();
+  // Existing staff keep their current role even if the store no longer offers it.
+  const roleChoices = [...new Set([...rolesFor(store), ...(p.staff_role ? [p.staff_role] : [])])];
   const [name, setName] = useState(p.full_name);
   const [phone, setPhone] = useState(p.phone);
   const [role, setRole] = useState<StaffRole>(p.staff_role ?? "cashier");
@@ -171,12 +178,12 @@ function EditStaffModal({ p, onClose, onSubmit, canManageAll }: { p: Profile; on
         <Field label="Phone"><Input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
         <Field label="Role">
           <div className="grid grid-cols-3 gap-2">
-            {(["cashier", "waiter", "kitchen", "supervisor", "owner"] as StaffRole[]).map((r) => {
+            {roleChoices.map((r) => {
               const disabled = r !== "cashier" && r !== "waiter" && r !== "kitchen" && !canManageAll;
               return (
                 <Button key={r} type="button" variant="outline" disabled={disabled} onClick={() => setRole(r)}
                   className={`px-3 py-2 rounded-lg text-sm font-semibold border capitalize ${role === r ? "border-primary bg-primary/10 text-primary" : "border-transparent bg-muted"} ${disabled ? "opacity-40 cursor-not-allowed" : ""}`}>
-                  {r}
+                  {r === "grn_manager" ? "GRN Manager" : r === "delivery" ? "Delivery rider" : r}
                 </Button>
               );
             })}

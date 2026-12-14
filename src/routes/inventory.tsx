@@ -1,4 +1,7 @@
 import { DEFAULT_FOOD_MARGIN, DEFAULT_FOOD_FLOOR, marginStatus } from "@/lib/costing-rules";
+import { storeFeatures } from "@/lib/store-modules";
+import { GrnPanel } from "@/components/grn/grn-panel";
+import { Truck } from "lucide-react";
 import { Paged } from "@/components/paged";
 import { isRetail } from "@/lib/business-rules";
 import { TRADE_UNITS } from "@/lib/retail-stock";
@@ -47,17 +50,21 @@ export const Route = createFileRoute("/inventory")({
   }),
 });
 
-type Tab = "raw" | "finished" | "menu" | "batches" | "requests";
+type Tab = "raw" | "finished" | "menu" | "batches" | "requests" | "receive";
 
 function InventoryPage() {
-  const { currentUser, sessionReady, customDishRequests, store } = useStore();
+  const { currentUser, sessionReady, customDishRequests, store, can } = useStore();
   const navigate = useNavigate();
   const search = Route.useSearch();
   const routeNavigate = Route.useNavigate();
-  const tab = ["raw", "finished", "menu", "batches", "requests"].includes(search.tab) ? search.tab : "raw";
+  const tab = ["raw", "finished", "menu", "batches", "requests", "receive"].includes(search.tab) ? search.tab : "raw";
   const setTab = (tab: Tab) => { void routeNavigate({ search: (prev) => ({ ...prev, tab }) }); };
   const retail = isRetail(store?.business_type);
-  const currentTab = retail ? "menu" : tab;
+  // GRN Managers (storekeepers) only see Suppliers & GRN.
+  const grnOnly = can("grn.receive") && !can("inventory.edit");
+  const kitchenOn = storeFeatures(store).kitchen;
+  const wanted = !kitchenOn && (tab === "batches" || tab === "requests") ? "raw" : tab;
+  const currentTab = grnOnly || tab === "receive" ? (can("grn.receive") ? "receive" : "menu") : retail ? "menu" : wanted;
   const pendingRequests = customDishRequests.filter((r) => r.status === "confirmed").length;
 
   useEffect(() => {
@@ -75,13 +82,15 @@ function InventoryPage() {
       </div>
 
       <div className="flex gap-1 mb-6 border-b overflow-x-auto">
-        {!retail && <TabBtn active={currentTab === "raw"} onClick={() => setTab("raw")} icon={<Package className="w-4 h-4" />} label="Raw Materials" />}
+        {!grnOnly && <>{!retail && <TabBtn active={currentTab === "raw"} onClick={() => setTab("raw")} icon={<Package className="w-4 h-4" />} label="Raw Materials" />}
         {!retail && <TabBtn active={currentTab === "finished"} onClick={() => setTab("finished")} icon={<Boxes className="w-4 h-4" />} label="Finished Goods" />}
         <TabBtn active={currentTab === "menu"} onClick={() => setTab("menu")} icon={<Utensils className="w-4 h-4" />} label={retail ? "Products" : "Menu / Dishes"} />
-        {!retail && <><TabBtn active={currentTab === "batches"} onClick={() => setTab("batches")} icon={<ChefHat className="w-4 h-4" />} label="Recipes & Production" />
-        <TabBtn active={currentTab === "requests"} onClick={() => setTab("requests")} icon={<ClipboardList className="w-4 h-4" />} label={`Menu Requests${pendingRequests ? ` (${pendingRequests})` : ""}`} /></>}
+        {!retail && kitchenOn && <><TabBtn active={currentTab === "batches"} onClick={() => setTab("batches")} icon={<ChefHat className="w-4 h-4" />} label="Recipes & Production" />
+        <TabBtn active={currentTab === "requests"} onClick={() => setTab("requests")} icon={<ClipboardList className="w-4 h-4" />} label={`Menu Requests${pendingRequests ? ` (${pendingRequests})` : ""}`} /></>}</>}
+        {can("grn.receive") && <TabBtn active={currentTab === "receive"} onClick={() => setTab("receive")} icon={<Truck className="w-4 h-4" />} label="Suppliers & GRN" />}
       </div>
 
+      {currentTab === "receive" && <GrnPanel />}
       {currentTab === "raw" && <RawMaterialsPanel />}
       {currentTab === "finished" && <FinishedGoodsPanel />}
       {currentTab === "menu" && <MenuPanel />}

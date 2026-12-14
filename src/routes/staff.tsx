@@ -30,7 +30,7 @@ const nextLabel: Record<OrderStatus, string | null> = {
 };
 
 function StaffDashboard() {
-  const { currentUser, sessionReady, orders, advanceOrder, tableAssignments, waiterTablesEnabled, store } = useStore();
+  const { currentUser, sessionReady, orders, advanceOrder, tableAssignments, waiterTablesEnabled, store, can } = useStore();
   const navigate = useNavigate();
   const [toast, setToast] = useState("");
   const boardRef = useRef<HTMLDivElement>(null);
@@ -45,7 +45,8 @@ function StaffDashboard() {
   useEffect(() => {
     if (sessionReady && !currentUser) navigate({ to: "/" });
     else if (currentUser && currentUser.role !== "staff") navigate({ to: "/dashboard" });
-  }, [currentUser, navigate]);
+    else if (currentUser && can("delivery.ride") && !can("pos.sell")) navigate({ to: "/deliveries" });
+  }, [currentUser, navigate, can]);
 
   if (!currentUser || currentUser.role !== "staff") return null;
 

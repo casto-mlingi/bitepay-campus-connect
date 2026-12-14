@@ -12,18 +12,20 @@ export const confirmHandover = createServerFn({ method: "POST" }).inputValidator
   return getSql().begin(async (tx) => {
     const [row] = await tx`select payload, revision from app_snapshots where key='global' for update`;
     if (!row) throw new Error("Store data unavailable");
-    const snap = JSON.parse(String(row.payload)) as { profiles: Profile[]; shifts: Shift[]; orders: Order[]; transactions: Transaction[]; purchases: Purchase[]; expenses: Expense[]; vendorPayments?: VendorPayment[]; fundTransfers?: FundTransfer[] };
+    const snap = JSON.parse(String(row.payload)) as { profiles: Profile[]; shifts: Shift[]; orders: Order[]; transactions: Transaction[]; purchases: Purchase[]; expenses: Expense[]; vendorPayments?: VendorPayment[]; fundTransfers?: FundTransfer[]; riderHandovers?: { id: string; shift_id?: string; amount: number }[] };
     const shift = snap.shifts.find((s) => s.id === data.shift_id);
     if (!shift || shift.cashier_id !== session.uid || shift.closed_at) throw new Error("Shift unavailable or already closed");
     const actor = snap.profiles.find((p) => p.id === session.uid && !p.disabled);
     if (!actor || !(actor.store_id === shift.store_id || actor.memberships?.some((m) => m.store_id === shift.store_id))) throw new Error("Shift account unavailable");
-    const evidence = shiftEvidence(shift.id, [...snap.orders, ...snap.transactions, ...snap.purchases, ...snap.expenses, ...(snap.vendorPayments ?? []), ...(snap.fundTransfers ?? [])]);
+    const evidence = shiftEvidence(shift.id, [...snap.orders, ...snap.transactions, ...snap.purchases, ...snap.expenses, ...(snap.vendorPayments ?? []), ...(snap.fundTransfers ?? []), ...(snap.riderHandovers ?? [])]);
     if (evidence !== data.evidence) throw new Error("Some shift records are still syncing; wait and confirm again");
     const witness = snap.profiles.find((p) => p.id === data.witness_id && !p.disabled && p.role === "staff");
     const role = witness?.memberships?.find((m) => m.store_id === shift.store_id)?.staff_role ?? (witness?.store_id === shift.store_id ? witness.staff_role : undefined);
     if (!witness || witness.id === session.uid || !role || role === "waiter" || !secretMatches(witness.staff_pin, data.witness_pin, witness.id, "staff_pin")) throw new Error("A different cashier or manager must confirm with their own PIN");
     const outflows = [...snap.purchases.filter((p) => !p.on_credit).map((p) => ({ shift_id: p.shift_id, amount: p.total_cost, method: p.payment_method })), ...snap.expenses.map((p) => ({ shift_id: p.shift_id, amount: p.amount, method: p.payment_method })), ...(snap.vendorPayments ?? [])];
-    const totals = shiftTotals(shift.id, shift.opening_float, snap.orders, snap.transactions, outflows);
+    // Rider cash handed to this cashier is drawer cash of this shift.
+    const handovers = (snap.riderHandovers ?? []).map((h) => ({ shift_id: h.shift_id, cash_delta: h.amount, bank_delta: 0 }));
+    const totals = shiftTotals(shift.id, shift.opening_float, [...snap.orders, ...handovers], snap.transactions, outflows);
     const transfers = transferTotals(shift.id, snap.fundTransfers ?? []);
     totals.expected_cash += transfers.cash; totals.expected_mobile += transfers.mobile;
     const now = Date.now();

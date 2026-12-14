@@ -23,10 +23,10 @@ const orgOf = (store: Row) => String(store.owner_user_id ?? store.id);
 
 /** Business records customers never download, even for their own canteen. */
 const STAFF_ONLY = new Set([
-  "expenses", "purchases", "shifts", "safeMovements", "fundTransfers", "staffDebtPayments", "vendors", "vendorPayments",
+  "expenses", "purchases", "goodsReceipts", "shifts", "safeMovements", "fundTransfers", "staffDebtPayments", "vendors", "vendorPayments",
   "commissionPayouts", "smsLogs", "pendingSales", "hotelStays", "members", "subscriptionPayments", "billingRecords",
   "adminAuditLog", "tickets", "menuAudits", "tableAssignments", "openBills", "rawMaterials", "rawStockMovements",
-  "cookedPotRecipes", "batches", "wastage",
+  "cookedPotRecipes", "batches", "wastage", "riderHandovers",
 ]);
 /** Fields with a per-customer owner column; customers only see their own rows. */
 const CUSTOMER_KEYS = ["customer_id", "user_id"];
@@ -149,7 +149,7 @@ export function changedRows(current: SnapshotData, base: SnapshotData | null): {
 }
 
 /** Fields uploaded first, so records that others point at (stores, staff, items, raw stock) exist before them. */
-const UPLOAD_ORDER = ["stores", "profiles", "rawMaterials", "products", "cookedPotRecipes", "menuPortionMappings", "vendors", "rawStockMovements", "purchases", "batches"];
+const UPLOAD_ORDER = ["stores", "profiles", "rawMaterials", "products", "cookedPotRecipes", "menuPortionMappings", "vendors", "goodsReceipts", "rawStockMovements", "purchases", "batches"];
 
 /**
  * Split a change set into uploads of at most ~maxChars of JSON each. Fields go

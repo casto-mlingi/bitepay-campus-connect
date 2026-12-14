@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { storeFeatures } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, TrendingUp, TrendingDown, Trash2, DollarSign, AlertTriangle } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
@@ -19,7 +20,8 @@ export const Route = createFileRoute("/analytics")({
 });
 
 function AnalyticsPage() {
-  const { currentUser, sessionReady, orders, batches, wastage, products, logWastage } = useStore();
+  const { currentUser, sessionReady, orders, batches, wastage, products, logWastage, store } = useStore();
+  const kitchenOn = storeFeatures(store).kitchen;
   const navigate = useNavigate();
   const [showWaste, setShowWaste] = useState(false);
   const [wasteBatch, setWasteBatch] = useState("");
@@ -81,7 +83,7 @@ function AnalyticsPage() {
         </div>
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-4">
+      {kitchenOn && <div className="grid lg:grid-cols-2 gap-4">
         <div className="bg-surface border rounded-2xl p-5">
           <h2 className="font-bold mb-3">Today's Batches</h2>
           {todaysBatches.length === 0 && <div className="text-xs text-muted-foreground text-center py-6">No batches logged today</div>}
@@ -116,7 +118,7 @@ function AnalyticsPage() {
             ))}
           </ul>
         </div>
-      </div>
+      </div>}
 
       {showWaste && (
         <div className="fixed inset-0 bg-black/50 grid place-items-center z-50 p-4" onClick={() => setShowWaste(false)}>

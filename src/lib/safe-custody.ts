@@ -7,9 +7,11 @@ export type SafeMovement = {
 type ShiftLike = { closed_at?: number; cash_drop?: number };
 type ExpenseLike = { shift_id?: string; amount: number; payment_method: string };
 
-export function safeBalance(shifts: ShiftLike[], expenses: ExpenseLike[], movements: SafeMovement[]) {
+export function safeBalance(shifts: ShiftLike[], expenses: ExpenseLike[], movements: SafeMovement[], purchases: { paid_from?: string; on_credit?: boolean; total_cost: number }[] = []) {
   const drops = shifts.filter((s) => s.closed_at).reduce((n, s) => n + Math.max(0, s.cash_drop ?? 0), 0);
-  const safeExpenses = expenses.filter((e) => !e.shift_id && e.payment_method === "cash").reduce((n, e) => n + e.amount, 0);
+  // Supplier goods paid from the safe (GRN "safe"); returns refunded to the safe are negative rows.
+  const safePurchases = purchases.filter((p) => p.paid_from === "safe" && !p.on_credit).reduce((n, p) => n + p.total_cost, 0);
+  const safeExpenses = expenses.filter((e) => !e.shift_id && e.payment_method === "cash").reduce((n, e) => n + e.amount, 0) + safePurchases;
   const deposits = movements.filter((m) => m.kind === "bank").reduce((n, m) => n + m.amount, 0);
   const toOwner = movements.filter((m) => m.kind === "owner").reduce((n, m) => n + m.amount, 0);
   return { drops, safeExpenses, deposits, toOwner, expected: drops - safeExpenses - deposits - toOwner };

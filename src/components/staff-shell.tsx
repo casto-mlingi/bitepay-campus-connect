@@ -1,9 +1,9 @@
 import { BrandLogo } from "@/components/brand-logo";
+import { storeFeatures } from "@/lib/store-modules";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChefHat, LogOut, LayoutDashboard, Store, Package, BarChart3, Maximize2, Minimize2, Wallet, Users, ClipboardCheck, WifiOff, Wifi, Users2, Settings, Building2, Activity, HandCoins, Grid2X2, ReceiptText, BedDouble } from "lucide-react";
+import { ChefHat, LogOut, LayoutDashboard, Store, Package, BarChart3, Maximize2, Minimize2, Wallet, Users, ClipboardCheck, WifiOff, Wifi, Users2, Settings, Building2, Activity, HandCoins, Grid2X2, ReceiptText, BedDouble, Bike } from "lucide-react";
 import { isRetail } from "@/lib/business-rules";
 import { hasRooms, canCheckOut } from "@/lib/hotel";
-import { businessFeatures } from "@/lib/subscription-rules";
 import { useStore } from "@/lib/store";
 import { useEffect, useState, type ReactNode } from "react";
 import { SyncPill } from "@/components/sync-pill";
@@ -13,14 +13,18 @@ import { NotificationBell } from "@/components/notification-bell";
 import { useAlertNotifications } from "@/lib/use-alert-notifications";
 import { Button } from "@/components/ui/button";
 
-export type StaffTab = "kitchen" | "orders" | "me" | "pos" | "inventory" | "analytics" | "finance" | "customers" | "shift" | "team" | "settings" | "stores" | "credit" | "tables" | "hotel";
+export type StaffTab = "deliveries" | "kitchen" | "orders" | "me" | "pos" | "inventory" | "analytics" | "finance" | "customers" | "shift" | "team" | "settings" | "stores" | "credit" | "tables" | "hotel";
 
 export function StaffShell({ children, active }: { children: ReactNode; active?: StaffTab }) {
-  const { currentUser, logout, activeShift, isOnline, pendingSales, hasStaffRole, can, store, subscriptionDaysLeft, isSubscriptionBlocked, topUpRequests, myStores, currentStoreId, switchStore, waiterTablesEnabled } = useStore();
+  const { currentUser, logout, activeShift, isOnline, pendingSales, hasStaffRole, can, store, orders, subscriptionDaysLeft, isSubscriptionBlocked, topUpRequests, myStores, currentStoreId, switchStore, waiterTablesEnabled } = useStore();
 
   const retail = isRetail(store?.business_type);
-  const features = businessFeatures(store?.business_type, store?.subscription.plan);
+  const features = storeFeatures(store);
   const pendingTopUps = topUpRequests.filter((r) => r.status === "pending").length;
+  // Riders see only their deliveries; sales and orders of the store stay with the counter.
+  const riderOnly = can("delivery.ride") && !can("pos.sell");
+  const deliveryOn = features.onlineOrders && (can("delivery.manage") || can("delivery.ride"));
+  const newOnline = deliveryOn ? orders.filter((o) => o.channel === "online" && !o.reversed && !o.is_reversal && (can("delivery.manage") ? o.status === "new" && !(o.payment_method === "lipa" && o.payment_status !== "paid") : o.rider_id === currentUser?.id && o.status === "ready" && !o.out_at)).length : 0;
   const { t } = useT();
   const navigate = useNavigate();
   const [isFull, setIsFull] = useState(false);
@@ -105,13 +109,14 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
           </div>
         </div>
             <nav className="flex items-center gap-1 overflow-x-auto min-w-0 max-w-7xl mx-auto px-3 lg:px-8 pb-2 [scrollbar-width:thin]">
-              <TopLink to="/staff" icon={<LayoutDashboard className="w-4 h-4" />} label={t(retail ? "Sales" : "Live Orders")} active={active === "orders"} />
-              {can("kitchen.produce") && <TopLink to="/kitchen" icon={<ChefHat className="w-4 h-4" />} label={t("Kitchen")} active={active === "kitchen"} />}
+              {!riderOnly && <TopLink to="/staff" icon={<LayoutDashboard className="w-4 h-4" />} label={t(retail ? "Sales" : "Live Orders")} active={active === "orders"} />}
+              {features.kitchen && can("kitchen.produce") && <TopLink to="/kitchen" icon={<ChefHat className="w-4 h-4" />} label={t("Kitchen")} active={active === "kitchen"} />}
+              {deliveryOn && <TopLink to="/deliveries" icon={<Bike className="w-4 h-4" />} label={t(can("delivery.manage") ? "Online orders" : "My deliveries")} active={active === "deliveries"} badge={newOnline} />}
               {can("pos.sell") && <TopLink to="/pos" icon={<Store className="w-4 h-4" />} label={t("POS")} active={active === "pos"} />}
               {can("shift.manage") && <TopLink to="/shift" icon={<ClipboardCheck className="w-4 h-4" />} label={t("Shift")} active={active === "shift"} />}
               {can("customers.view") && <TopLink to="/customers" icon={<Users className="w-4 h-4" />} label={t("Customers")} active={active === "customers"} />}
               {features.prepaidWallet && can("customers.topup") && <TopLink to="/topups" icon={<ReceiptText className="w-4 h-4" />} label={t("Top-ups")} active={false} badge={pendingTopUps} />}
-              {hasStaffRole("supervisor") && <TopLink to="/inventory" icon={<Package className="w-4 h-4" />} label={t("Inventory")} active={active === "inventory"} />}
+              {(hasStaffRole("supervisor") || can("grn.receive")) && <TopLink to="/inventory" icon={<Package className="w-4 h-4" />} label={t("Inventory")} active={active === "inventory"} />}
               {hasStaffRole("supervisor") && <TopLink to="/finance" icon={<Wallet className="w-4 h-4" />} label={t("Finance")} active={active === "finance"} />}
               {hasStaffRole("supervisor") && <TopLink to="/analytics" icon={<BarChart3 className="w-4 h-4" />} label={t("Analytics")} active={active === "analytics"} />}
               {can("customers.topup") && <TopLink to="/credit" icon={<HandCoins className="w-4 h-4" />} label={t("Credit")} active={active === "credit"} />}
@@ -127,8 +132,11 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
       <main className="max-w-7xl mx-auto min-w-0 px-3 sm:px-4 lg:px-8 py-4 md:py-6 pb-28 md:pb-6">{children}</main>
       {active !== "pos" && (
         <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
-          <BottomLink to="/staff" icon={<LayoutDashboard className="w-5 h-5" />} label={t(retail ? "Sales" : "Orders")} active={active === "orders"} />
-          {can("pos.sell") ? <BottomLink to="/pos" icon={<Store className="w-5 h-5" />} label={t("POS")} active={false} /> : <BottomLink to="/kitchen" icon={<ChefHat className="w-5 h-5" />} label={t("Kitchen")} active={active === "kitchen"} />}
+          {!riderOnly && <BottomLink to="/staff" icon={<LayoutDashboard className="w-5 h-5" />} label={t(retail ? "Sales" : "Orders")} active={active === "orders"} />}
+          {can("pos.sell") ? <BottomLink to="/pos" icon={<Store className="w-5 h-5" />} label={t("POS")} active={false} />
+            : deliveryOn && can("delivery.ride") ? <BottomLink to="/deliveries" icon={<Bike className="w-5 h-5" />} label={t("My deliveries")} active={active === "deliveries"} />
+            : can("grn.receive") ? <BottomLink to="/inventory" icon={<Package className="w-5 h-5" />} label={t("Inventory")} active={active === "inventory"} />
+            : features.kitchen ? <BottomLink to="/kitchen" icon={<ChefHat className="w-5 h-5" />} label={t("Kitchen")} active={active === "kitchen"} /> : null}
           <BottomLink to="/my-performance" icon={<Activity className="w-5 h-5" />} label="My stats" active={active === "me"} />
           {can("shift.manage") ? <BottomLink to="/shift" icon={<ClipboardCheck className="w-5 h-5" />} label={t("Shift")} active={active === "shift"} /> : null}
         </nav>

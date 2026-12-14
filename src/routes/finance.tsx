@@ -1,12 +1,12 @@
 import { hospitalityCosting } from "@/lib/hospitality-costing";
+import { storeFeatures } from "@/lib/store-modules";
 import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { toPieces, packSize } from "@/lib/pack-units";
 import { isRetail } from "@/lib/business-rules";
 import { retailStockMap, retailUnitCost, retailUnitCostMap } from "@/lib/retail-stock";
-import { businessFeatures } from "@/lib/subscription-rules";
 import { DEFAULT_RETAIL_MARKUP, suggestSellingPrice, costChangePercent, marginPercent, voucherTotal } from "@/lib/costing-rules";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   Wallet, Banknote, Package, Users, TrendingUp, TrendingDown,
@@ -67,7 +67,7 @@ function FinancePage() {
     [hospitality.inventoryValue]
   );
   const retail = isRetail(store?.business_type);
-  const features = businessFeatures(store?.business_type, store?.subscription.plan);
+  const features = storeFeatures(store);
   const retailInventoryValue = useMemo(() => {
     if (!retail) return 0;
     const stock = retailStockMap(products, purchases, orders), cost = retailUnitCostMap(products, purchases);
@@ -499,6 +499,7 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
       <form onSubmit={submit} className="lg:col-span-5 bg-surface border rounded-2xl p-5 space-y-4">
         <div>
           <h2 className="font-bold text-lg flex items-center gap-2"><ShoppingCart className="w-5 h-5 text-primary" /> New Supplier Purchase</h2>
+          <Link to="/inventory" search={{ tab: "receive", production: "recipes", pots: "active" }} className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-primary underline">Receive goods with a GRN (invoice check, VAT, returns) →</Link>
           <p className="text-xs text-muted-foreground">Add every item from one delivery note. Money is paid once for the whole voucher.</p>
         </div>
         <div className="grid sm:grid-cols-3 gap-3">
@@ -828,7 +829,7 @@ function Books(props: Parameters<typeof buildLedger>[0]) {
   const bal = useMemo(() => balances(entries), [entries]);
   const [account, setAccount] = useState<AccountCode>("1000");
   const b = (c: AccountCode) => bal[c] ?? 0;
-  const assets = b("1000") + b("1010") + b("1100") + b("1200");
+  const assets = b("1000") + b("1010") + b("1100") + b("1200") + b("1300");
   const liabilities = -b("2000") - b("2100");
   const profit = -(b("4000") + b("5000") + b("6000"));
   const equity = -b("3000") - b("3100") + profit;
@@ -851,6 +852,7 @@ function Books(props: Parameters<typeof buildLedger>[0]) {
           <BsRow label="Bank & mobile money" value={b("1010")} />
           <BsRow label="Unpaid bills customers owe you" value={b("1100")} />
           <BsRow label="Stock available to sell" value={b("1200")} />
+          {b("1300") !== 0 && <BsRow label="Input VAT to claim (TRA)" value={b("1300")} />}
           <BsRow label="Total you have" value={assets} bold />
           <div className="h-3" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">2. Money you still owe</h3>

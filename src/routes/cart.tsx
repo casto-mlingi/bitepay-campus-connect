@@ -1,3 +1,6 @@
+import { ShopCheckout } from "@/components/shop/shop";
+import { storeFeatures } from "@/lib/store-modules";
+import { isRetail } from "@/lib/business-rules";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Minus, Plus, Trash2, Wallet, AlertTriangle, CheckCircle2, ArrowLeft, MapPin, Bike } from "lucide-react";
@@ -28,6 +31,20 @@ export const Route = createFileRoute("/cart")({
 });
 
 function CartPage() {
+  const { store, currentUser, sessionReady } = useStore();
+  const navigate = useNavigate();
+  const shop = isRetail(store?.business_type);
+  useEffect(() => { if (shop && sessionReady && !currentUser) navigate({ to: "/" }); }, [shop, sessionReady, currentUser, navigate]);
+  if (!shop) return <FoodCartPage />;
+  if (!currentUser) return null;
+  return (
+    <CustomerShell active="menu">
+      {storeFeatures(store).onlineOrders ? <ShopCheckout /> : <div className="mt-10 rounded-3xl border border-dashed p-10 text-center text-muted-foreground">{store?.name} is not taking online orders yet. Visit the store, or check again later.</div>}
+    </CustomerShell>
+  );
+}
+
+function FoodCartPage() {
   const { currentUser, sessionReady, cart, setQty, placeOrder, serviceRate, deliveryFee, creditLimitOf, submitPayLaterRequest, payLaterRequests } = useStore();
   const navigate = useNavigate();
   const [delivery, setDelivery] = useState<DeliveryType>("pickup");

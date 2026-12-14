@@ -94,3 +94,16 @@ t2("admin plan and days changes are saved, but store sales and cash are not touc
   assertMod.equal(next.treasuries.s1.cash, 500);
   assertMod.equal(next.adminAuditLog.length, 1);
 });
+
+t2("a customer phone cannot write or edit shop orders (the server writes online orders)", () => {
+  const previous = { stores: [{ id: "shop", business_type: "supermarket" }, { id: "cafe", business_type: "canteen" }], profiles: [{ id: "c", role: "customer", store_id: "shop" }], orders: [{ id: "o1", store_id: "shop", customer_id: "c", channel: "online", payment_status: "unpaid", total_amount: 5000 }] };
+  const incoming = { orders: [
+    { id: "o1", store_id: "shop", customer_id: "c", channel: "online", payment_status: "paid", total_amount: 5000 },
+    { id: "fake", store_id: "shop", customer_id: "c", payment_status: "paid", total_amount: 1 },
+    { id: "meal", store_id: "cafe", customer_id: "c", payment_status: "paid", total_amount: 3000 },
+  ] };
+  const next = scopedSnapshotUpdate(previous, incoming, "c", new Set(["shop"]), "customer") as { orders: { id: string; payment_status: string }[] };
+  assertMod.equal(next.orders.find((o) => o.id === "o1")?.payment_status, "unpaid");
+  assertMod.equal(next.orders.some((o) => o.id === "fake"), false);
+  assertMod.equal(next.orders.some((o) => o.id === "meal"), true, "canteen menu orders keep working");
+});

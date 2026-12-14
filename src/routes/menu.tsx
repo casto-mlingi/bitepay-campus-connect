@@ -1,3 +1,6 @@
+import { ShopView } from "@/components/shop/shop";
+import { storeFeatures } from "@/lib/store-modules";
+import { isRetail } from "@/lib/business-rules";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Minus, Plus, ShoppingCart, Search, Sparkles, X, Check, Clock, XCircle } from "lucide-react";
@@ -10,6 +13,20 @@ export const Route = createFileRoute("/menu")({
 });
 
 function MenuPage() {
+  const { store, currentUser, sessionReady } = useStore();
+  const navigate = useNavigate();
+  const shop = isRetail(store?.business_type);
+  useEffect(() => { if (shop && sessionReady && !currentUser) navigate({ to: "/" }); }, [shop, sessionReady, currentUser, navigate]);
+  if (!shop) return <FoodMenuPage />;
+  if (!currentUser) return null;
+  return (
+    <CustomerShell active="menu">
+      {storeFeatures(store).onlineOrders ? <ShopView /> : <div className="mt-10 rounded-3xl border border-dashed p-10 text-center text-muted-foreground">{store?.name} is not taking online orders yet. Visit the store, or check again later.</div>}
+    </CustomerShell>
+  );
+}
+
+function FoodMenuPage() {
   const { currentUser, sessionReady, products, cart, addToCart, setQty, availablePlates } = useStore();
   const navigate = useNavigate();
   const [category, setCategory] = useState<string>("All");
