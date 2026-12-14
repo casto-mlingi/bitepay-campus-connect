@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { vatInside, vatReport, vatDueDate } from "./vat";
+import { vatInside, vatReport, vatDueDate, saleTax, taxMode } from "./vat";
 
 const t = (d: string) => new Date(`${d}T10:00:00`).getTime();
 
@@ -41,4 +41,35 @@ test("a store without VRN charges no VAT and claims none", () => {
   assert.equal(r.outputVat, 0);
   assert.equal(r.inputVat, 0);
   assert.equal(r.sales, 11800);
+});
+
+test("store policy: no VRN or switched off = no VAT; default inclusive", () => {
+  assert.equal(taxMode({}), "none");
+  assert.equal(taxMode({ vrn_number: "40-1" }), "inclusive");
+  assert.equal(taxMode({ vrn_number: "40-1", tax: { enabled: false } }), "none");
+  assert.equal(taxMode({ vrn_number: "40-1", tax: { mode: "exclusive" } }), "exclusive");
+  assert.equal(taxMode({ tax: { mode: "exclusive" } }), "none", "no VRN: never charge VAT");
+});
+
+test("till totals: inclusive shows VAT inside, exclusive adds it on standard items only", () => {
+  const items = [{ product_id: "milk", price: 5000, qty: 2 }, { product_id: "maize", price: 2000, qty: 1 }];
+  const code = (id: string) => (id === "maize" ? "E" as const : undefined);
+  const inc = saleTax(items, { vrn_number: "x" }, code);
+  assert.deepEqual([inc.subtotal, inc.vat, inc.total], [12000, 1525, 12000]);
+  const exc = saleTax(items, { vrn_number: "x", tax: { mode: "exclusive" } }, code);
+  assert.deepEqual([exc.subtotal, exc.vat, exc.total], [12000, 1800, 13800]);
+  assert.deepEqual(exc.lines.map((l) => l.tax_code), ["A", "E"]);
+  const none = saleTax(items, {}, code);
+  assert.deepEqual([none.vat, none.total], [0, 12000]);
+  assert.equal("tax_code" in none.lines[0], false, "no codes stamped when VAT is off");
+});
+
+test("report uses the VAT stamped on each sale, even after the setting changes", () => {
+  const exclusiveSale = { id: "x", created_at: t("2026-12-04"), total_amount: 13800, vat_mode: "exclusive" as const, items: [{ product_id: "milk", price: 5000, qty: 2, tax_code: "A" as const }, { product_id: "maize", price: 2000, qty: 1, tax_code: "E" as const }] };
+  const r = vatReport({ month: "2026-12", vatRegistered: false, orders: [exclusiveSale], purchases: [], products: [] });
+  assert.equal(r.outputVat, 1800);
+  assert.equal(r.sales, 13800);
+  assert.equal(r.byCode.find((l) => l.code === "A")!.net, 10000);
+  const refund = { ...exclusiveSale, id: "cn", total_amount: -13800, items: exclusiveSale.items.map((i) => ({ ...i, qty: -i.qty })) };
+  assert.equal(vatReport({ month: "2026-12", vatRegistered: true, orders: [exclusiveSale, refund], purchases: [], products: [] }).outputVat, 0);
 });

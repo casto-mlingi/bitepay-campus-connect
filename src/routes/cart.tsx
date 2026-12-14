@@ -1,3 +1,4 @@
+import { saleTax } from "@/lib/vat";
 import { ShopCheckout } from "@/components/shop/shop";
 import { storeFeatures } from "@/lib/store-modules";
 import { isRetail } from "@/lib/business-rules";
@@ -45,7 +46,7 @@ function CartPage() {
 }
 
 function FoodCartPage() {
-  const { currentUser, sessionReady, cart, setQty, placeOrder, serviceRate, deliveryFee, creditLimitOf, submitPayLaterRequest, payLaterRequests } = useStore();
+  const { store, currentUser, sessionReady, cart, setQty, placeOrder, serviceRate, deliveryFee, creditLimitOf, submitPayLaterRequest, payLaterRequests } = useStore();
   const navigate = useNavigate();
   const [delivery, setDelivery] = useState<DeliveryType>("pickup");
   const [placed, setPlaced] = useState<string | null>(null);
@@ -65,7 +66,8 @@ function FoodCartPage() {
   const subtotal = cart.reduce((s, c) => s + c.product.price * c.qty, 0);
   const tax = Math.max(0, Math.round(subtotal * (serviceRate / 100)));
   const fee = delivery === "delivery" ? Math.max(0, deliveryFee) : 0;
-  const total = subtotal + tax + fee;
+  const vat = saleTax(cart.map((c) => ({ product_id: c.product.id, price: c.product.price, qty: c.qty, tax_code: c.product.tax_code })), store, () => undefined);
+  const total = vat.total + tax + fee;
   const addressMissing = delivery === "delivery" && !address.trim();
   const credit = creditLimitOf(currentUser.id);
   const shortfall = Math.max(0, total - currentUser.wallet_balance);
@@ -132,6 +134,7 @@ function FoodCartPage() {
           <div className="mt-6 bg-surface border rounded-3xl p-5">
             <h3 className="font-bold mb-3">Order Summary</h3>
             <Row label="Subtotal" value={formatTZS(subtotal)} />
+            {vat.mode === "exclusive" && vat.vat > 0 && <Row label="VAT 18%" value={formatTZS(vat.vat)} />}
             {tax > 0 && <Row label={`Extra charge (${serviceRate}%)`} value={formatTZS(tax)} />}
             {delivery === "delivery" && <Row label="Delivery cost" value={fee > 0 ? formatTZS(fee) : "Free"} />}
             <div className="my-3 border-t border-dashed" />

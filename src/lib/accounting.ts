@@ -5,7 +5,7 @@
 
 export type AccountCode =
   | "1000" | "1010" | "1100" | "1200" | "1300"
-  | "2000" | "2100" | "3000" | "3100"
+  | "2000" | "2100" | "2200" | "3000" | "3100"
   | "4000" | "5000" | "6000";
 
 export const ACCOUNTS: Record<AccountCode, { name: string; kind: "asset" | "liability" | "equity" | "revenue" | "expense" }> = {
@@ -16,6 +16,7 @@ export const ACCOUNTS: Record<AccountCode, { name: string; kind: "asset" | "liab
   "1300": { name: "Input VAT (claimable)", kind: "asset" },
   "2000": { name: "Customer wallet deposits", kind: "liability" },
   "2100": { name: "Accounts payable (suppliers)", kind: "liability" },
+  "2200": { name: "Output VAT payable (TRA)", kind: "liability" },
   "3000": { name: "Opening balance & unrecorded movements", kind: "equity" },
   "3100": { name: "Retained earnings", kind: "equity" },
   "4000": { name: "Sales revenue", kind: "revenue" },
@@ -26,7 +27,7 @@ export const ACCOUNTS: Record<AccountCode, { name: string; kind: "asset" | "liab
 export type LedgerLine = { account: AccountCode; debit: number; credit: number };
 export type LedgerEntry = { id: string; date: number; memo: string; source: "sale" | "purchase" | "expense" | "payment" | "adjustment"; lines: LedgerLine[] };
 
-type OrderLike = { id: string; created_at: number; total_amount: number; receipt_no?: string; cash_paid?: number; wallet_paid?: number; cash_delta?: number; bank_delta?: number; change_saved?: number; change_debt_settled?: number; loyalty_earned?: number; tender?: "cash" | "mobile"; payment_status: "paid" | "unpaid"; amount_paid?: number; payments?: { amount: number; tender: "cash" | "mobile" }[]; customer_name?: string };
+type OrderLike = { id: string; created_at: number; total_amount: number; vat_amount?: number; receipt_no?: string; cash_paid?: number; wallet_paid?: number; cash_delta?: number; bank_delta?: number; change_saved?: number; change_debt_settled?: number; loyalty_earned?: number; tender?: "cash" | "mobile"; payment_status: "paid" | "unpaid"; amount_paid?: number; payments?: { amount: number; tender: "cash" | "mobile" }[]; customer_name?: string };
 type PurchaseLike = { id: string; date: number; supplier: string; raw_name: string; total_cost: number; payment_method: "cash" | "bank"; on_credit?: boolean; vat_line?: boolean; return_id?: string };
 type VendorPaymentLike = { id: string; created_at: number; amount: number; method: "cash" | "bank"; purchase_id: string; reference?: string };
 type ExpenseLike = { id: string; date: number; category: string; description: string; amount: number; payment_method: "cash" | "bank" };
@@ -41,6 +42,8 @@ function cr(account: AccountCode, amount: number): LedgerLine { return amount >=
 
 export function saleEntry(o: OrderLike): LedgerEntry {
   const total = tzs(o.total_amount);
+  // VAT charged on the sale is owed to TRA, not revenue (vat.ts); older sales carry none.
+  const vat = tzs(o.vat_amount ?? 0);
   const wallet = tzs(o.wallet_paid ?? 0);
   let cashIn = 0, bankIn = 0;
   if (o.payments?.length) {
@@ -53,7 +56,7 @@ export function saleEntry(o: OrderLike): LedgerEntry {
   cashIn = o.cash_delta == null ? cashIn : tzs(o.cash_delta);
   bankIn = o.bank_delta == null ? bankIn : tzs(o.bank_delta);
   const debtSettled = o.change_debt_settled ?? 0;
-  const lines = [dr("1000", cashIn), dr("1010", bankIn), dr("2000", wallet), cr("2000", (o.change_saved ?? 0) - debtSettled), cr("1100", debtSettled), dr("1100", receivable), cr("4000", total), dr("6000", o.loyalty_earned ?? 0), cr("2000", o.loyalty_earned ?? 0)]
+  const lines = [dr("1000", cashIn), dr("1010", bankIn), dr("2000", wallet), cr("2000", (o.change_saved ?? 0) - debtSettled), cr("1100", debtSettled), dr("1100", receivable), cr("4000", total - vat), cr("2200", vat), dr("6000", o.loyalty_earned ?? 0), cr("2000", o.loyalty_earned ?? 0)]
     .filter((l) => l.debit || l.credit);
   return { id: `sale-${o.id}`, date: o.created_at, memo: `Sale ${o.receipt_no ?? o.id.slice(0, 8)}${o.customer_name ? ` · ${o.customer_name}` : ""}`, source: "sale", lines };
 }

@@ -6,10 +6,10 @@ import { Link } from "@tanstack/react-router";
  * device link. BitePay does not send receipts to TRA yet, so it says so plainly:
  * until it is connected, the store keeps issuing fiscal receipts on its EFD/VFD.
  */
-export function FiscalStatus({ tin, vrn }: { tin: string; vrn: string }) {
+export function FiscalStatus({ tin, vrn, mode = "inclusive" }: { tin: string; vrn: string; mode?: "none" | "inclusive" | "exclusive" }) {
   const items = [
     { ok: !!tin.trim(), title: "TIN", text: tin.trim() ? tin.trim() : "Add your TIN above." },
-    { ok: !!vrn.trim(), title: "VAT registration (VRN)", text: vrn.trim() ? "VAT 18% is counted inside your prices on the VAT report." : "No VRN: no VAT is counted or claimed. Add it if the business is VAT registered." },
+    { ok: !!vrn.trim(), title: "VAT registration (VRN)", text: !vrn.trim() ? "No VRN: no VAT is counted or claimed. Add it if the business is VAT registered." : mode === "none" ? "VAT is switched off: sales carry no VAT." : mode === "exclusive" ? "VAT 18% is added at the till on standard items." : "VAT 18% is included in your prices and shown on the VAT report." },
   ];
   return (
     <div className="rounded-xl border p-4 text-sm space-y-3">

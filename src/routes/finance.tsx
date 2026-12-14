@@ -81,7 +81,8 @@ function FinancePage() {
     [profiles]
   );
 
-  const grossRevenue = orders.reduce((s, o) => s + o.total_amount, 0);
+  // Revenue excludes the VAT charged on sales (owed to TRA).
+  const grossRevenue = orders.reduce((s, o) => s + o.total_amount - (o.vat_amount ?? 0), 0);
   const wasteEntries = retail ? [] : hospitality.wasteEntries;
   const costEntries = retail ? orders.map((o) => ({ id: o.id, date: o.created_at, amount: o.cost_amount ?? Math.round(o.items.reduce((sum, i) => { const p = products.find((p) => p.id === i.product_id); return sum + (p ? retailUnitCost(p, purchases) * i.qty : 0); }, 0)) })) : hospitality.entries;
   const cogs = retail ? costEntries.reduce((sum, e) => sum + e.amount, 0) : hospitality.cogs;
@@ -833,7 +834,7 @@ function Books(props: Parameters<typeof buildLedger>[0]) {
   const [account, setAccount] = useState<AccountCode>("1000");
   const b = (c: AccountCode) => bal[c] ?? 0;
   const assets = b("1000") + b("1010") + b("1100") + b("1200") + b("1300");
-  const liabilities = -b("2000") - b("2100");
+  const liabilities = -b("2000") - b("2100") - b("2200");
   const profit = -(b("4000") + b("5000") + b("6000"));
   const equity = -b("3000") - b("3100") + profit;
   let running = 0;
@@ -861,6 +862,7 @@ function Books(props: Parameters<typeof buildLedger>[0]) {
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">2. Money you still owe</h3>
           <BsRow label="Customer wallet money not yet used" note="Customers prepaid this — you still owe them food or drinks." value={-b("2000")} />
           <BsRow label="Supplier bills to pay" value={-b("2100")} />
+          {b("2200") !== 0 && <BsRow label="VAT collected on sales, owed to TRA" value={-b("2200")} />}
           <BsRow label="Total you owe" value={liabilities} bold />
           <div className="h-3" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">3. Your business value</h3>

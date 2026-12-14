@@ -59,7 +59,12 @@ export function receiptHtml(order: Order, extras: ReceiptExtras = {}) {
     ? `<div class="b">${esc(i.name.toUpperCase())}</div>${row(`  ${i.qty} x ${formatTZS(i.price)}`, formatTZS(i.price * i.qty))}`
     : row(`${i.qty > 1 ? `${i.qty}X ` : ""}${i.name.toUpperCase()}`, formatTZS(i.price * i.qty))));
   h.push(`<hr>`);
+  // VAT fixed on the sale (vat.ts); the owner can hide the line (Settings → Tax).
+  const vat = order.vat_amount ?? 0;
+  const showVat = !!order.vat_mode && vat !== 0 && s?.tax?.show_on_receipt !== false;
+  if (showVat && order.vat_mode === "exclusive") { h.push(row("SUBTOTAL:", formatTZS(order.total_amount - vat))); h.push(row("VAT 18%:", formatTZS(vat))); }
   h.push(row("TOTAL:", formatTZS(order.total_amount), true));
+  if (showVat && order.vat_mode === "inclusive") h.push(row("VAT INCL. 18%:", formatTZS(vat)));
   h.push(`<hr>`);
   h.push(row("PAYMENT:", tender));
   if (order.reference) h.push(row("REF:", order.reference));

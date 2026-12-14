@@ -10,6 +10,7 @@ import { storeFeatures } from "./store-modules";
 import { isRetail, newOrderId, type BusinessType } from "./business-rules";
 import { activeLipaNumbers } from "./lipa-numbers";
 import { canonicalWallet, liveWallet, loyaltyReward } from "./wallet-balances";
+import { saleTax, orderTaxFields, validTaxCode } from "./vat";
 
 type Row = Record<string, any>;
 type Snapshot = Record<string, unknown>;
@@ -100,7 +101,9 @@ export function placeOnlineOrder(snapshot: Snapshot, input: OnlineOrderInput, cu
     if (!q.ok) return { ok: false, reason: q.reason };
     fee = q.fee; km = q.km ?? undefined;
   }
-  const total = subtotal + fee;
+  // VAT policy of the store (vat.ts): exclusive adds VAT to the goods; delivery is charged as quoted.
+  const tax = saleTax(items, store, (id) => (validTaxCode(products.get(id)?.tax_code) ? products.get(id)!.tax_code : undefined));
+  const total = tax.total + fee;
 
   const id = newOrderId();
   const receipt_no = `W-${day(now)}-${id.slice(-6).toUpperCase()}`;
@@ -109,7 +112,7 @@ export function placeOnlineOrder(snapshot: Snapshot, input: OnlineOrderInput, cu
     id, store_id: store.id, receipt_no, channel: "online", payment_method: input.payment,
     customer_id: customer?.id ?? "guest", customer_name: customer?.full_name ?? guest!.name.trim().slice(0, 60),
     customer_phone: phone ?? customer?.phone ?? undefined,
-    items, total_amount: total, status: "new", delivery_type: input.delivery_type, payment_status: "unpaid",
+    items: tax.lines, total_amount: total, ...orderTaxFields(tax), status: "new", delivery_type: input.delivery_type, payment_status: "unpaid",
     created_at: now, updated_at: now, amount_paid: 0, cash_paid: 0, wallet_paid: 0,
     cost_amount: Math.round(items.reduce((s, i) => s + (costs.get(i.product_id) ?? 0) * i.qty, 0)),
     ...(delivery ? { delivery_address: input.address!.trim().slice(0, 300), delivery_note: input.note?.trim().slice(0, 300) || undefined, delivery_fee: fee, delivery_km: km, ...(validPoint(input.point) ? { delivery_lat: input.point.lat, delivery_lng: input.point.lng } : {}) } : {}),
@@ -202,6 +205,7 @@ export function expireUnpaidLipa(snapshot: Snapshot, now = Date.now(), minutes =
   const credits = stale.map((o) => ({
     ...o, id: `cn-${o.id}`, receipt_no: `CN-${o.receipt_no ?? o.id}`, items: (o.items ?? []).map((i: Row) => ({ ...i, qty: -i.qty })),
     total_amount: -o.total_amount, cost_amount: o.cost_amount == null ? undefined : -o.cost_amount, delivery_fee: o.delivery_fee == null ? undefined : -o.delivery_fee,
+    vat_amount: o.vat_amount == null ? undefined : -o.vat_amount,
     status: "completed", is_reversal: true, reversal_of: o.id, created_at: now, updated_at: now, cancel_reason: "Lipa Namba payment not received in time",
   }));
   const notes = stale.filter((o) => o.customer_id !== "guest").map((o) => ({ id: `n-exp-${o.id}`, store_id: o.store_id, user_id: o.customer_id, kind: "order", title: "Order cancelled", body: `${o.receipt_no}: no payment arrived within ${minutes} minutes, so the order was cancelled. You have not been charged.`, created_at: now, read: false }));

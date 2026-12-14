@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { FileSpreadsheet, CalendarClock, CircleAlert } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
-import { vatReport, monthKey, TAX_CODES } from "@/lib/vat";
+import { vatReport, monthKey, TAX_CODES, vatActive, taxMode } from "@/lib/vat";
 import { TaxPaymentNote } from "@/components/tax-payment-note";
 import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undef
 export function VatReportPanel() {
   const { store, orders, purchases, products } = useStore();
   const [month, setMonth] = useState(() => monthKey(Date.now()));
-  const registered = !!store?.vrn_number?.trim();
+  const registered = vatActive(store);
   const r = useMemo(() => vatReport({ month, vatRegistered: registered, orders, purchases, products }), [month, registered, orders, purchases, products]);
   const label = (code: string) => TAX_CODES.find((c) => c.code === code)?.label ?? code;
 
@@ -44,10 +44,10 @@ export function VatReportPanel() {
         </div>
       </div>
 
-      {!registered && (
+      {!registered && !r.registered && (
         <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 p-3 text-sm">
           <CircleAlert className="w-4 h-4 mt-0.5 shrink-0" />
-          <span>This store has no VRN, so no VAT is counted. If the business is VAT registered, add the VRN in <Link to="/settings" hash="receipts" className="underline font-semibold">Settings → Receipts & tax</Link>.</span>
+          <span>VAT is not charged in this store (no VRN, or VAT switched off). If the business is VAT registered, set it up in <Link to="/settings" hash="tax" className="underline font-semibold">Settings → Tax (VAT)</Link>.</span>
         </p>
       )}
 
@@ -58,7 +58,7 @@ export function VatReportPanel() {
         <Stat title={r.payable >= 0 ? "VAT to pay TRA" : "VAT credit to carry forward"} value={formatTZS(Math.abs(r.payable))} strong />
       </div>
 
-      {registered && (
+      {r.registered && (
         <p className="flex items-start gap-2 rounded-lg bg-muted p-3 text-sm">
           <CalendarClock className="w-4 h-4 mt-0.5 shrink-0" />
           <span>File the VAT return for {fmtMonth(month)} and pay by <b>{fmtDay(r.dueDate)}</b> (the 20th of the next month; moved to the next working day if it is a weekend or public holiday).</span>
@@ -95,7 +95,7 @@ export function VatReportPanel() {
 
       <CategoryTaxCodes />
 
-      <p className="text-xs text-muted-foreground">Prices are treated as VAT-inclusive. Item tax codes are set in Inventory (default A, 18%); delivery fees and service charges are standard-rated. Input VAT comes from supplier invoices received with a GRN while the store had a VRN. Compare with your EFD/VFD Z reports before filing.</p>
+      <p className="text-xs text-muted-foreground">Each sale keeps the VAT charged at the time ({taxMode(store) === "exclusive" ? "currently added at the till" : taxMode(store) === "inclusive" ? "currently included in prices" : "currently off"}); older sales count VAT inside the price. Item tax codes are set in Inventory (default A, 18%); delivery fees and service charges are standard-rated. Input VAT comes from supplier invoices received with a GRN while the store had a VRN. Compare with your EFD/VFD Z reports before filing.</p>
       <TaxPaymentNote />
     </section>
   );

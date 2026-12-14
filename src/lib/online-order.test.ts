@@ -101,3 +101,15 @@ test("unpaid Lipa orders expire after 30 minutes and give the stock back", async
   assert.equal(stockFor(x.snapshot, "s1", new Set(["bread"])).get("bread"), 2);
   assert.deepEqual(expireUnpaidLipa(x.snapshot, 1_000 + 60 * 60_000).expired, [], "only once");
 });
+
+test("VAT added at the till applies online too; loyalty is on the goods before VAT", () => {
+  const s = snap({ store: { vrn_number: "40-1", tax: { mode: "exclusive" } } });
+  const r = placeOnlineOrder(s, { ...base, items: [{ product_id: "milk", qty: 1 }] }, "c1");
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(r.order.vat_mode, "exclusive");
+  assert.equal(r.order.vat_amount, 540, "18% of 3,000");
+  assert.equal(r.order.total_amount, 3000 + 540 + 2000);
+  assert.equal(r.order.items[0].tax_code, "A");
+  assert.equal(r.order.loyalty_earned, 60, "2% of 3,000");
+});
