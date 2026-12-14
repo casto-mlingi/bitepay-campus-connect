@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Paged } from "@/components/paged";
 import { useEffect, useMemo, useState } from "react";
 import { HandCoins, AlertTriangle, CheckCircle2, XCircle, Clock } from "lucide-react";
 import { useStore, formatTZS, type PayLaterRequest } from "@/lib/store";
@@ -149,7 +150,7 @@ function CreditPage() {
         </div>
         <div className="divide-y">
           {debtors.length === 0 && <div className="p-8 text-center text-sm text-muted-foreground">No client is in debt right now.</div>}
-          {debtors.map(({ p, owing, overdue }) => (
+          <Paged items={debtors}>{(shownDebtors) => shownDebtors.map(({ p, owing, overdue }) => (
             <div key={p.id} className="p-4 flex flex-wrap items-center gap-3">
               <div className="flex-1 min-w-[180px]">
                 <div className="font-semibold">{p.full_name}</div>
@@ -158,7 +159,7 @@ function CreditPage() {
               {overdue && <span className="text-[10px] font-bold uppercase tracking-wider bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">Overdue</span>}
               <div className="font-bold text-rose-600">− {formatTZS(owing)}</div>
             </div>
-          ))}
+          ))}</Paged>
         </div>
       </section>
 

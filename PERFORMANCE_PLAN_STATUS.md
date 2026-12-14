@@ -14,10 +14,23 @@ you to run on a copy first, then production.
 | **Group 3 — shift count** | Settings: *Enable Shift Stock Count* (default OFF for shops/supermarkets, unchanged for food & hospitality) and *Allow Cashiers to Autofill*. Shops count only items sold this shift. Autofill copies system quantities with a permanent audit mark (who, when); editing a number removes the mark; reports label autofilled lines. EN/SW/FR. | `shift-stock.ts`, `shift.tsx`, `settings.tsx` |
 | **Phase 2 — tables (prepared)** | Additive `catalog_products` + immutable `stock_movements` + derived `stock_balances` view. Keyed by the app's text ids (the plan's `ALTER TABLE products` cannot hold them — that legacy table uses UUID store ids). Tested with 100k products: barcode 1.5 ms, name search 20 ms. Not used by the app yet. | `scripts/phase2-normalized-catalog.sql` |
 
+## Done in the speed round (branch `speed-2-7`)
+
+| Item | What changed |
+|---|---|
+| **Server memory** | The server keeps the decoded data per revision; "anything new?" checks no longer read and decode the whole database record. Uploads reuse it too. |
+| **Compression** | Pages and sync data are gzipped; built files pre-compressed (main script 468 KB → 126 KB). |
+| **Smarter checking** | Visible screens check every ~5 s (nearly free now); hidden tabs once a minute. |
+| **Less work on the phone** | Downloads and upload replies are change sets (a price change ≈ 200 bytes); the phone saves only changed parts; reopening the app checks instead of re-downloading. |
+| **Long lists** | Finance, Customers, Credit and Inventory lists show 20 rows at a time with a pager. |
+| **Offline cache fix** | `/sw.js` was never served by the Docker deploy, so the offline cache never installed. Fixed. |
+| **Phase 3 + 5** | `scripts/phase5-store-switch.sql` + `scripts/catalog-mirror.ts` (enable / backfill / reconcile / status). Switched-on stores are mirrored after each upload. Server search and barcode lookup (`catalog.functions.ts`). Tested with 17,128 items / 20,000 sales: backfill 2.5 s, all items match, barcode 1 ms, search 13 ms. |
+
 ## Not done yet (needs later sessions + live testing)
 
-- **Phase 3 — server APIs** (paginated search, barcode lookup, idempotent checkout, chunked import) on the new tables.
-- **Phase 5 — store-by-store migration**: per-store flag, dual-write snapshot → tables, daily reconciliation, switch only after 7 matching days. Pilot on a test store before Asante.
+- **Switch screens to the tables**: POS/Inventory still read the on-device catalog. After a store matches for 7 days, POS search can use `searchCatalog`, and the catalog can leave the snapshot.
+- **Idempotent server checkout and chunked server import** (Phase 3 remainder).
+- **One database record per business** (on hold until a second active client).
 - **Phase 4/5 — IndexedDB (Dexie)** instead of localStorage (5 MB limit) — required for 100k items on phones.
 - **Phase 7 — 100k load test** on throttled devices.
 - **One shared snapshot for all businesses**: the server still keeps one record, so every save locks it for all stores. Splitting per owner group (or the Phase 5 tables) is the lasting fix.

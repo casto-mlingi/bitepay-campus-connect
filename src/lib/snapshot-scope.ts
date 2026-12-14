@@ -147,3 +147,63 @@ export function changedRows(current: SnapshotData, base: SnapshotData | null): {
   }
   return { delta, count };
 }
+
+/** Fields uploaded first, so records that others point at (stores, staff, items, raw stock) exist before them. */
+const UPLOAD_ORDER = ["stores", "profiles", "rawMaterials", "products", "cookedPotRecipes", "menuPortionMappings", "vendors", "rawStockMovements", "purchases", "batches"];
+
+/**
+ * Split a change set into uploads of at most ~maxChars of JSON each. Fields go
+ * in dependency order; treasuries ride with the last piece. Each piece is a
+ * valid change-only upload on its own, so a failure part-way keeps the pieces
+ * already saved and the next attempt sends only what is still missing.
+ */
+export function chunkDelta(delta: SnapshotData, maxChars = 400_000): SnapshotData[] {
+  const fields = Object.keys(delta).filter((f) => Array.isArray(delta[f]));
+  fields.sort((a, b) => {
+    const ia = UPLOAD_ORDER.indexOf(a), ib = UPLOAD_ORDER.indexOf(b);
+    return (ia < 0 ? UPLOAD_ORDER.length : ia) - (ib < 0 ? UPLOAD_ORDER.length : ib);
+  });
+  const chunks: SnapshotData[] = [];
+  let current: SnapshotData = {};
+  let size = 2;
+  for (const field of fields) {
+    for (const row of delta[field] as unknown[]) {
+      const rowSize = JSON.stringify(row).length + 1;
+      if (size + rowSize > maxChars && size > 2) { chunks.push(current); current = {}; size = 2; }
+      if (!current[field]) { current[field] = []; size += field.length + 5; }
+      (current[field] as unknown[]).push(row);
+      size += rowSize;
+    }
+  }
+  if (delta.treasuries !== undefined) current.treasuries = delta.treasuries;
+  if (Object.keys(current).length) chunks.push(current);
+  return chunks;
+}
+
+/**
+ * Drop rows that belong to businesses outside the downloaded view. Devices that
+ * ran the old unscoped sync still hold every business's records locally; those
+ * must never be re-sent (the server would ignore them anyway, at great cost).
+ * New branches of the same owner group are kept.
+ */
+export function limitToView(delta: SnapshotData, view: SnapshotData): SnapshotData {
+  const viewStores = rowsOf(view, "stores");
+  const orgs = new Set(viewStores.map(orgOf));
+  const storeIds = new Set(viewStores.map((s) => String(s.id)));
+  for (const s of rowsOf(delta, "stores")) if (orgs.has(orgOf(s))) storeIds.add(String(s.id));
+  const out: SnapshotData = {};
+  for (const [field, value] of Object.entries(delta)) {
+    if (field === "treasuries" && value && typeof value === "object") {
+      out.treasuries = Object.fromEntries(Object.entries(value as Row).filter(([id]) => storeIds.has(id)));
+      continue;
+    }
+    if (!Array.isArray(value)) { out[field] = value; continue; }
+    const rows = (value as Row[]).filter((r) => {
+      if (field === "stores") return storeIds.has(String(r.id));
+      if (r && typeof r === "object" && "store_id" in r && r.store_id != null) return storeIds.has(String(r.store_id));
+      return true;
+    });
+    if (rows.length) out[field] = rows;
+  }
+  return out;
+}

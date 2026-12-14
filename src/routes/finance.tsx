@@ -1,4 +1,5 @@
 import { hospitalityCosting } from "@/lib/hospitality-costing";
+import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { toPieces, packSize } from "@/lib/pack-units";
 import { isRetail } from "@/lib/business-rules";
@@ -171,7 +172,7 @@ function Journal(props: Parameters<typeof buildLedger>[0]) {
         <p className="text-xs text-muted-foreground mt-1">Recorded sales, stock costs, purchases and payments.</p>
       </div>
       {days.length === 0 && <div className="bg-surface border rounded-2xl p-8 text-center text-sm text-muted-foreground">No journal entries yet.</div>}
-      {days.map(([day, entries]) => {
+      <Paged items={days} size={10}>{(shownDays) => shownDays.map(([day, entries]) => {
         const totalDr = entries.reduce((s, e) => s + e.amount, 0);
         
         return (
@@ -200,7 +201,7 @@ function Journal(props: Parameters<typeof buildLedger>[0]) {
             </div>
           </div>
         );
-      })}
+      })}</Paged>
     </div>
   );
 }
@@ -602,7 +603,7 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
         {purchases.length === 0 ? (
           <div className="text-xs text-muted-foreground text-center py-10">No purchases yet.</div>
         ) : (
-          <div className="overflow-x-auto">
+          <Paged items={purchases}>{(shownPurchases) => (<div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-xs text-muted-foreground border-b">
                 <tr className="text-left">
@@ -616,7 +617,7 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {purchases.map((p) => (
+                {shownPurchases.map((p) => (
                   <tr key={p.id}>
                     <td className="py-2 pr-3 text-muted-foreground">{new Date(p.date).toLocaleDateString()}</td>
                     <td className="pr-3 font-mono text-xs">{p.invoice_no ?? p.id}</td>
@@ -629,7 +630,7 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>)}</Paged>
         )}
       </div>
     </div>
@@ -707,7 +708,7 @@ function Expenses({ onSubmit }: { onSubmit: ReturnType<typeof useStore>["recordE
         {expenses.length === 0 ? (
           <div className="text-xs text-muted-foreground text-center py-10">No expenses logged yet.</div>
         ) : (
-          <div className="overflow-x-auto">
+          <Paged items={expenses}>{(shownExpenses) => (<div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-xs text-muted-foreground border-b">
                 <tr className="text-left">
@@ -720,7 +721,7 @@ function Expenses({ onSubmit }: { onSubmit: ReturnType<typeof useStore>["recordE
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {expenses.map((e) => (
+                {shownExpenses.map((e) => (
                   <tr key={e.id}>
                     <td className="py-2 pr-3 text-muted-foreground">{new Date(e.date).toLocaleDateString()}</td>
                     <td className="pr-3 font-mono text-xs">{e.id}</td>
@@ -732,7 +733,7 @@ function Expenses({ onSubmit }: { onSubmit: ReturnType<typeof useStore>["recordE
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>)}</Paged>
         )}
       </div>
     </div>

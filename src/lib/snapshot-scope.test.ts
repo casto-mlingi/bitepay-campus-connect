@@ -145,3 +145,56 @@ test("change-only uploads cannot touch another business", () => {
   assert.deepEqual((saved.products as Record<string, unknown>[]).find((p) => p.id === "pb"), { id: "pb", store_id: "b1" });
   assert.deepEqual((saved.treasuries as Record<string, unknown>).b1, { cash: 2 });
 });
+
+import { chunkDelta, limitToView } from "./snapshot-scope";
+
+test("large change sets split into ordered pieces that rebuild the same set", () => {
+  const delta = {
+    orders: Array.from({ length: 300 }, (_, i) => ({ id: "o" + i, store_id: "a1", note: "x".repeat(100) })),
+    products: Array.from({ length: 200 }, (_, i) => ({ id: "p" + i, store_id: "a1", name: "y".repeat(100) })),
+    stores: [{ id: "a1" }],
+    treasuries: { a1: { cash: 5 } },
+  };
+  const chunks = chunkDelta(delta, 5_000);
+  assert.ok(chunks.length > 5);
+  for (const c of chunks) assert.ok(JSON.stringify(c).length <= 5_200, "each piece stays near the limit");
+  assert.deepEqual(Object.keys(chunks[0])[0], "stores", "stores go first");
+  const firstOrders = chunks.findIndex((c) => c.orders);
+  const lastProducts = chunks.map((c) => !!c.products).lastIndexOf(true);
+  assert.ok(lastProducts <= firstOrders, "items are sent before the sales that use them");
+  assert.deepEqual(chunks.at(-1)!.treasuries, { a1: { cash: 5 } });
+  const rebuilt = (f: string) => chunks.flatMap((c) => (c[f] as unknown[] | undefined) ?? []);
+  assert.deepEqual(rebuilt("orders"), delta.orders);
+  assert.deepEqual(rebuilt("products"), delta.products);
+  assert.deepEqual(chunkDelta({}), []);
+});
+
+test("old other-business leftovers on a device are never re-sent; new own branches are", () => {
+  const view = { stores: [{ id: "a1", owner_user_id: "ownA" }] };
+  const delta = {
+    stores: [{ id: "a3", owner_user_id: "ownA" }, { id: "b1", owner_user_id: "ownB" }],
+    products: [{ id: "p1", store_id: "a1" }, { id: "p2", store_id: "a3" }, { id: "p3", store_id: "b1" }],
+    profiles: [{ id: "u1", store_id: "b1" }, { id: "u2", store_id: "a1" }],
+    commercialConfig: [{ id: "cfg" }],
+    treasuries: { a1: { cash: 1 }, b1: { cash: 2 } },
+  };
+  const out = limitToView(delta, view);
+  assert.deepEqual(ids(out.stores), ["a3"]);
+  assert.deepEqual(ids(out.products), ["p1", "p2"]);
+  assert.deepEqual(ids(out.profiles), ["u2"]);
+  assert.deepEqual(out.commercialConfig, [{ id: "cfg" }]);
+  assert.deepEqual(Object.keys(out.treasuries as object), ["a1"]);
+});
+
+const deepFreeze = <T,>(o: T): T => { if (o && typeof o === "object" && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o as object)) deepFreeze(v); } return o; };
+import { adminSnapshotUpdate } from "./snapshot-safety";
+
+test("server update rules never modify the stored copy in place (safe to keep it in memory)", () => {
+  const prev = deepFreeze(snap() as Record<string, unknown>);
+  const scope = new Set(["a1", "a2"]);
+  const view = clientView(prev, { role: "staff", uid: "ownA", storeIds: scope }) as Record<string, unknown>;
+  const edited = { ...view, products: [...(view.products as unknown[]), { id: "new", store_id: "a1" }], profiles: (view.profiles as Record<string, unknown>[]).map((p) => p.id === "ownA" ? { ...p, staff_pin: "7777", full_name: "X" } : p) };
+  assert.doesNotThrow(() => scopedSnapshotUpdate(prev, edited, "ownA", scope, "staff"));
+  assert.doesNotThrow(() => scopedSnapshotUpdate(prev, overlayDelta(prev, { orders: [{ id: "o9", store_id: "a1" }] }), "ownA", scope, "staff"));
+  assert.doesNotThrow(() => adminSnapshotUpdate(prev, { ...prev, stores: [...(prev.stores as unknown[])] }));
+});

@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Paged } from "@/components/paged";
 import { useEffect, useMemo, useState } from "react";
 import { Search, ShieldAlert, RotateCcw, UserPlus, Wallet, ArrowUpCircle, X, QrCode, Printer, Users, TrendingUp, CheckCircle2, Phone, KeyRound, Hash, Inbox, Clock } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -215,7 +216,8 @@ function Customers() {
             />
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <Paged items={filtered}>{(shownCustomers) => (
+<table className="w-full text-sm">
               <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
                 <tr>
                   <th className="text-left px-4 py-2">Customer</th>
@@ -229,7 +231,7 @@ function Customers() {
                 {filtered.length === 0 && (
                   <tr><td colSpan={5} className="text-center text-muted-foreground py-8">No customers match your search.</td></tr>
                 )}
-                {filtered.map((c) => {
+                {shownCustomers.map((c) => {
                   const active = selectedId === c.id;
                   return (
                     <tr key={c.id} className={`border-t hover:bg-muted/40 cursor-pointer ${active ? "bg-primary/5" : ""}`} onClick={() => setSelectedId(c.id)}>
@@ -264,6 +266,7 @@ function Customers() {
                 })}
               </tbody>
             </table>
+)}</Paged>
           </div>
         </section>
 
