@@ -16,6 +16,7 @@ import { scanBeep, scanErrorBeep } from "@/lib/scan-feedback";
 import { productDepartment, deptLabel } from "@/lib/pack-units";
 import { isRetail, waiterCanTakePayment, waiterWalletOnly } from "@/lib/business-rules";
 import { walletSettlement, wholeAmount } from "@/lib/pos-payments";
+import { saleTax } from "@/lib/vat";
 import { WalletPinDialog } from "@/components/wallet-pin-dialog";
 import { ReceiptScannerModal } from "@/components/receipt-scanner-modal";
 import { IncomingLipa, type LipaCheck } from "@/components/incoming-lipa";
@@ -166,7 +167,9 @@ function POS() {
     showToast("Saved bill removed");
   };
   useEffect(() => { if (retail) setPrepare(false); }, [retail]);
-  const total = lines.reduce((s, l) => s + l.product.price * l.qty, 0);
+  // Same rule as the sale itself (vat.ts): exclusive VAT is added here so the cashier collects the right amount.
+  const tax = useMemo(() => saleTax(lines.map((l) => ({ product_id: l.product.id, price: l.product.price, qty: l.qty, tax_code: l.product.tax_code })), store, () => undefined), [lines, store]);
+  const total = tax.total;
   const change = Math.max(0, cashReceived - total);
 
   const suggestions = useMemo(() => {
@@ -436,8 +439,13 @@ function POS() {
       </div>
       {!retail && <Input aria-label="Kitchen / bar notes" value={kitchenNote} onChange={(e) => setKitchenNote(e.target.value)} placeholder="Note for kitchen / bar (optional)" className="h-11" />}
 
-      <div className="flex items-center justify-between text-2xl font-bold border-t pt-3">
-        <span>Total</span><span>{formatTZS(total)}</span>
+      <div className="border-t pt-3 space-y-1">
+        {tax.mode === "exclusive" && lines.length > 0 && <>
+          <div className="flex items-center justify-between text-sm text-muted-foreground"><span>Subtotal</span><span>{formatTZS(tax.subtotal)}</span></div>
+          <div className="flex items-center justify-between text-sm text-muted-foreground"><span>VAT 18%</span><span>{formatTZS(tax.vat)}</span></div>
+        </>}
+        <div className="flex items-center justify-between text-2xl font-bold"><span>Total</span><span>{formatTZS(total)}</span></div>
+        {tax.mode === "inclusive" && tax.vat > 0 && <div className="text-right text-xs text-muted-foreground">VAT included: {formatTZS(tax.vat)}</div>}
       </div>
 
       {/* 3. Big simple actions */}

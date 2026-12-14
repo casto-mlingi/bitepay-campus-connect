@@ -94,3 +94,16 @@ it("the trial balance always balances and ties to real cash", () => {
   assert.equal(tb.rows.find((r) => r.code === "1000")?.debit, 12000);
   assert.equal(tb.rows.find((r) => r.code === "1010")?.debit, 3000);
 });
+
+import { saleEntry as vatSaleEntry } from "./accounting";
+import { test as vatTest } from "node:test";
+import vatAssert from "node:assert/strict";
+vatTest("VAT charged on a sale is owed to TRA, not revenue", () => {
+  const e = vatSaleEntry({ id: "o", created_at: 1, total_amount: 11800, vat_amount: 1800, cash_paid: 11800, tender: "cash", payment_status: "paid" });
+  const line = (a: string) => e.lines.find((l) => l.account === a);
+  vatAssert.equal(line("4000")?.credit, 10000);
+  vatAssert.equal(line("2200")?.credit, 1800);
+  vatAssert.equal(line("1000")?.debit, 11800);
+  const refund = vatSaleEntry({ id: "c", created_at: 2, total_amount: -11800, vat_amount: -1800, cash_paid: -11800, tender: "cash", payment_status: "paid" });
+  vatAssert.equal(refund.lines.find((l) => l.account === "2200")?.debit, 1800);
+});

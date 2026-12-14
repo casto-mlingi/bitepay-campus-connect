@@ -1,3 +1,6 @@
+import { TaxPaymentNote } from "@/components/tax-payment-note";
+import { FiscalStatus } from "@/components/fiscal-status";
+import { TAX_CODES, type TaxCode } from "@/lib/vat";
 import { DeliverySettingsCard } from "@/components/delivery-settings-card";
 import { BuffetRatesCard } from "@/components/hotel/buffet-rates-card";
 import { moduleAvailable } from "@/lib/store-modules";
@@ -14,7 +17,7 @@ import { getCardBilling, changeCardPlan, openCardPortal } from "@/lib/payments.f
 import { getPaddleEnvironment, cardPaymentsConfigured, openCardCheckout } from "@/lib/paddle";
 import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, Save, Store as StoreIcon, Sparkles, ArrowUpRight, Clock, Smartphone, X, CheckCircle2, ReceiptText, Users, Bike, Tag, UserCog, ChefHat } from "lucide-react";
+import { Settings as SettingsIcon, Save, Store as StoreIcon, Sparkles, ArrowUpRight, Clock, Smartphone, X, CheckCircle2, ReceiptText, Users, Bike, Tag, UserCog, ChefHat, Percent } from "lucide-react";
 import { useStore, PLAN_LABEL, PLAN_PRICE, PLAN_FEATURES, BILLING_LIPA, formatTZS, type SubscriptionPlan } from "@/lib/store";
 import { ownerPackage, STORE_LIMIT, PAID_PLANS, businessFeatures } from "@/lib/subscription-rules";
 import { StaffShell } from "@/components/staff-shell";
@@ -85,6 +88,10 @@ function SettingsPage() {
   const [shiftCount, setShiftCount] = useState(stockCountEnabled(store, isRetail(store?.business_type)));
   const [cashierAutofill, setCashierAutofill] = useState(store?.allow_cashier_count_autofill ?? false);
   const [grnVatInclusive, setGrnVatInclusive] = useState(store?.grn_vat_inclusive ?? false);
+  const [vatOn, setVatOn] = useState(store?.tax?.enabled !== false);
+  const [vatMode, setVatMode] = useState<"inclusive" | "exclusive">(store?.tax?.mode ?? "inclusive");
+  const [vatReceipt, setVatReceipt] = useState(store?.tax?.show_on_receipt !== false);
+  const [vatDefault, setVatDefault] = useState<TaxCode>(store?.tax?.default_code ?? "A");
   const [kitchenModule, setKitchenModule] = useState(store?.modules?.kitchen !== false);
   const [walletModule, setWalletModule] = useState(store?.modules?.prepaidWallet !== false);
   const [mobile, setMobile] = useState<boolean>(store?.enable_mobile_tender ?? true);
@@ -103,11 +110,14 @@ function SettingsPage() {
   useEffect(() => {
     if (!store) return;
     setName(store.name); setLocation(store.location); setContact(store.contact_phone);
+    // Receipt and tax details too: a page opened before the store loaded must not save them as blank.
+    setReceiptLogo(store.receipt_logo ?? ""); setReceiptEmail(store.receipt_email ?? ""); setTin(store.tin_number ?? ""); setVrn(store.vrn_number ?? ""); setPaper(store.receipt_paper ?? "80");
     setCurrency(store.currency); setLow(store.low_balance_threshold); setMobile(store.enable_mobile_tender);
     setCarryOver(store.allow_safe_carry_over ?? false);
     setShiftCount(stockCountEnabled(store, isRetail(store.business_type)));
     setCashierAutofill(store.allow_cashier_count_autofill ?? false);
     setGrnVatInclusive(store.grn_vat_inclusive ?? false);
+    setVatOn(store.tax?.enabled !== false); setVatMode(store.tax?.mode ?? "inclusive"); setVatReceipt(store.tax?.show_on_receipt !== false); setVatDefault(store.tax?.default_code ?? "A");
     setKitchenModule(store.modules?.kitchen !== false);
     setWalletModule(store.modules?.prepaidWallet !== false);
     setServiceRate(store.service_rate ?? 5);
@@ -130,7 +140,7 @@ function SettingsPage() {
     e.preventDefault();
     updateStore({ loyalty_percentage: loyalty });
     if (!can("settings.manage")) { updateStore({ customer_debt_limit: debtLimit }); setToast("Customer settings saved"); return; }
-    updateStore({ allow_safe_carry_over: carryOver, shift_stock_count: store?.shift_stock_count === undefined && shiftCount === stockCountEnabled({}, isRetail(businessType)) ? undefined : shiftCount, allow_cashier_count_autofill: cashierAutofill, grn_vat_inclusive: grnVatInclusive, modules: { ...(store?.modules ?? {}), kitchen: kitchenModule, prepaidWallet: walletModule }, customer_debt_limit: debtLimit, business_type: businessType, name, location, contact_phone: contact, receipt_logo: receiptLogo || undefined, receipt_email: receiptEmail.trim() || undefined, tin_number: tin.trim() || undefined, vrn_number: vrn.trim() || undefined, receipt_paper: paper, currency, low_balance_threshold: low, enable_mobile_tender: mobile, service_rate: Math.max(0, Math.min(100, serviceRate)), commission_rate: Math.max(0, Math.min(100, commissionRate)), enable_waiter_tables: waiterTables, waiter_payment_mode: waiterPay, allow_waiter_payments: waiterPay !== "none", delivery_fee: Math.max(0, deliveryFee), retail_markup_percentage: markup, food_margin_percentage: foodMargin, food_margin_floor_percentage: Math.min(foodFloor, foodMargin) });
+    updateStore({ allow_safe_carry_over: carryOver, shift_stock_count: store?.shift_stock_count === undefined && shiftCount === stockCountEnabled({}, isRetail(businessType)) ? undefined : shiftCount, allow_cashier_count_autofill: cashierAutofill, grn_vat_inclusive: grnVatInclusive, tax: { ...(store?.tax ?? {}), enabled: vatOn, mode: vatMode, show_on_receipt: vatReceipt, default_code: vatDefault }, modules: { ...(store?.modules ?? {}), kitchen: kitchenModule, prepaidWallet: walletModule }, customer_debt_limit: debtLimit, business_type: businessType, name, location, contact_phone: contact, receipt_logo: receiptLogo || undefined, receipt_email: receiptEmail.trim() || undefined, tin_number: tin.trim() || undefined, vrn_number: vrn.trim() || undefined, receipt_paper: paper, currency, low_balance_threshold: low, enable_mobile_tender: mobile, service_rate: Math.max(0, Math.min(100, serviceRate)), commission_rate: Math.max(0, Math.min(100, commissionRate)), enable_waiter_tables: waiterTables, waiter_payment_mode: waiterPay, allow_waiter_payments: waiterPay !== "none", delivery_fee: Math.max(0, deliveryFee), retail_markup_percentage: markup, food_margin_percentage: foodMargin, food_margin_floor_percentage: Math.min(foodFloor, foodMargin) });
     setToast("Settings saved");
     setTimeout(() => setToast(""), 1800);
   };
@@ -199,7 +209,8 @@ function SettingsPage() {
   // Settings grouped by what they control; owners switch groups, supervisors see only customer credit.
   const groups = [
     { key: "profile", label: "Store profile", icon: StoreIcon },
-    { key: "receipts", label: "Receipts & tax", icon: ReceiptText },
+    { key: "receipts", label: "Receipts", icon: ReceiptText },
+    { key: "tax", label: "Tax (VAT)", icon: Percent },
     { key: "payments", label: "Payments", icon: Smartphone },
     { key: "customers", label: "Customers & wallets", icon: Users },
     { key: "delivery", label: "Online orders", icon: Bike },
@@ -337,7 +348,7 @@ function SettingsPage() {
 
             {group === "receipts" && (
               <form onSubmit={save}>
-                <Section title="Receipts & tax" hint="Printed on every receipt.">
+                <Section title="Receipts" hint="Printed on every receipt.">
                   <Row label="Receipt printer paper">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {([["80", "80mm (3-inch)", "Desktop thermal printer"], ["58", "58mm (2-inch)", "Handheld POS / Bluetooth printer"]] as const).map(([v, l, d]) => (
@@ -347,10 +358,7 @@ function SettingsPage() {
                       ))}
                     </div>
                   </Row>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Row label="TIN number"><Input value={tin} onChange={(e) => setTin(e.target.value)} placeholder="123-456-789" className="h-11" /></Row>
-                    <Row label="VRN number"><Input value={vrn} onChange={(e) => setVrn(e.target.value)} placeholder="40-012345-A" className="h-11" /></Row>
-                  </div>
+                  <p className="text-xs text-muted-foreground">TIN, VRN and VAT on receipts are set in <button type="button" className="underline font-semibold" onClick={() => openGroup("tax")}>Tax</button>.</p>
                   <Row label="Receipt email (optional)"><Input type="email" value={receiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} className="h-11" /></Row>
                   <Row label="Business logo on receipt">
                     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
@@ -410,6 +418,43 @@ function SettingsPage() {
               </>
             )}
 
+            {group === "tax" && (
+              <form onSubmit={save}>
+                <Section title="Tax (VAT)" hint="How this store charges VAT and the details printed for TRA.">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Row label="TIN number"><Input value={tin} onChange={(e) => setTin(e.target.value)} placeholder="123-456-789" className="h-11" /></Row>
+                    <Row label="VRN number"><Input value={vrn} onChange={(e) => setVrn(e.target.value)} placeholder="40-012345-A" className="h-11" /><Hint>Only VAT-registered businesses have a VRN and may charge VAT.</Hint></Row>
+                  </div>
+                  <ToggleRow id="vat-enabled" title="Charge VAT" hint={vrn.trim() ? "On: sales carry VAT 18% on standard items (tax code A). Off: no VAT on sales, receipts or the VAT report." : "Add the VRN first. A business without a VRN must not charge VAT."} checked={!!vrn.trim() && vatOn} disabled={!vrn.trim()} onChange={setVatOn} />
+                  {vrn.trim() && vatOn && <>
+                    <div className="rounded-lg border p-3 space-y-2">
+                      <div className="font-semibold text-sm">How prices are set</div>
+                      <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="How prices are set">
+                        {([["inclusive", "Prices include VAT", "The shelf price is what the customer pays. The receipt shows the VAT inside it. Usual for supermarkets.", "Item TZS 11,800 → customer pays TZS 11,800 (VAT TZS 1,800 inside)"], ["exclusive", "Add VAT at the till", "Item prices are before VAT; the till adds 18% on standard items. Usual for wholesale and business customers.", "Item TZS 10,000 → customer pays TZS 11,800 (VAT TZS 1,800 added)"]] as const).map(([value, label, hint, example]) => (
+                          <label key={value} className={`flex items-start gap-2 p-3 rounded-lg border cursor-pointer ${vatMode === value ? "border-primary bg-primary/5" : ""}`}>
+                            <input type="radio" name="vat-mode" checked={vatMode === value} onChange={() => setVatMode(value)} className="mt-1 w-4 h-4 accent-primary" />
+                            <span className="min-w-0"><span className="block text-sm font-semibold">{label}</span><span className="block text-xs text-muted-foreground">{hint}</span><span className="block text-xs mt-1 font-medium">{example}</span></span>
+                          </label>
+                        ))}
+                      </div>
+                      {vatMode !== (store?.tax?.mode ?? "inclusive") && <p className="text-xs text-amber-700">Changing this affects new sales only. With "Add VAT at the till", customers pay 18% more than the shelf price on standard items, so check your prices first.</p>}
+                    </div>
+                    <ToggleRow id="vat-receipt" title="Show VAT on receipts" hint="Prints the VAT line (included, or subtotal + VAT) on every receipt." checked={vatReceipt} onChange={setVatReceipt} />
+                    <Row label="Tax code for new items">
+                      <select aria-label="Tax code for new items" value={vatDefault} onChange={(e) => setVatDefault(e.target.value as TaxCode)} className="h-11 w-full rounded-md border bg-background px-3 text-sm">
+                        {TAX_CODES.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.label}</option>)}
+                      </select>
+                      <Hint>Change single items in Inventory, or whole categories in Finance → VAT report.</Hint>
+                    </Row>
+                  </>}
+                  <ToggleRow id="grn-vat-inclusive" title="Supplier invoices include VAT" hint="Default for receiving goods (GRN). On: invoice prices already include VAT 18%. Off: VAT 18% is added on top. Each GRN can still change it." checked={grnVatInclusive} onChange={setGrnVatInclusive} />
+                  <FiscalStatus tin={tin} vrn={vrn} mode={!vrn.trim() || !vatOn ? "none" : vatMode} />
+                  <TaxPaymentNote />
+                </Section>
+                <SaveBar />
+              </form>
+            )}
+
             {group === "pricing" && (
               <form onSubmit={save}>
                 <Section title="Pricing & stock" hint="Margins and how supplier goods are costed.">
@@ -421,7 +466,6 @@ function SettingsPage() {
                       <NumberRow title="Minimum margin floor (%)" hint="Dishes below this show a red alert" value={foodFloor} onChange={(n) => setFoodFloor(Math.max(0, Math.min(100, n)))} max={100} step="0.5" />
                     </>
                   )}
-                  <ToggleRow id="grn-vat-inclusive" title="Supplier invoices include VAT" hint="Default for receiving goods (GRN). On: invoice prices already include VAT 18%. Off: VAT 18% is added on top. Each GRN can still change it." checked={grnVatInclusive} onChange={setGrnVatInclusive} />
                 </Section>
                 <SaveBar />
               </form>

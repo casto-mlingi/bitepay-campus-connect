@@ -12,6 +12,7 @@ import { activeLipaNumbers, LIPA_PROVIDERS } from "@/lib/lipa-numbers";
 import { deliveryQuote, paymentOptions, parseLocation, deliveryStage, STAGE_LABEL, outstanding, type GeoPoint, type OnlinePayment, type DeliveryStage } from "@/lib/delivery";
 import { checkOrderPayment, submitOrderReceipt } from "@/lib/online-order.functions";
 import { Button } from "@/components/ui/button";
+import { saleTax, taxMode } from "@/lib/vat";
 import { Input } from "@/components/ui/input";
 
 const PAGE = 40;
@@ -50,6 +51,7 @@ export function ShopView() {
   const cartCount = cart.reduce((s, c) => s + c.qty, 0);
   const features = storeFeatures(store);
   const loyalty = store?.loyalty_percentage ?? 1;
+  const plusVat = taxMode(store) === "exclusive";
 
   return (
     <>
@@ -75,7 +77,7 @@ export function ShopView() {
       <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-3">
         {shown.map((p) => {
           const qty = cart.find((c) => c.product.id === p.id)?.qty ?? 0;
-          return <ShopCard key={p.id} p={p} qty={qty} onAdd={() => addToCart(p)} onQty={(n) => setQty(p.id, n)} />;
+          return <ShopCard key={p.id} p={p} qty={qty} plusVat={plusVat && (p.tax_code ?? "A") === "A"} onAdd={() => addToCart(p)} onQty={(n) => setQty(p.id, n)} />;
         })}
       </div>
       {found.length === 0 && <div className="mt-10 text-center text-muted-foreground text-sm">No products match. Try another word.</div>}
@@ -90,7 +92,7 @@ export function ShopView() {
   );
 }
 
-function ShopCard({ p, qty, onAdd, onQty }: { p: Product; qty: number; onAdd: () => void; onQty: (n: number) => void }) {
+function ShopCard({ p, qty, plusVat, onAdd, onQty }: { p: Product; qty: number; plusVat?: boolean; onAdd: () => void; onQty: (n: number) => void }) {
   return (
     <div className="bg-surface border rounded-2xl p-2.5 flex flex-col min-w-0">
       {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="aspect-square rounded-xl w-full object-contain bg-white" />
@@ -100,7 +102,7 @@ function ShopCard({ p, qty, onAdd, onQty }: { p: Product; qty: number; onAdd: ()
         {p.category && <div className="text-[11px] text-muted-foreground truncate mt-0.5">{p.category}</div>}
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
-        <div className="font-bold text-sm whitespace-nowrap">{formatTZS(p.price)}</div>
+        <div className="font-bold text-sm whitespace-nowrap">{formatTZS(p.price)}{plusVat && <span className="block text-[10px] font-medium text-muted-foreground">+ VAT 18%</span>}</div>
         {qty === 0 ? (
           <button onClick={onAdd} aria-label={`Add ${p.name}`} className="w-9 h-9 rounded-full bg-primary text-primary-foreground grid place-items-center"><Plus className="w-4 h-4" /></button>
         ) : (
@@ -148,7 +150,8 @@ export function ShopCheckout() {
   const subtotal = cart.reduce((s, c) => s + c.product.price * c.qty, 0);
   const quote = delivery === "delivery" ? deliveryQuote(store, pin) : null;
   const fee = quote?.ok ? quote.fee : 0;
-  const total = subtotal + fee;
+  const vat = saleTax(cart.map((c) => ({ product_id: c.product.id, price: c.product.price, qty: c.qty, tax_code: c.product.tax_code })), store, () => undefined);
+  const total = vat.total + fee;
   const loyalty = store?.loyalty_percentage ?? 1;
   const options = paymentOptions(store, { signedIn: true, walletOn: features.prepaidWallet, lipaOn: activeLipaNumbers(store?.lipa_numbers).length > 0, total, delivery: delivery === "delivery" });
   const chosen = payment && options.find((o) => o.method === payment)?.allowed ? payment : null;
@@ -252,8 +255,10 @@ export function ShopCheckout() {
 
           <section className="mt-4 bg-surface border rounded-2xl p-4 text-sm grid gap-1">
             <div className="flex justify-between"><span className="text-muted-foreground">Items</span><span>{formatTZS(subtotal)}</span></div>
+            {vat.mode === "exclusive" && vat.vat > 0 && <div className="flex justify-between"><span className="text-muted-foreground">VAT 18%</span><span>{formatTZS(vat.vat)}</span></div>}
             {delivery === "delivery" && <div className="flex justify-between"><span className="text-muted-foreground">Delivery</span><span>{quote?.ok ? (fee ? formatTZS(fee) : "Free") : "—"}</span></div>}
             <div className="flex justify-between text-base font-bold border-t border-dashed pt-2 mt-1"><span>Total</span><span className="text-primary">{formatTZS(total)}</span></div>
+            {vat.mode === "inclusive" && vat.vat > 0 && <div className="text-right text-xs text-muted-foreground">VAT included: {formatTZS(vat.vat)}</div>}
           </section>
           {(err || blocked) && <p className={`mt-3 text-sm ${err ? "text-destructive" : "text-muted-foreground"}`}>{err || blocked}</p>}
           <Button disabled={!!blocked || busy} onClick={() => void place()} className="w-full mt-3 h-12 rounded-xl text-base font-bold">{busy ? "Placing order…" : `Place order · ${formatTZS(total)}`}</Button>

@@ -1,5 +1,6 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
 import { storeFeatures } from "./store-modules";
+import { saleTax, orderTaxFields, validTaxCode, type TaxCode, type TaxSettings } from "./vat";
 import { riderCash, outstanding as orderOutstanding, type RiderHandover, type OnlinePayment, type GeoPoint } from "./delivery";
 import { placeOnlineOrderFn } from "./online-order.functions";
 import { secretMatches } from "@/lib/secret-hash";
@@ -103,6 +104,8 @@ export type Store = {
   vrn_number?: string;
   /** Owner's module switches (store-modules): switched-off modules disappear from every screen. */
   modules?: import("./store-modules").StoreModules;
+  /** VAT policy (Settings → Tax, vat.ts): on/off, prices inclusive or VAT added at the till. */
+  tax?: TaxSettings;
   /** GRN default: supplier invoice prices include VAT (true) or exclude it (false, default). */
   grn_vat_inclusive?: boolean;
   /** Thermal paper width: 80mm desktop (default) or 58mm handheld/Bluetooth. */
@@ -371,13 +374,15 @@ export type Product = {
   cost_price?: number;
   opening_stock?: number;
   low_stock_threshold?: number;
+  /** TRA tax code (vat.ts): A standard 18% (default), B–E no VAT. */
+  tax_code?: import("./vat").TaxCode;
 };
 
 
 export type OrderStatus = "new" | "in-progress" | "ready" | "completed";
 export type DeliveryType = "pickup" | "delivery";
 
-export type OrderItem = { product_id: string; name: string; price: number; qty: number };
+export type OrderItem = { product_id: string; name: string; price: number; qty: number; tax_code?: TaxCode };
 export type Order = {
   cost_amount?: number;
   id: string;
@@ -429,6 +434,9 @@ export type Order = {
   delivery_address?: string;
   delivery_note?: string;
   delivery_fee?: number;
+  /** VAT charged on this sale (vat.ts), fixed at sale time. exclusive: total_amount = items + vat_amount. */
+  vat_mode?: "inclusive" | "exclusive";
+  vat_amount?: number;
   /** Online order written by the server (online-order.ts). */
   channel?: "online";
   payment_method?: OnlinePayment;
@@ -869,6 +877,8 @@ type Ctx = {
   /** Save and post in one step (stock, money, bill, prices). */
   postGoodsReceipt: (grn: GoodsReceipt) => { ok: boolean; reason?: string; pendingPrices?: number };
   returnGoodsToSupplier: (grnId: string, wanted: { item_id: string; pieces: number }[] | "all", reason: string, approver_id: string, pin: string) => { ok: boolean; reason?: string; value?: number };
+  /** Set the TRA tax code of every active product in a category (VAT report). */
+  setCategoryTaxCode: (category: string, code: import("./vat").TaxCode) => number;
   /** Online orders & delivery. */
   placeOnlineOrder: (input: { delivery_type: DeliveryType; point?: GeoPoint | null; address?: string; note?: string; payment: OnlinePayment; phone?: string }) => Promise<{ ok: true; order: Order } | { ok: false; reason: string }>;
   riderHandovers: RiderHandover[];
@@ -1653,13 +1663,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [profiles, attributionFor]);
 
   const scanGrants = useRef(new Map<string, ScanGrant>());
+  const taxCodeById = useMemo(() => new Map(products.filter((p) => p.tax_code).map((p) => [p.id, p.tax_code as TaxCode])), [products]);
+  const taxCodeOf = useCallback((id: string) => taxCodeById.get(id), [taxCodeById]);
 
   const _executePosSale = useCallback((customerId: string, items: OrderItem[], cashPortion: number, tender: "cash" | "mobile", reference?: string, table_no?: string, kitchen_note?: string, prepare = false, waiterId?: string, allowDebt = false): SaleResult => {
     if (!currentStoreId) return { ok: false, reason: "No store context" };
     if (!can("pos.wallet") && !(can("pos.wallet_qr") && validScanGrant(scanGrants.current.get(customerId), customerId, currentUser?.id ?? "", currentStoreId, Date.now()))) return { ok: false, reason: "Scan the customer QR and authorize this payment first" };
     if (!currentStoreId) return { ok: false, reason: "No store context" };
-    const total = items.reduce((s, i) => s + i.price * i.qty, 0);
-    if (!items.length || total <= 0 || items.some((i) => !Number.isFinite(i.qty) || i.qty <= 0 || !Number.isFinite(i.price) || i.price < 0)) return { ok: false, reason: "Invalid basket" };
+    if (!items.length || items.some((i) => !Number.isFinite(i.qty) || i.qty <= 0 || !Number.isFinite(i.price) || i.price < 0)) return { ok: false, reason: "Invalid basket" };
+    const tax = saleTax(items, store, taxCodeOf);
+    items = tax.lines;
+    const total = tax.total;
+    if (total <= 0) return { ok: false, reason: "Invalid basket" };
     // Cross-canteen: any customer can be served at any canteen. Their wallet at THIS
     // canteen must cover the wallet portion (per-canteen balance).
     const cust = profiles.find((p) => p.id === customerId && p.role === "customer");
@@ -1686,7 +1701,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const loyalty = loyaltyReward(total, store?.loyalty_percentage ?? 1, settlement.balanceAfter);
     const order: Order = {
       id, cost_amount, store_id: currentStoreId, customer_id: cust.id, customer_name: cust.full_name, items,
-      total_amount: total, status: prepare ? "new" : "completed", kitchen_note: kitchen_note?.trim() || undefined, delivery_type: "pickup", payment_status: "paid",
+      total_amount: total, ...orderTaxFields(tax), status: prepare ? "new" : "completed", kitchen_note: kitchen_note?.trim() || undefined, delivery_type: "pickup", payment_status: "paid",
       created_at: Date.now(), receipt_no, cash_paid: cashPart, wallet_paid: walletPart, wallet_charge: walletCharge, debt_added: settlement.debtAdded, wallet_balance_after: settlement.balanceAfter + loyalty, loyalty_earned: loyalty, cash_delta: tender === "cash" ? cashPart : 0, bank_delta: tender === "mobile" ? cashPart : 0,
       tender: cashPart > 0 ? tender : undefined, reference: cashPart > 0 && tender === "mobile" ? reference : undefined,
       cashier_id: currentUser?.id, cashier_name: currentUser?.full_name, shift_id: activeShift?.id,
@@ -1710,14 +1725,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const post = { ...cust, wallet_balance: custWallet - walletCharge + loyalty, store_id: currentStoreId };
     pushNudgeIfLow(post);
     return { ok: true, order };
-  }, [can, profiles, currentUser, activeShift, pushNudgeIfLow, currentStoreId, adjustBank, adjustCash, setWallet, consumePlates, attributionFor, waiterFor, stores, products, purchases, orders, store]);
+  }, [can, profiles, currentUser, activeShift, pushNudgeIfLow, currentStoreId, adjustBank, adjustCash, setWallet, consumePlates, attributionFor, waiterFor, stores, products, purchases, orders, store, taxCodeOf]);
 
 
   const _executeCashSale = useCallback((items: OrderItem[], cashReceived: number, customerName: string, tender: "cash" | "mobile", reference?: string, table_no?: string, kitchen_note?: string, prepare = false, waiterId?: string, changeCustomer?: { phone: string; name?: string }): SaleResult => {
     if (!can("pos.sell")) return { ok: false, reason: "Not allowed to sell" };
     if (!currentStoreId) return { ok: false, reason: "No store context" };
-    const total = items.reduce((s, i) => s + i.price * i.qty, 0);
     if (!items.length || items.some((i) => !Number.isFinite(i.price) || i.price < 0 || !Number.isFinite(i.qty) || i.qty <= 0)) return { ok: false, reason: "Invalid basket" };
+    const tax = saleTax(items, store, taxCodeOf);
+    items = tax.lines;
+    const total = tax.total;
     const settlement = cashSettlement(total, cashReceived, tender, !!changeCustomer, cash);
     if (!settlement.ok) return settlement;
     let changeProfile: Profile | undefined;
@@ -1744,7 +1761,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const receipt_no = nextReceiptNo();
     const order: Order = {
       id, cost_amount, store_id: currentStoreId, customer_id: changeProfile?.id ?? "walkin", customer_name: changeProfile?.full_name ?? customerName, items,
-      total_amount: total, status: prepare ? "new" : "completed", kitchen_note: kitchen_note?.trim() || undefined, delivery_type: "pickup", payment_status: "paid",
+      total_amount: total, ...orderTaxFields(tax), status: prepare ? "new" : "completed", kitchen_note: kitchen_note?.trim() || undefined, delivery_type: "pickup", payment_status: "paid",
       created_at: Date.now(), receipt_no, cash_paid: total, wallet_paid: 0, tender, amount_received: settlement.received, change_returned: settlement.changeReturned, change_saved: settlement.changeSaved, change_debt_settled: changeProfile ? Math.min(settlement.changeSaved, Math.max(0, -walletFor(changeProfile, currentStoreId))) : 0, cash_delta: settlement.cashDelta, bank_delta: settlement.bankDelta, wallet_balance_after: changeProfile ? walletFor(changeProfile, currentStoreId) + settlement.changeSaved : undefined,
       reference: tender === "mobile" ? reference : undefined,
       cashier_id: currentUser?.id, cashier_name: currentUser?.full_name, shift_id: activeShift?.id,
@@ -1765,7 +1782,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTransactions((prev) => [{ id: uid("change"), store_id: currentStoreId, customer_id: target.id, order_id: id, type: "topup", balance_before: walletFor(target, currentStoreId), amount: settlement.changeSaved, description: `Change saved · ${receipt_no}`, created_at: Date.now(), tender, by_name: currentUser?.full_name }, ...prev]);
     }
     return { ok: true, order };
-  }, [can, currentUser, activeShift, currentStoreId, adjustBank, adjustCash, consumePlates, attributionFor, waiterFor, profiles, setWallet, cash, orgIdOfId, products, purchases, orders, store]);
+  }, [can, currentUser, activeShift, currentStoreId, adjustBank, adjustCash, consumePlates, attributionFor, waiterFor, profiles, setWallet, cash, orgIdOfId, products, purchases, orders, store, taxCodeOf]);
 
   // Stock lookups are built once per data change so screens with thousands of items read them instantly.
   const retailMode = isRetail(store?.business_type);
@@ -2188,7 +2205,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const rate = st?.service_rate ?? 5;
       const extra = Math.max(0, Math.round(subtotal * (rate / 100)));
       const fee = deliveryType === "delivery" ? Math.max(0, st?.delivery_fee ?? 0) : 0;
-      const total = subtotal + extra + fee;
+      const tax = saleTax(cart.map((c) => ({ product_id: c.product.id, price: c.product.price, qty: c.qty })), st, (id) => cart.find((c) => c.product.id === id)?.product.tax_code);
+      const total = tax.total + extra + fee;
       const bal = walletFor(rawUser!, sid);
       const limit = creditLimitOf(currentUser.id, sid);
       if (total <= 0 || bal + limit < total) return null;
@@ -2197,8 +2215,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const id = nextOrderId();
       const order: Order = {
         id, store_id: sid, customer_id: currentUser.id, customer_name: currentUser.full_name,
-        items: cart.map((c) => ({ product_id: c.product.id, name: c.product.name, price: c.product.price, qty: c.qty })),
-        total_amount: total, status: "new", delivery_type: deliveryType, payment_status: "paid",
+        items: cart.map((c) => ({ product_id: c.product.id, name: c.product.name, price: c.product.price, qty: c.qty, ...(tax.mode === "none" ? {} : { tax_code: tax.lines.find((l) => l.product_id === c.product.id)?.tax_code }) })),
+        total_amount: total, ...orderTaxFields(tax), status: "new", delivery_type: deliveryType, payment_status: "paid",
         created_at: Date.now(),
         ...(deliveryType === "delivery"
           ? { delivery_address: address, delivery_note: options?.note?.trim() || undefined, delivery_fee: fee }
@@ -2332,6 +2350,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         items: original.items.map((i) => ({ ...i, qty: -i.qty })),
         total_amount: -original.total_amount,
         cost_amount: original.cost_amount == null ? undefined : -original.cost_amount,
+        vat_amount: original.vat_amount == null ? undefined : -original.vat_amount,
         cash_paid: -(original.cash_paid ?? 0),
         wallet_paid: -(original.wallet_paid ?? 0),
         loyalty_earned: -(original.loyalty_earned ?? 0),
@@ -2435,7 +2454,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     updateRawStock(id, delta) { setRawMaterials((prev) => prev.map((r) => r.id === id ? { ...r, stock: Math.max(0, r.stock + delta) } : r)); },
     addProduct(p) {
       if (!currentStoreId || !can("inventory.edit") || !Number.isSafeInteger(p.price) || p.price <= 0 || !Number.isFinite(p.opening_stock ?? 0) || (p.opening_stock ?? 0) < 0 || !Number.isSafeInteger(p.cost_price ?? 0) || (p.cost_price ?? 0) < 0) return null;
-      const prod: Product = { ...p, id: uid("p"), store_id: currentStoreId, updated_at: Date.now() };
+      const code = p.tax_code ?? (validTaxCode(store?.tax?.default_code) ? store?.tax?.default_code : undefined);
+      const prod: Product = { ...p, ...(code ? { tax_code: code } : {}), id: uid("p"), store_id: currentStoreId, updated_at: Date.now() };
       setProducts((prev) => [...prev, prod]);
       return prod;
     },
@@ -2483,6 +2503,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Opening quantities are immutable; subsequent receipts use procurement rows.
       const { opening_stock, ...editable } = patch;
       setProducts((prev) => prev.map((x) => x.id === id && x.store_id === currentStoreId ? { ...x, ...editable, updated_at: Date.now() } : x));
+    },
+    setCategoryTaxCode(category, code) {
+      if (!currentStoreId || !can("inventory.edit") || !["A", "B", "C", "D", "E"].includes(code)) return 0;
+      const now = Date.now();
+      const hit = (x: Product) => x.store_id === currentStoreId && !x.archived_at && (x.category || "Other") === category && (x.tax_code ?? "A") !== code;
+      const n = products.filter(hit).length;
+      if (n) setProducts((prev) => prev.map((x) => (hit(x) ? { ...x, tax_code: code, updated_at: now } : x)));
+      return n;
     },
     setProductArchived(id, archived) {
       const now = Date.now();
@@ -2951,6 +2979,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const credit: Order = {
           ...o, id: nextOrderId(), receipt_no: `CN-${o.receipt_no ?? o.id}`, items: o.items.map((i) => ({ ...i, qty: -i.qty })),
           total_amount: -o.total_amount, cost_amount: o.cost_amount == null ? undefined : -o.cost_amount, delivery_fee: o.delivery_fee == null ? undefined : -o.delivery_fee,
+          vat_amount: o.vat_amount == null ? undefined : -o.vat_amount,
           status: "completed", is_reversal: true, reversal_of: o.id, created_at: now, updated_at: now, cancel_reason: reason.trim(), payments: [],
         };
         setOrders((prev) => [credit, ...prev.map((x) => x.id === id ? { ...x, reversed: true, cancel_reason: reason.trim(), updated_at: now } : x)]);
@@ -3260,13 +3289,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!currentStoreId || !can("pos.sell")) return { ok: false, reason: "Not allowed to sell" };
       const stay = hotelStays.find((x) => x.id === stayId && x.store_id === currentStoreId && x.status === "checked_in");
       if (!stay) return { ok: false, reason: "Guest is not checked in" };
-      const total = items.reduce((n, i) => n + i.price * i.qty, 0);
-      if (!items.length || total <= 0 || items.some((i) => !Number.isFinite(i.price) || i.price < 0 || !Number.isFinite(i.qty) || i.qty <= 0)) return { ok: false, reason: "Invalid basket" };
+      if (!items.length || items.some((i) => !Number.isFinite(i.price) || i.price < 0 || !Number.isFinite(i.qty) || i.qty <= 0)) return { ok: false, reason: "Invalid basket" };
+      const tax = saleTax(items, store, taxCodeOf);
+      items = tax.lines;
+      const total = tax.total;
+      if (total <= 0) return { ok: false, reason: "Invalid basket" };
       const now = Date.now();
       const id = nextOrderId();
       const receipt_no = nextReceiptNo();
       const order: Order = {
-        id, store_id: currentStoreId, customer_id: "walkin", customer_name: stay.guest_name, items, total_amount: total,
+        id, store_id: currentStoreId, customer_id: "walkin", customer_name: stay.guest_name, items, total_amount: total, ...orderTaxFields(tax),
         status: "new", ...(kitchen_note?.trim() ? { kitchen_note: kitchen_note.trim() } : {}), delivery_type: "pickup", payment_status: "unpaid",
         created_at: now, receipt_no, cash_paid: 0, wallet_paid: 0, amount_paid: 0,
         cashier_id: currentUser?.id, cashier_name: currentUser?.full_name, shift_id: activeShift?.id,
