@@ -128,7 +128,9 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
       {active !== "pos" && (
         <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
           <BottomLink to="/staff" icon={<LayoutDashboard className="w-5 h-5" />} label={t(retail ? "Sales" : "Orders")} active={active === "orders"} />
-          {can("pos.sell") ? <BottomLink to="/pos" icon={<Store className="w-5 h-5" />} label={t("POS")} active={false} /> : <BottomLink to="/kitchen" icon={<ChefHat className="w-5 h-5" />} label={t("Kitchen")} active={active === "kitchen"} />}
+          {can("pos.sell") ? <BottomLink to="/pos" icon={<Store className="w-5 h-5" />} label={t("POS")} active={false} />
+            : can("grn.receive") ? <BottomLink to="/inventory" icon={<Package className="w-5 h-5" />} label={t("Inventory")} active={active === "inventory"} />
+            : <BottomLink to="/kitchen" icon={<ChefHat className="w-5 h-5" />} label={t("Kitchen")} active={active === "kitchen"} />}
           <BottomLink to="/my-performance" icon={<Activity className="w-5 h-5" />} label="My stats" active={active === "me"} />
           {can("shift.manage") ? <BottomLink to="/shift" icon={<ClipboardCheck className="w-5 h-5" />} label={t("Shift")} active={active === "shift"} /> : null}
         </nav>
