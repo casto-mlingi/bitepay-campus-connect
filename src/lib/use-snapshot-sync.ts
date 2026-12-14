@@ -59,6 +59,8 @@ const SYNC_TIMEOUT_MS = 20_000;
 const LONG_SYNC_TIMEOUT_MS = 60_000;
 const LARGE_PAYLOAD = 1_000_000;
 const FULL_UPLOAD_EVERY_MS = 30 * 60_000;
+/** How often a hidden tab / backgrounded app checks for news (visible screens: every ~5 s). */
+const HIDDEN_CHECK_MS = 60_000;
 /** Previous device copy kept once for recovery (moved from localStorage into device storage). */
 const RECOVERY_KEY = `${SNAPSHOT_KEY}.recovery`;
 
@@ -548,12 +550,18 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
   pendingRef.current = state.pendingPush;
   useEffect(() => {
     if (!hydrated) return;
+    // Visible screens (incl. untouched kitchen boards) check every ~5 s; a hidden tab or a
+    // phone in a pocket checks once a minute. Waiting uploads always retry on schedule.
+    let lastCheck = 0;
     const id = setInterval(() => {
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
       if (Date.now() < nextTryRef.current) return;
       if (pendingRef.current) { void remotePush(); return; }
+      const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+      if (Date.now() - lastCheck < (hidden ? HIDDEN_CHECK_MS : 0)) return;
+      lastCheck = Date.now();
       void remotePull(false);
-    }, 5000);
+    }, 5000 + Math.floor(Math.random() * 700));
     return () => clearInterval(id);
   }, [hydrated, remotePull, remotePush]);
 
