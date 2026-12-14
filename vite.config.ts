@@ -14,7 +14,8 @@ export default defineConfig({
     server: { entry: "server" },
   },
   // Pre-compress built files (gzip + brotli) so first loads and app updates download ~4x less.
-  nitro: { preset: "node-server", compressPublicAssets: true },
+  // (passed through to Nitro; the Lovable config type does not list this option)
+  nitro: { preset: "node-server", ...({ compressPublicAssets: true } as Record<string, never>) },
   vite: {
     plugins: [
       VitePWA({
