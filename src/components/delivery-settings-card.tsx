@@ -6,6 +6,8 @@ import { storeFeatures } from "@/lib/store-modules";
 import { isRetail } from "@/lib/business-rules";
 import { parseLocation, storePoint, DEFAULT_FREE_KM, mapsLink, type GeoPoint } from "@/lib/delivery";
 import { activeLipaNumbers } from "@/lib/lipa-numbers";
+import { shopPath } from "@/lib/public-shop";
+import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,6 +57,7 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
         <Label htmlFor="online-orders" className="grid gap-1"><span>Take online orders</span><span className="text-xs font-normal text-muted-foreground">Customers shop from their phone, pay by wallet, Lipa Namba or on delivery, and riders deliver. Adds the Online orders screen and the Delivery rider role.</span></Label>
         <Switch id="online-orders" checked={on} onCheckedChange={setOn} />
       </div>
+      {on && <ShopLinkBox store={store} saved={storeFeatures(store).onlineOrders} />}
       {on && <>
         <div className="border rounded-lg p-3 grid gap-2">
           <div className="font-semibold text-sm">Store location</div>
@@ -79,6 +82,39 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
       {msg && <p className="text-sm text-primary">{msg}</p>}
       <Button type="button" className="w-full h-11 rounded-xl" onClick={save}><Save className="w-4 h-4 mr-2" />Save online order settings</Button>
     </section>
+  );
+}
+
+/** The public shop link and its QR code (public-shop.ts): share on WhatsApp, Instagram or print at the door. */
+function ShopLinkBox({ store, saved }: { store: Store; saved: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const url = typeof window === "undefined" ? shopPath(store) : `${window.location.origin}${shopPath(store)}`;
+  const qrId = `shop-qr-${store.id}`;
+  const downloadQr = () => {
+    const svg = document.getElementById(qrId)?.outerHTML;
+    if (!svg) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    a.download = `${store.name.replace(/[^a-z0-9]+/gi, "-")}-shop-qr.svg`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  return (
+    <div className="border rounded-lg p-3 grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] items-start">
+      <div className="bg-white p-2 rounded-lg border justify-self-center"><QRCodeSVG id={qrId} value={url} size={132} level="M" marginSize={1} /></div>
+      <div className="min-w-0 grid gap-2">
+        <div className="font-semibold text-sm">Your shop link</div>
+        <p className="text-xs text-muted-foreground">Anyone can open it, see your products and order without an account (they pay first by Lipa Namba). Share it on WhatsApp or Instagram, or print the QR code for the door.</p>
+        <code className="block text-xs break-all rounded bg-muted px-2 py-1.5">{url}</code>
+        {!saved && <p className="text-xs text-amber-700">Save these settings first; the link works once online orders are on.</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => { void navigator.clipboard?.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy link"}</Button>
+          <Button type="button" size="sm" variant="outline" asChild><a href={`https://wa.me/?text=${encodeURIComponent(`Order from ${store.name} online: ${url}`)}`} target="_blank" rel="noopener noreferrer">Share on WhatsApp</a></Button>
+          <Button type="button" size="sm" variant="outline" onClick={downloadQr}>Download QR</Button>
+          <Button type="button" size="sm" variant="outline" asChild><a href={url} target="_blank" rel="noopener noreferrer">Open</a></Button>
+        </div>
+      </div>
+    </div>
   );
 }
 

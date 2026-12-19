@@ -42,6 +42,7 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TopupRouteImport } from './routes/topup'
 import { Route as TopupsRouteImport } from './routes/topups'
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known/assetlinks[.]json'
+import { Route as SShopRouteImport } from './routes/s.$shop'
 import { Route as ApiPublicAzampayWebhookRouteImport } from './routes/api/public/azampay/webhook'
 import { Route as ApiPublicGatewayPendingRouteImport } from './routes/api/public/gateway/pending'
 import { Route as ApiPublicGatewaySmsRouteImport } from './routes/api/public/gateway/sms'
@@ -216,6 +217,11 @@ const DotwellKnownAssetlinksDotjsonRoute =
     path: '/.well-known/assetlinks.json',
     getParentRoute: () => rootRouteImport,
   } as any)
+const SShopRoute = SShopRouteImport.update({
+  id: '/s/$shop',
+  path: '/s/$shop',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAzampayWebhookRoute = ApiPublicAzampayWebhookRouteImport.update({
   id: '/api/public/azampay/webhook',
   path: '/api/public/azampay/webhook',
@@ -287,6 +293,7 @@ export interface FileRoutesByFullPath {
   '/topup': typeof TopupRoute
   '/topups': typeof TopupsRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
+  '/s/$shop': typeof SShopRoute
   '/api/public/azampay/webhook': typeof ApiPublicAzampayWebhookRoute
   '/api/public/gateway/pending': typeof ApiPublicGatewayPendingRoute
   '/api/public/gateway/sms': typeof ApiPublicGatewaySmsRoute
@@ -329,6 +336,7 @@ export interface FileRoutesByTo {
   '/topup': typeof TopupRoute
   '/topups': typeof TopupsRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
+  '/s/$shop': typeof SShopRoute
   '/api/public/azampay/webhook': typeof ApiPublicAzampayWebhookRoute
   '/api/public/gateway/pending': typeof ApiPublicGatewayPendingRoute
   '/api/public/gateway/sms': typeof ApiPublicGatewaySmsRoute
@@ -372,6 +380,7 @@ export interface FileRoutesById {
   '/topup': typeof TopupRoute
   '/topups': typeof TopupsRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
+  '/s/$shop': typeof SShopRoute
   '/api/public/azampay/webhook': typeof ApiPublicAzampayWebhookRoute
   '/api/public/gateway/pending': typeof ApiPublicGatewayPendingRoute
   '/api/public/gateway/sms': typeof ApiPublicGatewaySmsRoute
@@ -416,6 +425,7 @@ export interface FileRouteTypes {
     | '/topup'
     | '/topups'
     | '/.well-known/assetlinks.json'
+    | '/s/$shop'
     | '/api/public/azampay/webhook'
     | '/api/public/gateway/pending'
     | '/api/public/gateway/sms'
@@ -458,6 +468,7 @@ export interface FileRouteTypes {
     | '/topup'
     | '/topups'
     | '/.well-known/assetlinks.json'
+    | '/s/$shop'
     | '/api/public/azampay/webhook'
     | '/api/public/gateway/pending'
     | '/api/public/gateway/sms'
@@ -500,6 +511,7 @@ export interface FileRouteTypes {
     | '/topup'
     | '/topups'
     | '/.well-known/assetlinks.json'
+    | '/s/$shop'
     | '/api/public/azampay/webhook'
     | '/api/public/gateway/pending'
     | '/api/public/gateway/sms'
@@ -543,6 +555,7 @@ export interface RootRouteChildren {
   TopupRoute: typeof TopupRoute
   TopupsRoute: typeof TopupsRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
+  SShopRoute: typeof SShopRoute
   ApiPublicAzampayWebhookRoute: typeof ApiPublicAzampayWebhookRoute
   ApiPublicGatewayPendingRoute: typeof ApiPublicGatewayPendingRoute
   ApiPublicGatewaySmsRoute: typeof ApiPublicGatewaySmsRoute
@@ -785,6 +798,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DotwellKnownAssetlinksDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/s/$shop': {
+      id: '/s/$shop'
+      path: '/s/$shop'
+      fullPath: '/s/$shop'
+      preLoaderRoute: typeof SShopRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/azampay/webhook': {
       id: '/api/public/azampay/webhook'
       path: '/api/public/azampay/webhook'
@@ -871,6 +891,7 @@ const rootRouteChildren: RootRouteChildren = {
   TopupRoute: TopupRoute,
   TopupsRoute: TopupsRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
+  SShopRoute: SShopRoute,
   ApiPublicAzampayWebhookRoute: ApiPublicAzampayWebhookRoute,
   ApiPublicGatewayPendingRoute: ApiPublicGatewayPendingRoute,
   ApiPublicGatewaySmsRoute: ApiPublicGatewaySmsRoute,

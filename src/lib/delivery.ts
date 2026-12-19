@@ -191,3 +191,36 @@ export function normalizeTzPhone(raw: string): string | null {
   const local = d.startsWith("255") ? d.slice(3) : d.startsWith("0") ? d.slice(1) : d;
   return /^[67]\d{8}$/.test(local) ? `255${local}` : null;
 }
+
+/* ---------- Messaging the customer from the board (opens WhatsApp / SMS on the staff phone; nothing is sent by BitePay) ---------- */
+
+/** Tanzanian numbers to international digits: 0712… / +255712… / 712… → 255712…; others kept as digits. */
+export function intlPhone(phone?: string | null): string | null {
+  const d = String(phone ?? "").replace(/\D/g, "");
+  if (!d) return null;
+  if (d.startsWith("255") && d.length === 12) return d;
+  if (d.startsWith("0") && d.length === 10) return `255${d.slice(1)}`;
+  if (d.length === 9 && /^[67]/.test(d)) return `255${d}`;
+  return d.length >= 9 ? d : null;
+}
+
+/** A short ready message for the order's current stage, in the customer's likely language (Swahili + English). */
+export function customerMessage(o: DeliveryOrderLike & { receipt_no?: string; id: string; customer_name?: string; total_amount?: number; amount_paid?: number }, storeName: string, stage = deliveryStage(o)): string {
+  const ref = o.receipt_no ?? o.id;
+  const name = (o.customer_name ?? "").split(" ")[0] || "Mteja";
+  const owing = Math.max(0, Number(o.total_amount ?? 0) - Number(o.amount_paid ?? 0));
+  const money = (n: number) => `TZS ${Math.round(n).toLocaleString("en-US")}`;
+  const body: Record<DeliveryStage, string> = {
+    awaiting_payment: `oda yako ${ref} inasubiri malipo ya ${money(owing)} kwa Lipa Namba. / Your order ${ref} is waiting for payment of ${money(owing)}.`,
+    new: `tumepokea oda yako ${ref}. / We received your order ${ref}.`,
+    packing: `tunafungasha oda yako ${ref}. / We are packing your order ${ref}.`,
+    packed: o.delivery_type === "delivery" ? `oda yako ${ref} iko tayari na itatumwa muda mfupi. / Your order ${ref} is ready and leaves soon.` : `oda yako ${ref} iko tayari, karibu uichukue. / Your order ${ref} is ready for pickup.`,
+    on_the_way: `oda yako ${ref} iko njiani.${owing ? ` Andaa ${money(owing)}.` : ""} / Your order ${ref} is on the way.${owing ? ` Please have ${money(owing)} ready.` : ""}`,
+    done: `asante kwa kununua! Oda ${ref} imekamilika. / Thank you! Order ${ref} is complete.`,
+    cancelled: `oda yako ${ref} imesitishwa. Wasiliana nasi kwa maswali. / Your order ${ref} was cancelled. Contact us with any questions.`,
+  };
+  return `Habari ${name}, ${body[stage]} — ${storeName}`;
+}
+
+export const whatsappLink = (phone: string, text: string) => `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+export const smsLink = (phone: string, text: string) => `sms:+${phone}?body=${encodeURIComponent(text)}`;

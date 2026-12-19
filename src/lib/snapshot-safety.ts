@@ -84,8 +84,14 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
         }
         // Online orders (and every order of a shop) are written by the server (online-order), never by a customer's phone.
         if (role === "customer" && field === "orders" && (row.channel === "online" || existing?.channel === "online" || isRetail((oldStores.find((s) => s.id === row.store_id) as { business_type?: never } | undefined)?.business_type))) continue;
+        // Customer phones never write money: every customer order is placed and charged by the server.
+        if (role === "customer" && field === "orders") continue;
+        // Customers may only open a request, or decline a quote / cancel their own pending request. Staff decide the rest.
+        if (role === "customer" && (field === "payLaterRequests" || field === "topUpRequests" || field === "customDishRequests")) {
+          if (!customerRequestOk(field, existing, row)) continue;
+        }
         const allowed = (r: Record<string, unknown>) => role === "customer"
-          ? field === "profiles" ? r.id === userId : ["orders", "topUpRequests", "notifications", "payLaterRequests"].includes(field) && (r.customer_id === userId || r.user_id === userId)
+          ? field === "profiles" ? r.id === userId : ["topUpRequests", "notifications", "payLaterRequests", "customDishRequests"].includes(field) && (r.customer_id === userId || r.user_id === userId)
           : field === "stores" ? authorizedStores.has(String(r.id))
           : field === "subscriptionPayments" ? storeIds.has(String(r.store_id)) && (r.submitted_by_id === userId || !!existing)
           : field === "profiles" ? r.id === userId || storeIds.has(String(r.store_id))
@@ -99,6 +105,11 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
           // Devices hold only hash markers; a missing or hashed secret keeps the stored one, a new value is stored hashed.
           const next = field === "profiles" ? mergeIncomingSecrets(existing, base) : base;
           if (field === "profiles" && existing?.wallet_anchors) next.wallet_anchors = { ...(row.wallet_anchors ?? {}), ...existing.wallet_anchors };
+          // A customer's own upload never sets wallet money; only the server and staff do.
+          if (field === "profiles" && role === "customer") {
+            next.wallets = existing?.wallets; next.wallet_balance = existing?.wallet_balance ?? 0; next.wallet_anchors = existing?.wallet_anchors;
+            next.disabled = existing?.disabled;
+          }
           if (field === "stores" && existing && row.loyalty_percentage == null) next.loyalty_percentage = existing.loyalty_percentage;
           if (field === "stores" && existing) { next.subscription = existing.subscription; next.owner_user_id = existing.owner_user_id; }
           if (field === "stores" && !existing) {
@@ -215,4 +226,16 @@ export function adminSnapshotUpdate(previous: SnapshotData, incoming: SnapshotDa
   merge("tickets");
   assertPreservesRecords(previous, result);
   return result;
+}
+
+/** What a customer's phone may change on a request: open it as pending, decline an open quote, or cancel while pending. */
+export function customerRequestOk(field: string, existing: Record<string, unknown> | undefined, row: Record<string, unknown>) {
+  if (!existing) return row.status === "pending" && !row.resolved_by && !row.paid_amount && !row.staff_price && !row.reviewed_by;
+  const money = ["amount", "staff_price", "paid_amount", "suggested_price", "store_id", "customer_id", "reference"];
+  if (money.some((k) => JSON.stringify(row[k]) !== JSON.stringify(existing[k]))) return false;
+  // Lipa top-up: the customer may ask staff to check a payment (pending, or auto-rejected by their own phone).
+  if (field === "topUpRequests" && row.status === "pending" && row.assist_requested_at && !existing.resolved_by && (existing.status === "pending" || existing.status === "rejected")) return true;
+  if (row.status === existing.status) return JSON.stringify({ ...row, updated_at: 0 }) === JSON.stringify({ ...existing, updated_at: 0 });
+  if (field === "customDishRequests") return (existing.status === "accepted" || existing.status === "pending") && row.status === "cancelled";
+  return existing.status === "pending" && (row.status === "cancelled" || (field === "topUpRequests" && row.status === "rejected" && !row.assist_requested_at));
 }

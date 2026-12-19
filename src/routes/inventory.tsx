@@ -23,6 +23,7 @@ import { StaffShell } from "@/components/staff-shell";
 import { DishImagePicker } from "@/components/dish-image-picker";
 import { ListFilter, useListFilter } from "@/components/list-filter";
 import { ItemBulkTools, Pager } from "@/components/item-bulk-tools";
+import { BulkPhotos } from "@/components/bulk-photos";
 import { PotRecipeEditor } from "@/components/pot-recipe-editor";
 import { productionDishCost } from "@/lib/production-display";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -632,6 +633,7 @@ function MenuPanel() {
       )}
 
       <ItemBulkTools cols={menuCols} fileBase={retail ? "products" : "menu"} rows={filteredMenu.map(({ p }) => ({ ...p }))} onImport={importMenu} />
+      {can("inventory.edit") && <BulkPhotos />}
       {retail && <Button asChild variant="outline"><Link to="/finance">Record stock purchase</Link></Button>}
       {products.length === 0 ? (
         <div className="bg-surface border rounded-2xl p-10 text-center text-sm text-muted-foreground">

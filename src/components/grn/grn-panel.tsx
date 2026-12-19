@@ -1,5 +1,7 @@
+import { squarePhoto } from "@/components/bulk-photos";
+import { uploadImage } from "@/lib/images.functions";
 import { useMemo, useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, FileSpreadsheet, PackagePlus, Printer, RotateCcw, ScanLine, Search, Trash2, Undo2 } from "lucide-react";
+import { AlertTriangle, ArrowDown, Camera, ArrowUp, CheckCircle2, FileSpreadsheet, PackagePlus, Printer, RotateCcw, ScanLine, Search, Trash2, Undo2 } from "lucide-react";
 import { useStore, formatTZS, type GoodsReceipt, type GrnLine, type Product } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -309,10 +311,24 @@ function QuickAddDialog({ barcode, onClose, onAdded }: { barcode: string; onClos
   const retail = isRetail(store?.business_type);
   const [f, setF] = useState({ name: "", barcode, price: "", pack_unit: "", pack_size: "", category: "", department: retail ? "" : "resale" });
   const [err, setErr] = useState("");
+  const [photo, setPhoto] = useState<{ preview: string; url?: string; busy: boolean } | null>(null);
+  const takePhoto = async (file?: File | null) => {
+    if (!file) return;
+    try {
+      const data = await squarePhoto(file);
+      setPhoto({ preview: data, busy: true });
+      const { url } = await uploadImage({ data: { dataUrl: data } });
+      setPhoto({ preview: data, url, busy: false });
+    } catch {
+      setPhoto(null);
+      setErr("Could not upload the photo. Check the internet, or save the item without it.");
+    }
+  };
   const save = () => {
+    if (photo?.busy) { setErr("Wait for the photo to finish uploading"); return; }
     const price = Math.round(Number(f.price.replace(/[^\d]/g, "")));
     if (!f.name.trim() || !(price > 0)) { setErr("Enter the name and a selling price"); return; }
-    const p = quickAddProduct({ name: f.name, price, barcode: f.barcode, category: f.category, department: f.department || undefined, pack_unit: (f.pack_unit || undefined) as never, pack_size: Number(f.pack_size) || undefined });
+    const p = quickAddProduct({ name: f.name, price, image: photo?.url, barcode: f.barcode, category: f.category, department: f.department || undefined, pack_unit: (f.pack_unit || undefined) as never, pack_size: Number(f.pack_size) || undefined });
     if (!p) { setErr("Could not add — the barcode may already belong to another item"); return; }
     onAdded(p);
   };
@@ -320,6 +336,14 @@ function QuickAddDialog({ barcode, onClose, onAdded }: { barcode: string; onClos
     <Dialog title="New item" onClose={onClose}>
       {barcode && <p className="text-sm text-muted-foreground">Barcode {barcode} is not in your items yet. Add it now — it starts at zero stock and this GRN brings it in.</p>}
       <div className="grid gap-3 mt-3">
+        <div className="flex items-center gap-3">
+          <label className="relative size-16 shrink-0 rounded-lg border-2 border-dashed grid place-items-center cursor-pointer overflow-hidden bg-muted text-muted-foreground" title="Photo of the item">
+            {photo ? <img src={photo.preview} alt="" className="size-full object-cover" /> : <Camera className="size-6" />}
+            {photo?.busy && <span className="absolute inset-0 grid place-items-center bg-black/40 text-white text-[10px]">Uploading…</span>}
+            <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void takePhoto(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          <span className="text-xs text-muted-foreground">Optional: take a photo of the item. It shows on the till and the online shop.</span>
+        </div>
         <Input className="h-11" placeholder="Item name *" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <Input className="h-11" placeholder="Barcode" value={f.barcode} onChange={(e) => setF({ ...f, barcode: e.target.value })} />
         <Input className="h-11" inputMode="numeric" placeholder="Selling price per piece (TZS) *" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} />

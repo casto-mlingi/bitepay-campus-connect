@@ -16,21 +16,9 @@ import { saleTax, taxMode } from "@/lib/vat";
 import { Input } from "@/components/ui/input";
 
 const PAGE = 40;
-const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-
-/** Every word must appear in the name, category, barcode or SKU; names starting with the query come first. */
-export function searchProducts(list: Product[], query: string, category: string): Product[] {
-  const words = norm(query).split(/\s+/).filter(Boolean);
-  const hits = list.filter((p) => {
-    if (category !== "All" && (p.category || "Other") !== category) return false;
-    if (!words.length) return true;
-    const hay = norm(`${p.name} ${p.category ?? ""} ${p.barcode ?? ""} ${p.sku ?? ""}`);
-    return words.every((w) => hay.includes(w));
-  });
-  if (!words.length) return hits.sort((a, b) => a.name.localeCompare(b.name));
-  const q = norm(query.trim());
-  return hits.sort((a, b) => Number(!norm(a.name).startsWith(q)) - Number(!norm(b.name).startsWith(q)) || a.name.localeCompare(b.name));
-}
+/** Same search as the public shop link (public-shop.ts). */
+export { searchProducts } from "@/lib/public-shop";
+import { searchProducts } from "@/lib/public-shop";
 
 export function ShopView() {
   const { products, cart, addToCart, setQty, store } = useStore();

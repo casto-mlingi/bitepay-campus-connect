@@ -1,13 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Bike, Phone, MapPin, Printer, Check, X, RefreshCw, Wallet, Banknote, PackageCheck, Clock, HandCoins } from "lucide-react";
+import { Bike, MessageCircle, MessageSquare, Phone, MapPin, Printer, Check, X, RefreshCw, Wallet, Banknote, PackageCheck, Clock, HandCoins } from "lucide-react";
 import { useStore, formatTZS, type Order } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { storeFeatures } from "@/lib/store-modules";
-import { deliveryStage, STAGE_LABEL, outstanding, riderCash, ridersHoldingCash, mapsLink, type DeliveryStage } from "@/lib/delivery";
+import { deliveryStage, STAGE_LABEL, outstanding, riderCash, ridersHoldingCash, mapsLink, intlPhone, customerMessage, whatsappLink, smsLink, type DeliveryStage } from "@/lib/delivery";
 import { checkOrderPayment } from "@/lib/online-order.functions";
 
 export const Route = createFileRoute("/deliveries")({
@@ -118,12 +118,17 @@ function OrderItems({ o }: { o: Order }) {
 }
 
 function CustomerLine({ o }: { o: Order }) {
+  const { store } = useStore();
+  const phone = intlPhone(o.customer_phone);
+  const text = phone ? customerMessage(o as never, store?.name ?? "") : "";
   const pin = o.delivery_lat != null && o.delivery_lng != null ? { lat: o.delivery_lat, lng: o.delivery_lng } : null;
   return (
     <div className="mt-2 text-sm grid gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-semibold">{o.customer_name}</span>
         {o.customer_phone && <a href={`tel:+${o.customer_phone.replace(/^\+/, "")}`} className="inline-flex items-center gap-1 text-primary"><Phone className="w-3.5 h-3.5" />{o.customer_phone}</a>}
+        {phone && <a href={whatsappLink(phone, text)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-emerald-700" title="Opens WhatsApp with a ready message for this order"><MessageCircle className="w-3.5 h-3.5" />WhatsApp</a>}
+        {phone && <a href={smsLink(phone, text)} className="inline-flex items-center gap-1 text-primary" title="Opens SMS with a ready message for this order"><MessageSquare className="w-3.5 h-3.5" />SMS</a>}
       </div>
       {o.delivery_type === "delivery" ? (
         <div className="flex items-start gap-1.5"><MapPin className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground" /><span className="min-w-0 break-words">{o.delivery_address}{o.delivery_note ? ` · ${o.delivery_note}` : ""}{pin && <> · <a className="text-primary underline" href={mapsLink(pin)} target="_blank" rel="noopener noreferrer">Open map</a></>}</span></div>

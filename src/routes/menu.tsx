@@ -218,8 +218,8 @@ function RequestDishSection() {
                       <div className="text-xs text-emerald-700 font-semibold">Quoted at {formatTZS(r.staff_price)}{r.staff_note ? ` · ${r.staff_note}` : ""}</div>
                       <div className="flex gap-2 mt-2">
                         <button
-                          onClick={() => {
-                            const res = confirmCustomDishQuote(r.id);
+                          onClick={async () => {
+                            const res = await confirmCustomDishQuote(r.id);
                             setToast(res.ok ? "Budget confirmed — amount held from your wallet." : res.reason);
                             setTimeout(() => setToast(""), 3600);
                           }}

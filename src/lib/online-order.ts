@@ -218,3 +218,132 @@ export function expireUnpaidLipa(snapshot: Snapshot, now = Date.now(), minutes =
     },
   };
 }
+
+/* ---------- Server-side wallet actions for customers (no phone writes wallet rows) ---------- */
+
+/** Customer wallet in the store's owner group: balance now, plus the anchored profile to save with any change. */
+export function walletOf(snapshot: Snapshot, customer: Row, store: Row) {
+  const org = orgOf(store);
+  const siblings = rows(snapshot, "stores").filter((s) => orgOf(s) === org).map((s) => String(s.id));
+  const txs = rows(snapshot, "transactions") as never[];
+  const anchor = customer.wallet_anchors?.[org] ?? { balance: canonicalWallet(customer as never, org, siblings), transaction_ids: (txs as Row[]).filter((t) => t.customer_id === customer.id && (t.store_id === org || siblings.includes(t.store_id))).map((t) => t.id) };
+  const anchored = { ...customer, wallet_anchors: { ...(customer.wallet_anchors ?? {}), [org]: anchor } };
+  return { org, siblings, anchored, balance: liveWallet(anchored as never, org, siblings, txs) };
+}
+
+/** Profile rows with the customer's display balance set after a wallet change. */
+function withWalletDisplay(snapshot: Snapshot, w: ReturnType<typeof walletOf>, customer: Row, balance: number, now: number) {
+  const wallets = { ...(customer.wallets ?? {}) };
+  for (const sid of w.siblings) if (sid !== w.org) delete wallets[sid];
+  wallets[w.org] = balance;
+  const inOrg = w.siblings.includes(String(customer.store_id ?? "")) || customer.store_id === w.org;
+  return rows(snapshot, "profiles").map((p) => (p.id === customer.id ? { ...w.anchored, wallets, wallet_balance: inOrg ? balance : p.wallet_balance, updated_at: now } : p));
+}
+
+/** Approved pay-later credit for this customer in the store's group (staff approve requests). */
+function creditLimit(snapshot: Snapshot, customerId: string, store: Row) {
+  const org = orgOf(store);
+  const orgOfStore = (sid: string) => { const s = rows(snapshot, "stores").find((x) => x.id === sid); return s ? orgOf(s) : sid; };
+  return rows(snapshot, "payLaterRequests").filter((r) => r.customer_id === customerId && r.status === "approved" && orgOfStore(String(r.store_id)) === org).reduce((s, r) => s + Number(r.amount ?? 0), 0);
+}
+
+export type MenuOrderInput = { store_id: string; items: { product_id: string; qty: number }[]; delivery_type: "pickup" | "delivery"; address?: string; note?: string };
+
+/** Food-menu checkout (restaurants, canteens): server prices, extra charge, delivery fee, VAT and the wallet charge. */
+export function placeMenuOrder(snapshot: Snapshot, input: MenuOrderInput, customerId: string, now = Date.now()): Placed {
+  const store = rows(snapshot, "stores").find((s) => s.id === input.store_id);
+  if (!store) return { ok: false, reason: "Store not found" };
+  if (isRetail(store.business_type as BusinessType)) return { ok: false, reason: "Shops use the online shop checkout" };
+  const customer = rows(snapshot, "profiles").find((p) => p.id === customerId && p.role === "customer" && !p.disabled);
+  if (!customer) return { ok: false, reason: "Sign in again to order" };
+  const wanted = new Map<string, number>();
+  for (const i of input.items) {
+    if (!Number.isSafeInteger(i.qty) || i.qty <= 0 || i.qty > 999) return { ok: false, reason: "Check the quantities in your basket" };
+    wanted.set(i.product_id, (wanted.get(i.product_id) ?? 0) + i.qty);
+  }
+  if (!wanted.size) return { ok: false, reason: "Your basket is empty" };
+  const products = new Map(rows(snapshot, "products").filter((p) => wanted.has(p.id) && p.store_id === store.id && !p.archived_at).map((p) => [p.id, p]));
+  if (products.size !== wanted.size) return { ok: false, reason: "Some dishes are no longer on the menu. Remove them and try again." };
+  const items = [...wanted].map(([id, qty]) => { const p = products.get(id)!; return { product_id: id, name: String(p.name), price: Math.round(Number(p.price)), qty }; });
+  if (items.some((i) => !Number.isSafeInteger(i.price) || i.price <= 0)) return { ok: false, reason: "A dish has no price yet. Ask the counter." };
+  const delivery = input.delivery_type === "delivery";
+  const address = input.address?.trim();
+  if (delivery && !address) return { ok: false, reason: "Add where we should deliver" };
+  const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
+  const rate = Number.isFinite(Number(store.service_rate)) ? Number(store.service_rate) : 5;
+  const extra = Math.max(0, Math.round(subtotal * (rate / 100)));
+  const fee = delivery ? Math.max(0, Math.round(Number(store.delivery_fee) || 0)) : 0;
+  const tax = saleTax(items, store, (id) => (validTaxCode(products.get(id)?.tax_code) ? products.get(id)!.tax_code : undefined));
+  const total = tax.total + extra + fee;
+  const w = walletOf(snapshot, customer, store);
+  const limit = creditLimit(snapshot, customer.id, store);
+  if (total <= 0 || w.balance + limit < total) return { ok: false, reason: `Wallet balance is ${w.balance.toLocaleString()} TZS. Top up ${(total - w.balance - limit).toLocaleString()} TZS first.` };
+  const id = newOrderId();
+  const order: Row = {
+    id, store_id: store.id, customer_id: customer.id, customer_name: customer.full_name, items: tax.lines,
+    total_amount: total, ...orderTaxFields(tax), status: "new", delivery_type: input.delivery_type, payment_status: "paid",
+    wallet_paid: total, wallet_charge: total, wallet_balance_after: w.balance - total, created_at: now, updated_at: now,
+    ...(delivery ? { delivery_address: address!.slice(0, 300), delivery_note: input.note?.trim().slice(0, 300) || undefined, delivery_fee: fee } : {}),
+  };
+  const tx = { id: `t-${id}`, store_id: store.id, customer_id: customer.id, order_id: id, type: "deduction", balance_before: w.balance, amount: total, description: `Order ${id}`, created_at: now };
+  const staff = rows(snapshot, "profiles").filter((p) => p.role === "staff" && !p.disabled && (p.store_id === store.id || (p.memberships ?? []).some((m: Row) => m.store_id === store.id)));
+  const notes = staff.map((p) => ({ id: `n-${id}-${p.id}`, store_id: store.id, user_id: p.id, kind: "order", title: "New order", body: `${customer.full_name} · ${items.length} item${items.length === 1 ? "" : "s"} · ${total.toLocaleString()} TZS · ${delivery ? "Delivery" : "Pickup"}`, created_at: now, read: false }));
+  return {
+    ok: true, order,
+    snapshot: { ...snapshot, orders: [order, ...rows(snapshot, "orders")], transactions: [tx, ...rows(snapshot, "transactions")], notifications: [...notes, ...rows(snapshot, "notifications")], profiles: withWalletDisplay(snapshot, w, customer, w.balance - total, now) },
+  };
+}
+
+/** Customer accepts a custom-dish quote: the quoted price leaves the wallet once (transaction id fixed by the request). */
+export function confirmCustomQuote(snapshot: Snapshot, requestId: string, customerId: string, now = Date.now()): { ok: true; snapshot: Snapshot } | { ok: false; reason: string } {
+  const req = rows(snapshot, "customDishRequests").find((r) => r.id === requestId && r.customer_id === customerId);
+  if (!req) return { ok: false, reason: "Request not found" };
+  if (req.status !== "accepted") return { ok: false, reason: "This quote is no longer open" };
+  const price = Math.round(Number(req.staff_price ?? req.suggested_price ?? 0));
+  if (!(price > 0)) return { ok: false, reason: "No price was quoted" };
+  const store = rows(snapshot, "stores").find((s) => s.id === req.store_id);
+  const customer = rows(snapshot, "profiles").find((p) => p.id === customerId && p.role === "customer");
+  if (!store || !customer) return { ok: false, reason: "Request not found" };
+  const w = walletOf(snapshot, customer, store);
+  if (w.balance < price) return { ok: false, reason: `Insufficient balance — top up TZS ${(price - w.balance).toLocaleString()} first` };
+  const tx = { id: `tc-${requestId}`, store_id: req.store_id, customer_id: customerId, type: "deduction", balance_before: w.balance, amount: price, description: `Custom dish: ${req.dish_name}`, created_at: now };
+  const staff = rows(snapshot, "profiles").filter((p) => p.role === "staff" && p.store_id === req.store_id);
+  const notes = [
+    { id: `n-cq-${requestId}`, store_id: req.store_id, user_id: customerId, kind: "order", title: "Budget confirmed ✅", body: `TZS ${price.toLocaleString()} held for "${req.dish_name}". The kitchen will start once stock is assigned.`, created_at: now, read: false },
+    ...staff.map((p) => ({ id: `n-cq-${requestId}-${p.id}`, store_id: req.store_id, user_id: p.id, kind: "order", title: "Menu request paid", body: `${req.customer_name} confirmed TZS ${price.toLocaleString()} for "${req.dish_name}". Assign raw materials in Inventory → Menu Requests.`, created_at: now, read: false })),
+  ];
+  return {
+    ok: true,
+    snapshot: {
+      ...snapshot,
+      customDishRequests: rows(snapshot, "customDishRequests").map((r) => (r.id === requestId ? { ...r, status: "confirmed", paid_amount: price, confirmed_at: now, updated_at: now } : r)),
+      transactions: [tx, ...rows(snapshot, "transactions")],
+      notifications: [...notes, ...rows(snapshot, "notifications")],
+      profiles: withWalletDisplay(snapshot, w, customer, w.balance - price, now),
+    },
+  };
+}
+
+/** A verified mobile-money (AzamPay/Selcom) top-up reaches the wallet once (id sel-<payment>), and the store's bank. */
+export function creditMobileTopup(snapshot: Snapshot, p: { order_id: string; store_id: string; customer_id: string; amount: number; network: string }, now = Date.now()): { snapshot: Snapshot; credited: boolean } {
+  const id = `sel-${p.order_id}`;
+  if (rows(snapshot, "transactions").some((t) => t.id === id || t.reference === p.order_id)) return { snapshot, credited: false };
+  const amount = Math.round(p.amount);
+  const store = rows(snapshot, "stores").find((s) => s.id === p.store_id);
+  const customer = rows(snapshot, "profiles").find((x) => x.id === p.customer_id && x.role === "customer");
+  if (!store || !customer || !Number.isSafeInteger(amount) || amount <= 0) return { snapshot, credited: false };
+  const w = walletOf(snapshot, customer, store);
+  const tx = { id, store_id: p.store_id, customer_id: p.customer_id, type: "topup", amount, balance_before: w.balance, description: `Mobile money top-up (${p.network})`, tender: "mobile", reference: p.order_id, created_at: now };
+  const treasuries = { ...((snapshot.treasuries as Record<string, { cash: number; bank: number }>) ?? {}) };
+  const cur = treasuries[p.store_id] ?? { cash: 0, bank: 0 };
+  treasuries[p.store_id] = { ...cur, bank: (cur.bank ?? 0) + amount };
+  return {
+    credited: true,
+    snapshot: {
+      ...snapshot, treasuries,
+      transactions: [tx, ...rows(snapshot, "transactions")],
+      notifications: [{ id: `n-${id}`, store_id: p.store_id, user_id: p.customer_id, kind: "topup", title: "Wallet topped up", body: `TZS ${amount.toLocaleString()} added from ${p.network}.`, created_at: now, read: false }, ...rows(snapshot, "notifications")],
+      profiles: withWalletDisplay(snapshot, w, customer, w.balance + amount, now),
+    },
+  };
+}

@@ -76,3 +76,34 @@ export const submitOrderReceipt = createServerFn({ method: "POST" })
     const r = await payLipaTx(sql, String(order.store_id), data.order_id, data.reference);
     return { status: r.status as string, message: "message" in r ? (r.message as string | undefined) : undefined, payment_status: String(r.order?.payment_status ?? order.payment_status), reversed: !!r.order?.reversed };
   });
+
+const MenuInput = z.object({
+  store_id: z.string().min(1).max(120),
+  items: z.array(z.object({ product_id: z.string().min(1).max(120), qty: z.number().int().min(1).max(999) })).min(1).max(200),
+  delivery_type: z.enum(["pickup", "delivery"]),
+  address: z.string().max(300).optional(),
+  note: z.string().max(300).optional(),
+});
+
+/** Food-menu checkout: the server charges the wallet (customer phones cannot write wallet rows). */
+export const placeMenuOrderFn = createServerFn({ method: "POST" })
+  .inputValidator((raw: unknown) => MenuInput.parse(raw))
+  .handler(async ({ data }) => {
+    guardHost();
+    const { s, sql } = await session();
+    if (s.role !== "customer") throw new Error("Sign in with a customer account to order");
+    const { placeMenuOrderTx } = await import("./online-order.server");
+    const { withRetry } = await import("./sync.server");
+    return withRetry(() => placeMenuOrderTx(sql, s.uid, data));
+  });
+
+export const confirmCustomQuoteFn = createServerFn({ method: "POST" })
+  .inputValidator((raw: unknown) => z.object({ request_id: z.string().min(1).max(120) }).parse(raw))
+  .handler(async ({ data }) => {
+    guardHost();
+    const { s, sql } = await session();
+    if (s.role !== "customer") throw new Error("Customers only");
+    const { confirmCustomQuoteTx } = await import("./online-order.server");
+    const { withRetry } = await import("./sync.server");
+    return withRetry(() => confirmCustomQuoteTx(sql, s.uid, data.request_id));
+  });
