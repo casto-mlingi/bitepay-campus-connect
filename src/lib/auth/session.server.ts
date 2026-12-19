@@ -95,3 +95,9 @@ export function writeSessionCookie(payload: Omit<SessionPayload, "exp">) {
 export function clearSessionCookie() {
   setResponseHeader("set-cookie", `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
 }
+
+
+/** Unguessable tracking key for a guest's online order (public shop link); no account needed to follow it. */
+export function orderTrackingToken(orderId: string): string {
+  return createHmac("sha256", secret()).update(`order-track:${orderId}`).digest("hex").slice(0, 32);
+}

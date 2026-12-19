@@ -26,17 +26,20 @@ async function save(tx: TransactionSql, revision: number, snapshot: Snapshot) {
   return next;
 }
 
-export async function placeOrderTx(sql: Sql, customerId: string, input: OnlineOrderInput) {
+/** customerId null = guest from the public shop link (prepay by Lipa only; see public-shop). */
+export async function placeOrderTx(sql: Sql, customerId: string | null, input: OnlineOrderInput, guest?: { name: string; check?: (snapshot: Snapshot) => string | null }) {
   const { ensureGatewayTables } = await import("./gateway.server");
   if (input.payment === "lipa") await ensureGatewayTables(sql);
   return sql.begin(async (tx) => {
     const { snapshot, revision } = await locked(tx);
     const fresh = expireUnpaidLipa(snapshot).snapshot;
-    const r = placeOnlineOrder(fresh, input, customerId);
+    const blocked = guest?.check?.(fresh);
+    if (blocked) return { ok: false as const, reason: blocked };
+    const r = placeOnlineOrder(fresh, input, customerId, guest);
     if (!r.ok) return r;
     if (input.payment === "lipa") {
       const expires = new Date(Date.now() + LIPA_WINDOW_MIN * 60_000);
-      await tx`insert into gateway_checkouts (id, store_id, amount, label, created_by, expires_at) values (${r.order.id}, ${input.store_id}, ${r.order.total_amount}, ${`Online ${r.order.receipt_no}`}, ${customerId}, ${expires})`;
+      await tx`insert into gateway_checkouts (id, store_id, amount, label, created_by, expires_at) values (${r.order.id}, ${input.store_id}, ${r.order.total_amount}, ${`Online ${r.order.receipt_no}`}, ${customerId ?? "guest"}, ${expires})`;
     }
     await save(tx, revision, r.snapshot);
     return { ok: true as const, order: r.order };
