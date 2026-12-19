@@ -1,6 +1,7 @@
 import { isRetail } from "@/lib/business-rules";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Paged } from "@/components/paged";
 import { Clock, ChefHat, PackageCheck, CheckCircle2, MapPin, ShoppingBag, ArrowRight, Sparkles, Check, X } from "lucide-react";
 import { useStore, formatTZS, type Order, type OrderStatus, type CustomDishRequest } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
@@ -50,7 +51,7 @@ function StaffDashboard() {
 
   if (!currentUser || currentUser.role !== "staff") return null;
 
-  if (isRetail(store?.business_type)) return <StaffShell active="orders"><LaunchGuide /><div className="mb-4 flex justify-between items-center gap-3"><h1 className="text-2xl font-bold">Sales</h1><Button asChild><Link to="/pos">Open POS</Link></Button></div><ReceivablesCard /><RefundRequests /><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-left border-b"><th className="py-3">Receipt</th><th>Customer</th><th>Amount</th><th>Date</th></tr></thead><tbody>{orders.map((o) => <tr key={o.id} className="border-b"><td className="py-3">{o.receipt_no ?? o.id}</td><td>{o.customer_name}</td><td>{formatTZS(o.total_amount)}</td><td>{new Date(o.created_at).toLocaleDateString()}</td></tr>)}</tbody></table>{orders.length === 0 && <p className="py-8 text-muted-foreground">No sales yet</p>}</div></StaffShell>;
+  if (isRetail(store?.business_type)) return <StaffShell active="orders"><LaunchGuide /><div className="mb-4 flex justify-between items-center gap-3"><h1 className="text-2xl font-bold">Sales</h1><Button asChild><Link to="/pos">Open POS</Link></Button></div><ReceivablesCard /><RefundRequests /><RetailSales orders={orders} /></StaffShell>;
   return (
     <StaffShell active="orders">
       <LaunchGuide />
@@ -273,3 +274,48 @@ function RequestCard({ r, onRespond }: { r: CustomDishRequest; onRespond: (id: s
   );
 }
 
+
+/** Shop sales list: newest first, filtered and paged, so a busy supermarket's history never renders all at once. */
+function RetailSales({ orders }: { orders: Order[] }) {
+  const [q, setQ] = useState("");
+  const [range, setRange] = useState<"today" | "7" | "30" | "all">("today");
+  const list = useMemo(() => {
+    const now = new Date();
+    const from = range === "all" ? 0 : range === "today" ? new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() : now.getTime() - Number(range) * 86400_000;
+    const words = q.trim().toLowerCase();
+    return orders
+      .filter((o) => o.created_at >= from && (!words || `${o.receipt_no ?? o.id} ${o.customer_name ?? ""}`.toLowerCase().includes(words)))
+      .sort((a, b) => b.created_at - a.created_at);
+  }, [orders, q, range]);
+  const total = list.reduce((s, o) => s + o.total_amount, 0);
+  return (
+    <section>
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search receipt or customer" aria-label="Search sales" className="h-10 w-full sm:w-64" />
+        <div className="flex gap-1 overflow-x-auto">
+          {([["today", "Today"], ["7", "7 days"], ["30", "30 days"], ["all", "All"]] as const).map(([v, l]) => (
+            <button key={v} type="button" onClick={() => setRange(v)} className={`h-10 px-3 rounded-full border text-sm font-semibold shrink-0 ${range === v ? "bg-primary text-primary-foreground border-primary" : "bg-card"}`}>{l}</button>
+          ))}
+        </div>
+        <span className="ml-auto text-sm text-muted-foreground">{list.length.toLocaleString()} sales · <b className="text-foreground">{formatTZS(total)}</b></span>
+      </div>
+      {list.length === 0 ? <p className="py-8 text-muted-foreground">No sales in this period</p> : (
+        <Paged items={list} size={20}>{(shown) => (
+          <div className="overflow-x-auto rounded-xl border bg-card">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left border-b bg-muted/40"><th className="p-3">Receipt</th><th className="p-3">Customer</th><th className="p-3 text-right">Amount</th><th className="p-3 hidden sm:table-cell">Date</th></tr></thead>
+              <tbody>{shown.map((o) => (
+                <tr key={o.id} className="border-b last:border-0">
+                  <td className="p-3"><span className="font-medium">{o.receipt_no ?? o.id}</span>{o.is_reversal && <span className="ml-2 text-xs text-destructive">refund</span>}{o.channel === "online" && <span className="ml-2 text-xs text-primary">online</span>}<div className="sm:hidden text-xs text-muted-foreground">{new Date(o.created_at).toLocaleString()}</div></td>
+                  <td className="p-3 max-w-[10rem] truncate">{o.customer_name}</td>
+                  <td className="p-3 text-right whitespace-nowrap">{formatTZS(o.total_amount)}</td>
+                  <td className="p-3 hidden sm:table-cell whitespace-nowrap">{new Date(o.created_at).toLocaleString()}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}</Paged>
+      )}
+    </section>
+  );
+}
