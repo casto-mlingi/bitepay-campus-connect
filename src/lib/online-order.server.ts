@@ -82,3 +82,43 @@ export function canSeeOrder(snapshot: Snapshot, uid: string, order: Row | undefi
   const me = (snapshot.profiles as Row[] | undefined)?.find((p) => p.id === uid && p.role === "staff" && !p.disabled);
   return !!me && (me.store_id === order.store_id || (me.memberships ?? []).some((m: Row) => m.store_id === order.store_id));
 }
+
+/** Food-menu checkout and custom-dish payment, written under the snapshot lock. */
+export async function placeMenuOrderTx(sql: Sql, customerId: string, input: import("./online-order").MenuOrderInput) {
+  const { placeMenuOrder } = await import("./online-order");
+  return sql.begin(async (tx) => {
+    const { snapshot, revision } = await locked(tx);
+    const r = placeMenuOrder(snapshot, input, customerId);
+    if (!r.ok) return r;
+    await save(tx, revision, r.snapshot);
+    return { ok: true as const, order: r.order };
+  });
+}
+
+export async function confirmCustomQuoteTx(sql: Sql, customerId: string, requestId: string) {
+  const { confirmCustomQuote } = await import("./online-order");
+  return sql.begin(async (tx) => {
+    const { snapshot, revision } = await locked(tx);
+    const r = confirmCustomQuote(snapshot, requestId, customerId);
+    if (!r.ok) return r;
+    await save(tx, revision, r.snapshot);
+    return { ok: true as const };
+  });
+}
+
+/** Marks a completed mobile-money payment credited and writes the wallet credit in one transaction. */
+export async function claimMobileTopupTx(sql: Sql, customerId: string, orderId: string) {
+  const { creditMobileTopup } = await import("./online-order");
+  return sql.begin(async (tx) => {
+    const rows = await tx<{ amount: string; network: string; store_id: string }[]>`
+      update selcom_payments set credited = true
+      where order_id = ${orderId} and customer_id = ${customerId} and status = 'COMPLETED'
+      returning amount, network, store_id`;
+    // Also heals payments marked credited earlier whose wallet row never reached the server (the credit is idempotent).
+    if (!rows[0]) return { ok: false as const };
+    const { snapshot, revision } = await locked(tx);
+    const r = creditMobileTopup(snapshot, { order_id: orderId, store_id: rows[0].store_id, customer_id: customerId, amount: Number(rows[0].amount), network: rows[0].network });
+    if (r.credited) await save(tx, revision, r.snapshot);
+    return { ok: true as const, amount: Number(rows[0].amount), network: rows[0].network };
+  });
+}

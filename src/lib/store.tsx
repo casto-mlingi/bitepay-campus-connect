@@ -2,7 +2,7 @@ import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
 import { storeFeatures } from "./store-modules";
 import { saleTax, orderTaxFields, validTaxCode, type TaxCode, type TaxSettings } from "./vat";
 import { riderCash, outstanding as orderOutstanding, type RiderHandover, type OnlinePayment, type GeoPoint } from "./delivery";
-import { placeOnlineOrderFn } from "./online-order.functions";
+import { placeOnlineOrderFn, placeMenuOrderFn, confirmCustomQuoteFn } from "./online-order.functions";
 import { secretMatches } from "@/lib/secret-hash";
 import { liveWallet, canonicalWallet, loyaltyReward } from "./wallet-balances";
 import { shiftEvidence, type FundTransfer } from "./shift-controls";
@@ -821,13 +821,13 @@ type Ctx = {
   addToCart: (p: Product) => void;
   setQty: (id: string, qty: number) => void;
   clearCart: () => void;
-  placeOrder: (deliveryType: DeliveryType, options?: { address?: string; note?: string }) => Order | null;
+  placeOrder: (deliveryType: DeliveryType, options?: { address?: string; note?: string }) => Promise<{ ok: true; order: Order } | { ok: false; reason: string }>;
   advanceOrder: (id: string) => Ok | Fail;
   topUp: (customerId: string, amount: number, description?: string, tender?: "cash" | "mobile", reference?: string) => void;
   staffTopUp: (input: { customerId: string; amount: number; tender: "cash" | "mobile"; reference?: string; pin: string; requestId?: string }) => Ok | Fail;
   topUpRequests: TopUpRequest[];
   submitTopUpRequest: (input: { amount: number; reference: string; note?: string }) => TopUpRequest | null;
-  creditMobileTopUp: (input: { order_id: string; amount: number; network: string }) => boolean;
+  creditMobileTopUp: (input: { order_id: string; amount: number; network: string }) => Promise<boolean>;
   rejectTopUpRequest: (id: string, reason: string) => void;
   requestTopUpAssist: (id: string) => boolean;
   /** Gateway phone verified this request's SMS on the server: approve and credit once. */
@@ -931,7 +931,7 @@ type Ctx = {
   submitCustomDishRequest: (input: { dish_name: string; description: string; ingredients: string[]; suggested_price?: number }) => CustomDishRequest | null;
   respondCustomDishRequest: (id: string, input: { action: "accept" | "reject"; price?: number; note?: string; reason?: string }) => Ok | Fail;
   // Customer replies to the quote — accepting debits the wallet up-front.
-  confirmCustomDishQuote: (id: string) => Ok | Fail;
+  confirmCustomDishQuote: (id: string) => Promise<Ok | Fail>;
   declineCustomDishQuote: (id: string) => Ok | Fail;
   // Owner assigns raw materials + labour, which costs the job, deducts stock and
   // pushes a paid order onto the live board.
@@ -2037,15 +2037,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       return req;
     },
-    creditMobileTopUp({ order_id, amount, network }) {
+    async creditMobileTopUp() {
+      // The server already wrote the credit when the payment was claimed; fetch it.
       if (!currentUser || currentUser.role !== "customer") return false;
-      const sid = activeStoreId;
-      if (!sid || !Number.isSafeInteger(amount) || amount <= 0) return false;
-      if (transactions.some((t) => t.reference === order_id)) return true;
-      setWallet(currentUser.id, sid, amount);
-      setTransactions((prev) => prev.some((t) => t.reference === order_id) ? prev : [{ id: uid("t"), store_id: sid, customer_id: currentUser.id, type: "topup", amount, description: `Mobile money top-up (${network}) via AzamPay`, balance_before: walletFor(currentUser, sid), tender: "mobile", created_at: Date.now(), reference: order_id }, ...prev]);
-      adjustBank((b) => b + amount, sid);
-      pushNotification({ store_id: sid, user_id: currentUser.id, title: "Wallet topped up", body: `TZS ${amount.toLocaleString()} added from ${network}.`, kind: "topup" });
+      try { await sync.pullNow(); } catch { /* next check picks it up */ }
       return true;
     },
     settleGatewayTopUp(id, outcome, verifiedAmount) {
@@ -2195,41 +2190,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setCart((prev) => qty <= 0 ? prev.filter((c) => c.product.id !== id) : prev.map((c) => c.product.id === id ? { ...c, qty } : c));
     },
     clearCart() { setCart([]); },
-    placeOrder(deliveryType, options) {
-      if (!currentUser || currentUser.role !== "customer") return null;
+    async placeOrder(deliveryType, options) {
+      if (!currentUser || currentUser.role !== "customer") return { ok: false, reason: "Sign in with a customer account to order" };
       const sid = activeStoreId;
-      if (!sid) return null;
-      const subtotal = cart.reduce((s, c) => s + c.product.price * c.qty, 0);
-      const st = stores.find((x) => x.id === sid);
-      if (isRetail(st?.business_type)) return null;
-      const rate = st?.service_rate ?? 5;
-      const extra = Math.max(0, Math.round(subtotal * (rate / 100)));
-      const fee = deliveryType === "delivery" ? Math.max(0, st?.delivery_fee ?? 0) : 0;
-      const tax = saleTax(cart.map((c) => ({ product_id: c.product.id, price: c.product.price, qty: c.qty })), st, (id) => cart.find((c) => c.product.id === id)?.product.tax_code);
-      const total = tax.total + extra + fee;
-      const bal = walletFor(rawUser!, sid);
-      const limit = creditLimitOf(currentUser.id, sid);
-      if (total <= 0 || bal + limit < total) return null;
-      const address = options?.address?.trim();
-      if (deliveryType === "delivery" && !address) return null;
-      const id = nextOrderId();
-      const order: Order = {
-        id, store_id: sid, customer_id: currentUser.id, customer_name: currentUser.full_name,
-        items: cart.map((c) => ({ product_id: c.product.id, name: c.product.name, price: c.product.price, qty: c.qty, ...(tax.mode === "none" ? {} : { tax_code: tax.lines.find((l) => l.product_id === c.product.id)?.tax_code }) })),
-        total_amount: total, ...orderTaxFields(tax), status: "new", delivery_type: deliveryType, payment_status: "paid",
-        created_at: Date.now(),
-        ...(deliveryType === "delivery"
-          ? { delivery_address: address, delivery_note: options?.note?.trim() || undefined, delivery_fee: fee }
-          : {}),
-      };
-      setOrders((prev) => [order, ...prev]);
-      consumePlates(order.items, sid, id);
-      setWallet(currentUser.id, sid, -total);
-      setTransactions((prev) => [{ id: uid("t"), store_id: sid, customer_id: currentUser.id, order_id: id, type: "deduction", amount: total, description: `Order ${id}`, created_at: Date.now() }, ...prev]);
-      setCart([]);
-      const post: Profile = { ...currentUser, wallet_balance: bal - total, store_id: sid };
-      pushNudgeIfLow(post);
-      return order;
+      if (!sid || !cart.length) return { ok: false, reason: "Your basket is empty" };
+      if (!isOnline) return { ok: false, reason: "Connect to the internet to place an order" };
+      // The server prices the order and charges the wallet; the phone only shows the result.
+      try {
+        const r = await placeMenuOrderFn({ data: { store_id: sid, items: cart.map((c) => ({ product_id: c.product.id, qty: c.qty })), delivery_type: deliveryType, address: options?.address?.trim(), note: options?.note?.trim() } });
+        if (!r.ok) return r;
+        const order = r.order as unknown as Order;
+        setCart([]);
+        setOrders((prev) => prev.some((o) => o.id === order.id) ? prev : [order, ...prev]);
+        void sync.pullNow().catch(() => {});
+        pushNudgeIfLow({ ...currentUser, wallet_balance: Number(order.wallet_balance_after ?? 0), store_id: sid });
+        return { ok: true, order };
+      } catch (e) {
+        return { ok: false, reason: e instanceof Error ? e.message : "Could not place the order. Check your internet and try again." };
+      }
     },
 
     advanceOrder(id) {
@@ -3456,35 +3434,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
       return { ok: true };
     },
-    confirmCustomDishQuote(id) {
+    async confirmCustomDishQuote(id) {
       if (!currentUser || currentUser.role !== "customer") return { ok: false, reason: "Customers only" };
       const req = customDishRequests.find((r) => r.id === id && r.customer_id === currentUser.id);
       if (!req) return { ok: false, reason: "Request not found" };
       if (req.status !== "accepted") return { ok: false, reason: "This quote is no longer open" };
-      const price = req.staff_price ?? req.suggested_price ?? 0;
-      if (price <= 0) return { ok: false, reason: "No price was quoted" };
-      const bal = walletFor(currentUser, req.store_id);
-      if (bal < price) return { ok: false, reason: `Insufficient balance — top up TZS ${(price - bal).toLocaleString()} first` };
-      const now = Date.now();
-      setWallet(currentUser.id, req.store_id, -price);
-      setTransactions((prev) => [{
-        id: uid("t"), store_id: req.store_id, customer_id: currentUser.id, type: "deduction",
-        amount: price, description: `Custom dish: ${req.dish_name}`, created_at: now,
-      }, ...prev]);
-      setCustomDishRequests((prev) => prev.map((r) => r.id === id
-        ? { ...r, status: "confirmed", paid_amount: price, confirmed_at: now } : r));
-      pushNotification({
-        store_id: req.store_id, user_id: currentUser.id, kind: "order",
-        title: "Budget confirmed ✅",
-        body: `TZS ${price.toLocaleString()} held for "${req.dish_name}". The kitchen will start once stock is assigned.`,
-      });
-      for (const staff of profiles.filter((p) => p.role === "staff" && p.store_id === req.store_id)) {
-        pushNotification({
-          store_id: req.store_id, user_id: staff.id, kind: "order",
-          title: "Menu request paid", body: `${req.customer_name} confirmed TZS ${price.toLocaleString()} for "${req.dish_name}". Assign raw materials in Inventory → Menu Requests.`,
-        });
+      if (!isOnline) return { ok: false, reason: "Connect to the internet to confirm" };
+      try {
+        // Make sure the request itself has reached the server, then let the server charge the wallet.
+        await sync.pushNow().catch(() => {});
+        const r = await confirmCustomQuoteFn({ data: { request_id: id } });
+        if (!r.ok) return r;
+        await sync.pullNow().catch(() => {});
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, reason: e instanceof Error ? e.message : "Could not confirm. Try again." };
       }
-      return { ok: true };
     },
     declineCustomDishQuote(id) {
       if (!currentUser || currentUser.role !== "customer") return { ok: false, reason: "Customers only" };

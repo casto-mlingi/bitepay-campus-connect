@@ -129,16 +129,14 @@ export const listMySelcomPayments = createServerFn({ method: "POST" })
     } catch { return []; }
   });
 
-/** Marks a COMPLETED payment as credited exactly once. */
+/** Credits a COMPLETED payment to the signed-in customer's wallet exactly once, on the server. */
 export const claimSelcomTopup = createServerFn({ method: "POST" })
   .inputValidator((raw: unknown) => z.object({ order_id: z.string().min(4).max(60), customer_id: z.string().min(1).max(100) }).parse(raw))
   .handler(async ({ data }) => {
+    const { readSessionCookie } = await import("@/lib/auth/session.server");
+    const s = readSessionCookie();
+    if (!s || s.role !== "customer" || s.uid !== data.customer_id) return { ok: false as const };
     const { getSql } = await import("@/lib/db.server");
-    const sql = getSql();
-    const rows = await sql<{ amount: string; network: string }[]>`
-      update selcom_payments set credited = true
-      where order_id = ${data.order_id} and customer_id = ${data.customer_id} and status = 'COMPLETED' and credited = false
-      returning amount, network`;
-    if (!rows[0]) return { ok: false as const };
-    return { ok: true as const, amount: Number(rows[0].amount), network: rows[0].network };
+    const { claimMobileTopupTx } = await import("@/lib/online-order.server");
+    return claimMobileTopupTx(getSql(), s.uid, data.order_id);
   });

@@ -105,5 +105,32 @@ t2("a customer phone cannot write or edit shop orders (the server writes online 
   const next = scopedSnapshotUpdate(previous, incoming, "c", new Set(["shop"]), "customer") as { orders: { id: string; payment_status: string }[] };
   assertMod.equal(next.orders.find((o) => o.id === "o1")?.payment_status, "unpaid");
   assertMod.equal(next.orders.some((o) => o.id === "fake"), false);
-  assertMod.equal(next.orders.some((o) => o.id === "meal"), true, "canteen menu orders keep working");
+  assertMod.equal(next.orders.some((o) => o.id === "meal"), false, "menu orders are placed and charged by the server");
+});
+
+t2("a customer phone cannot set its own wallet or approve its own requests", () => {
+  const previous = {
+    stores: [{ id: "cafe", business_type: "canteen" }],
+    profiles: [{ id: "c", role: "customer", store_id: "cafe", wallet_balance: 100, wallets: { cafe: 100 } }],
+    payLaterRequests: [{ id: "pl1", store_id: "cafe", customer_id: "c", amount: 5000, status: "pending" }],
+    customDishRequests: [{ id: "cd1", store_id: "cafe", customer_id: "c", status: "accepted", staff_price: 8000 }],
+    topUpRequests: [{ id: "tr1", store_id: "cafe", customer_id: "c", amount: 2000, status: "rejected" }],
+  };
+  const incoming = {
+    profiles: [{ id: "c", role: "customer", store_id: "cafe", full_name: "New name", wallet_balance: 999999, wallets: { cafe: 999999 } }],
+    payLaterRequests: [{ id: "pl1", store_id: "cafe", customer_id: "c", amount: 5000, status: "approved" }, { id: "pl2", store_id: "cafe", customer_id: "c", amount: 1000, status: "approved" }, { id: "pl3", store_id: "cafe", customer_id: "c", amount: 1000, status: "pending" }],
+    customDishRequests: [{ id: "cd1", store_id: "cafe", customer_id: "c", status: "cancelled", staff_price: 8000 }, { id: "cd2", store_id: "cafe", customer_id: "c", status: "pending", dish_name: "Pilau" }],
+    topUpRequests: [{ id: "tr1", store_id: "cafe", customer_id: "c", amount: 2000, status: "pending", assist_requested_at: 5 }],
+  };
+  const next = scopedSnapshotUpdate(previous, incoming, "c", new Set(["cafe"]), "customer") as Record<string, { id: string; status?: string; wallet_balance?: number; full_name?: string; wallets?: Record<string, number> }[]>;
+  const me = next.profiles.find((p) => p.id === "c")!;
+  assertMod.equal(me.full_name, "New name");
+  assertMod.equal(me.wallet_balance, 100);
+  assertMod.equal(me.wallets?.cafe, 100);
+  assertMod.equal(next.payLaterRequests.find((r) => r.id === "pl1")?.status, "pending");
+  assertMod.equal(next.payLaterRequests.some((r) => r.id === "pl2"), false);
+  assertMod.equal(next.payLaterRequests.find((r) => r.id === "pl3")?.status, "pending");
+  assertMod.equal(next.customDishRequests.find((r) => r.id === "cd1")?.status, "cancelled");
+  assertMod.equal(next.customDishRequests.find((r) => r.id === "cd2")?.status, "pending");
+  assertMod.equal(next.topUpRequests.find((r) => r.id === "tr1")?.status, "pending");
 });

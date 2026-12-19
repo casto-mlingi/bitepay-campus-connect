@@ -50,6 +50,8 @@ function FoodCartPage() {
   const navigate = useNavigate();
   const [delivery, setDelivery] = useState<DeliveryType>("pickup");
   const [placed, setPlaced] = useState<string | null>(null);
+  const [placing, setPlacing] = useState(false);
+  const [placeErr, setPlaceErr] = useState("");
   const [payLaterMsg, setPayLaterMsg] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const [address, setAddress] = useState("");
@@ -248,22 +250,25 @@ function FoodCartPage() {
             )}
 
             <Button
-              disabled={!canPay}
-              onClick={() => {
+              disabled={!canPay || placing}
+              onClick={async () => {
+                if (placing) return;
                 const cleanAddress = address.trim();
-                const o = placeOrder(delivery, { address: cleanAddress, note });
-                if (o) {
-                  if (delivery === "delivery" && cleanAddress) {
-                    rememberAddress(cleanAddress);
-                    setRecent(loadAddresses());
-                  }
-                  setPlaced(o.id);
+                setPlacing(true); setPlaceErr("");
+                const r = await placeOrder(delivery, { address: cleanAddress, note });
+                setPlacing(false);
+                if (!r.ok) { setPlaceErr(r.reason); return; }
+                if (delivery === "delivery" && cleanAddress) {
+                  rememberAddress(cleanAddress);
+                  setRecent(loadAddresses());
                 }
+                setPlaced(r.order.id);
               }}
               className="w-full mt-4 h-12 rounded-xl text-base font-bold bg-success hover:bg-success/90 text-success-foreground disabled:opacity-50"
             >
-              Place Order
+              {placing ? "Placing order…" : "Place Order"}
             </Button>
+            {placeErr && <div className="mt-2 text-sm text-destructive text-center">{placeErr}</div>}
           </div>
         </>
       )}

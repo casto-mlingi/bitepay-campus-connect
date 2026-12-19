@@ -652,4 +652,8 @@ export const SW_APP: Record<string, string> = {
   "Paid · Lipa Namba": "Imelipwa · Lipa Namba",
   "You already have orders waiting for payment. Pay or wait for them to expire before ordering again.": "Una oda zinazosubiri malipo. Lipa au subiri zighairiwe kabla ya kuagiza tena.",
   "Too many orders from this connection. Try again later or call the store.": "Oda nyingi mno kutoka muunganisho huu. Jaribu baadaye au piga simu dukani.",
+  "Placing order…": "Inaweka oda…",
+  "Connect to the internet to place an order": "Unganisha intaneti ili kuweka oda",
+  "Connect to the internet to confirm": "Unganisha intaneti ili kuthibitisha",
+  "Could not confirm. Try again.": "Imeshindikana kuthibitisha. Jaribu tena.",
 };

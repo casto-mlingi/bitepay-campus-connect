@@ -43,7 +43,7 @@ export function MobileMoneyTopup({ storeId, amount, onChange }: { storeId: strin
         if (s.status === "COMPLETED") {
           clearInterval(timer.current!);
           const c = await claim({ data: { order_id: r.order_id, customer_id: currentUser.id } });
-          if (c.ok) creditMobileTopUp({ order_id: r.order_id, amount: c.amount, network: SELCOM_NETWORKS[network].label });
+          if (c.ok) await creditMobileTopUp({ order_id: r.order_id, amount: c.amount ?? 0, network: SELCOM_NETWORKS[network].label });
           setStage("done");
           onChange?.();
           setTimeout(() => setStage("idle"), 4000);
