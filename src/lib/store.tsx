@@ -890,7 +890,7 @@ type Ctx = {
   cancelOnlineOrder: (id: string, reason: string) => Ok | Fail;
   receiveRiderCash: (riderId: string, riderPin: string) => { ok: true; amount: number } | Fail;
   decideGrnPrice: (grnId: string, requestId: string, approve: boolean) => { ok: boolean; reason?: string };
-  quickAddProduct: (p: { name: string; price: number; barcode?: string; department?: string; category?: string; unit?: TradeUnit; pack_unit?: TradeUnit; pack_size?: number }) => Product | null;
+  quickAddProduct: (p: { name: string; price: number; image?: string; barcode?: string; department?: string; category?: string; unit?: TradeUnit; pack_unit?: TradeUnit; pack_size?: number }) => Product | null;
   recordPurchaseVoucher: (input: { supplier: string; vendor_id?: string; on_credit?: boolean; terms_days?: number; payment_method: PaymentMethod; invoice_no?: string; lines: { item_id: string; qty: number; total_cost: number; new_price?: number }[] }) => { voucher_id: string; total: number; count: number } | null;
   recordPurchase: (input: { supplier: string; raw_id: string; product_id?: string; qty: number; total_cost: number; payment_method: PaymentMethod; date?: number; vendor_id?: string; on_credit?: boolean; terms_days?: number }) => Purchase | null;
   vendors: Vendor[];
@@ -3038,6 +3038,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         category: input.category?.trim() || "General", emoji: "📦", gradient: "from-orange-400 to-rose-500", updated_at: Date.now(),
         direct_sale: true, opening_stock: 0, cost_price: 0, unit: input.unit ?? "pcs",
         ...(code ? { barcode: code } : {}), ...(input.department ? { department: input.department } : {}),
+        ...(input.image?.startsWith("/api/public/images/") ? { image: input.image } : {}),
         ...(pack.pack_unit ? { pack_unit: pack.pack_unit, pack_size: pack.pack_size } : {}),
       };
       setProducts((prev) => [...prev, prod]);
@@ -4247,7 +4248,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // ---- Move inline dish photos to server file storage -------------------
   const uploadingRef = useRef(false);
   useEffect(() => {
-    if (!isOnline || !sync.hydrated || uploadingRef.current) return;
+    if (!isOnline || !sync.hydrated || uploadingRef.current || rawUser?.role !== "staff") return;
     const inline = products.filter((p) => p.image?.startsWith("data:"));
     if (!inline.length) return;
     uploadingRef.current = true;
@@ -4260,7 +4261,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       uploadingRef.current = false;
     })();
-  }, [products, isOnline, sync.hydrated]);
+  }, [products, isOnline, sync.hydrated, rawUser?.role]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

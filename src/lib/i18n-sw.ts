@@ -656,4 +656,13 @@ export const SW_APP: Record<string, string> = {
   "Connect to the internet to place an order": "Unganisha intaneti ili kuweka oda",
   "Connect to the internet to confirm": "Unganisha intaneti ili kuthibitisha",
   "Could not confirm. Try again.": "Imeshindikana kuthibitisha. Jaribu tena.",
+  "Add pictures in bulk": "Weka picha kwa wingi",
+  "Choose photos": "Chagua picha",
+  "Choose other photos": "Chagua picha nyingine",
+  "Keep pictures items already have": "Acha picha ambazo bidhaa tayari zinazo",
+  "Close": "Funga",
+  "Optional: take a photo of the item. It shows on the till and the online shop.": "Si lazima: piga picha ya bidhaa. Inaonekana kwenye POS na duka la mtandaoni.",
+  "Wait for the photo to finish uploading": "Subiri picha imalize kupakiwa",
+  "Could not upload the photo. Check the internet, or save the item without it.": "Imeshindikana kupakia picha. Angalia intaneti, au hifadhi bidhaa bila picha.",
+  "Connect to the internet to upload pictures": "Unganisha intaneti ili kupakia picha",
 };

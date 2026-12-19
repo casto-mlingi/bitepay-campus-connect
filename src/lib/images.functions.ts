@@ -12,6 +12,10 @@ const UploadInput = z.object({
 export const uploadImage = createServerFn({ method: "POST" })
   .inputValidator((raw: unknown) => UploadInput.parse(raw))
   .handler(async ({ data }) => {
+    // Only signed-in staff add item pictures (the store also uploads inline photos from staff devices).
+    const { readSessionCookie } = await import("@/lib/auth/session.server");
+    const s = readSessionCookie();
+    if (!s || (s.role !== "staff" && s.role !== "super_admin")) throw new Error("Sign in as staff to upload pictures");
     const { getSql } = await import("@/lib/db.server");
     const { ensureImageTable } = await import("@/lib/images.server");
     const { withRetry } = await import("@/lib/sync.server");
