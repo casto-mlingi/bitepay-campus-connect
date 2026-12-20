@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deliveryQuote, distanceKm, paymentOptions, podReason, riderCash, ridersHoldingCash, riderDebt, planHandover, riderDesk, riderBooks, handoverSlip, type RiderHandover, deliveryStage, parseLocation, normalizeTzPhone, outstanding, onlineCollectionBlock, isOpenReceivable, onlineToCollect, canAssignRider, failAttempt, onTheRoad, LONG_ON_ROAD_MIN, type DeliveryOrderLike } from "./delivery";
+import { deliveryQuote, distanceKm, paymentOptions, podReason, riderCash, ridersHoldingCash, roadAlertMin, riderDebt, planHandover, riderDesk, riderBooks, handoverSlip, type RiderHandover, deliveryStage, parseLocation, normalizeTzPhone, outstanding, onlineCollectionBlock, isOpenReceivable, onlineToCollect, canAssignRider, failAttempt, onTheRoad, LONG_ON_ROAD_MIN, type DeliveryOrderLike } from "./delivery";
 
 const store = { store_lat: -6.8, store_lng: 39.28, delivery_free_km: 3, delivery_per_km: 1000 };
 // ~0.009 degrees latitude ≈ 1 km
@@ -227,4 +227,26 @@ test("slip shows expected, counted, shortage and what the rider still owes", () 
   assert.match(text, /Counted:\s+TZS 11,300/);
   assert.match(text, /SHORT:\s+TZS 1,000 \(Customer paid less\)/);
   assert.match(text, /Rider still owes: TZS 1,000/);
+});
+
+test("too-long-on-the-road limit: the store's own number, otherwise 60", () => {
+  assert.equal(roadAlertMin({ road_alert_min: 30 }), 30);
+  assert.equal(roadAlertMin({ road_alert_min: 45 }), 45);
+  assert.equal(roadAlertMin({}), LONG_ON_ROAD_MIN);
+  assert.equal(roadAlertMin(null), LONG_ON_ROAD_MIN);
+  assert.equal(roadAlertMin({ road_alert_min: 0 }), LONG_ON_ROAD_MIN);
+  assert.equal(roadAlertMin({ road_alert_min: 2 }), LONG_ON_ROAD_MIN);
+  assert.equal(roadAlertMin({ road_alert_min: 99999 }), LONG_ON_ROAD_MIN);
+  assert.equal(roadAlertMin({ road_alert_min: Number.NaN }), LONG_ON_ROAD_MIN);
+});
+
+test("on the road: the warning count follows the limit it is given", () => {
+  const now = 10_000_000;
+  const min = 60000;
+  const out = (id: string, minsAgo: number) => ({ id, store_id: "s", status: "ready" as const, delivery_type: "delivery" as const, channel: "online" as const, payment_method: "wallet" as const, payment_status: "paid" as const, total_amount: 1000, amount_paid: 1000, rider_id: "r1", rider_name: "Juma", out_at: now - minsAgo * min });
+  const list = [out("a", 20), out("b", 35), out("c", 70)];
+  assert.equal(onTheRoad(list, now).long, 1);
+  assert.equal(onTheRoad(list, now, 30).long, 2);
+  assert.equal(onTheRoad(list, now, 15).long, 3);
+  assert.equal(onTheRoad(list, now, 120).long, 0);
 });

@@ -7,7 +7,7 @@ import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { storeFeatures } from "@/lib/store-modules";
-import { deliveryStage, STAGE_LABEL, outstanding, riderCash, riderDebt, mapsLink, intlPhone, customerMessage, whatsappLink, smsLink, canAssignRider, onTheRoad, FAIL_REASONS, LONG_ON_ROAD_MIN, type DeliveryStage } from "@/lib/delivery";
+import { deliveryStage, STAGE_LABEL, outstanding, riderCash, riderDebt, mapsLink, intlPhone, customerMessage, whatsappLink, smsLink, canAssignRider, onTheRoad, FAIL_REASONS, roadAlertMin, type DeliveryStage } from "@/lib/delivery";
 import { STAGE_CLS, PayChip, payState } from "@/components/delivery-badges";
 import { checkOrderPayment } from "@/lib/online-order.functions";
 import { SheetDialog as Dialog } from "@/components/sheet-dialog";
@@ -149,7 +149,8 @@ function printPickList(o: Order) {
 }
 
 function OrderCard({ o, riders }: { o: Order; riders: { id: string; full_name: string; phone?: string }[] }) {
-  const { acceptOnlineOrder, markOrderPacked, assignRider, riderPickUp, completeDelivery, cancelOnlineOrder, failDelivery } = useStore();
+  const { acceptOnlineOrder, markOrderPacked, assignRider, riderPickUp, completeDelivery, cancelOnlineOrder, failDelivery, store } = useStore();
+  const roadLimit = roadAlertMin(store);
   const [msg, setMsg] = useState("");
   const [cancel, setCancel] = useState(false);
   const [collect, setCollect] = useState(false);
@@ -175,7 +176,7 @@ function OrderCard({ o, riders }: { o: Order; riders: { id: string; full_name: s
         <div className="mt-1 text-xs text-muted-foreground flex flex-wrap items-center gap-x-2">
           <span>Rider: <b>{o.rider_name}</b>{o.out_at ? ` · left ${ago(o.out_at)}` : ""}</span>
           {riderPhone && <a href={`tel:${riderPhone}`} className="inline-flex items-center gap-1 text-primary"><Phone className="w-3 h-3" />Call rider</a>}
-          {stage === "on_the_way" && minsOut >= LONG_ON_ROAD_MIN && <span className="inline-flex items-center gap-1 text-amber-700 font-semibold"><AlertTriangle className="w-3 h-3" />Out for over {LONG_ON_ROAD_MIN} min</span>}
+          {stage === "on_the_way" && minsOut >= roadLimit && <span className="inline-flex items-center gap-1 text-amber-700 font-semibold"><AlertTriangle className="w-3 h-3" />Out for over {roadLimit} min</span>}
         </div>
       )}
       <LastAttempt o={o} />
@@ -241,9 +242,11 @@ function CollectDialog({ o, onClose, onDone }: { o: Order; onClose: () => void; 
 /* ---------------- On the road: one line for the counter ---------------- */
 
 function RoadStrip({ orders, onOpen }: { orders: Order[]; onOpen: () => void }) {
+  const { store } = useStore();
+  const limit = roadAlertMin(store);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
-  const r = useMemo(() => onTheRoad(orders, now), [orders, now]);
+  const r = useMemo(() => onTheRoad(orders, now, limit), [orders, now, limit]);
   if (r.count === 0) return null;
   return (
     <div className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-950 p-3 text-sm">
@@ -251,7 +254,7 @@ function RoadStrip({ orders, onOpen }: { orders: Order[]; onOpen: () => void }) 
         <span className="inline-flex items-center gap-1.5 font-bold"><Bike className="w-4 h-4" />{r.count} on the road</span>
         <span>{r.toCollect > 0 ? <>to collect <b>{formatTZS(r.toCollect)}</b></> : "all paid"}</span>
         <span className="text-indigo-900/80">longest {r.longest} min</span>
-        {r.long > 0 && <span className="inline-flex items-center gap-1 font-semibold text-amber-800"><AlertTriangle className="w-3.5 h-3.5" />{r.long} out for over {LONG_ON_ROAD_MIN} min</span>}
+        {r.long > 0 && <span className="inline-flex items-center gap-1 font-semibold text-amber-800"><AlertTriangle className="w-3.5 h-3.5" />{r.long} out for over {limit} min</span>}
         <button type="button" onClick={onOpen} className="ml-auto text-xs font-semibold underline underline-offset-2">See them</button>
       </div>
       <ul className="mt-1.5 flex flex-wrap gap-1.5">

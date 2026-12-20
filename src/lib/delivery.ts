@@ -31,6 +31,8 @@ export type DeliveryStore = {
   rider_cash_limit?: number;
   /** Hours a rider may keep cash before the desk flags it. Unset = 12. */
   rider_cash_hours?: number;
+  /** Minutes an order may stay "on the way" before the counter is warned. Unset = 60. */
+  road_alert_min?: number;
 };
 
 export const DEFAULT_FREE_KM = 3;
@@ -189,11 +191,18 @@ export function failAttempt<T extends AttemptFields>(o: T, input: { now: number;
   return { ...o, out_at: undefined, rider_id: undefined, rider_name: undefined, assigned_at: undefined, delivery_attempts: [...(o.delivery_attempts ?? []), attempt] };
 }
 
-/** Minutes after which an order still "on the way" is flagged to the counter. */
+/** Minutes after which an order still "on the way" is flagged to the counter, when the owner has not chosen. */
 export const LONG_ON_ROAD_MIN = 60;
+export const ROAD_ALERT_RANGE = { min: 5, max: 1440 } as const;
+
+/** The store's "too long on the road" limit in minutes: its own setting when valid, otherwise 60. */
+export function roadAlertMin(store: { road_alert_min?: number } | null | undefined): number {
+  const n = Math.round(Number(store?.road_alert_min));
+  return Number.isFinite(n) && n >= ROAD_ALERT_RANGE.min && n <= ROAD_ALERT_RANGE.max ? n : LONG_ON_ROAD_MIN;
+}
 
 /** The counter's one-line view of what is out right now, in total and per rider. */
-export function onTheRoad(orders: DeliveryOrderLike[], now: number) {
+export function onTheRoad(orders: DeliveryOrderLike[], now: number, limitMin: number = LONG_ON_ROAD_MIN) {
   const out = orders.filter((o) => deliveryStage(o) === "on_the_way");
   const mins = (o: DeliveryOrderLike) => Math.max(0, Math.round((now - (o.out_at ?? now)) / 60000));
   const riders = new Map<string, { rider_id: string; name: string; count: number; toCollect: number }>();
@@ -207,7 +216,7 @@ export function onTheRoad(orders: DeliveryOrderLike[], now: number) {
     count: out.length,
     toCollect: out.reduce((s, o) => s + outstanding(o), 0),
     longest: out.reduce((m, o) => Math.max(m, mins(o)), 0),
-    long: out.filter((o) => mins(o) >= LONG_ON_ROAD_MIN).length,
+    long: out.filter((o) => mins(o) >= limitMin).length,
     riders: [...riders.values()].sort((a, b) => b.count - a.count),
   };
 }

@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useStore, formatTZS, type Store } from "@/lib/store";
 import { storeFeatures } from "@/lib/store-modules";
 import { isRetail } from "@/lib/business-rules";
-import { parseLocation, storePoint, DEFAULT_FREE_KM, DEFAULT_RIDER_CASH_HOURS, mapsLink, type GeoPoint } from "@/lib/delivery";
+import { parseLocation, storePoint, DEFAULT_FREE_KM, DEFAULT_RIDER_CASH_HOURS, ROAD_ALERT_RANGE, roadAlertMin, mapsLink, type GeoPoint } from "@/lib/delivery";
 import { activeLipaNumbers } from "@/lib/lipa-numbers";
 import { shopPath } from "@/lib/public-shop";
 import { QRCodeSVG } from "qrcode.react";
@@ -27,6 +27,9 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
   const [maxKm, setMaxKm] = useState(String(store.delivery_max_km ?? 0));
   const [podLimit, setPodLimit] = useState(String(store.pod_limit ?? 0));
   const [minOrder, setMinOrder] = useState(String(store.delivery_min_order ?? 0));
+  const roadNow = roadAlertMin(store);
+  const [roadMode, setRoadMode] = useState<"30" | "60" | "custom">(roadNow === 30 ? "30" : roadNow === 60 ? "60" : "custom");
+  const [roadCustom, setRoadCustom] = useState(String(roadNow));
   const [riderLimit, setRiderLimit] = useState(String(store.rider_cash_limit ?? 0));
   const [riderHours, setRiderHours] = useState(String(store.rider_cash_hours ?? DEFAULT_RIDER_CASH_HOURS));
   const [msg, setMsg] = useState("");
@@ -43,12 +46,15 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
   };
   const save = () => {
     if (on && retail && !pin) { setMsg("Set the store location first: delivery cost is measured from it."); return; }
+    const roadMin = roadMode === "custom" ? Math.round(Number(roadCustom)) : Number(roadMode);
+    if (!Number.isFinite(roadMin) || roadMin < ROAD_ALERT_RANGE.min || roadMin > ROAD_ALERT_RANGE.max) { setMsg(`Type the minutes for "too long on the road" between ${ROAD_ALERT_RANGE.min} and ${ROAD_ALERT_RANGE.max}.`); return; }
     updateStore({
       modules: { ...(store.modules ?? {}), delivery: on },
       store_lat: pin?.lat, store_lng: pin?.lng,
       delivery_free_km: Math.min(100, Math.round(free * 10) / 10), delivery_per_km: per, delivery_max_km: Math.min(500, whole(maxKm)),
       pod_limit: whole(podLimit), delivery_min_order: whole(minOrder),
       rider_cash_limit: whole(riderLimit), rider_cash_hours: Math.min(168, whole(riderHours)) || DEFAULT_RIDER_CASH_HOURS,
+      road_alert_min: roadMin,
     });
     setMsg("Online order settings saved");
   };
@@ -77,6 +83,24 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
           <Field label="Furthest delivery (km)" hint="0 = no limit"><Input type="number" min={0} inputMode="numeric" className="h-11" value={maxKm} onChange={(e) => setMaxKm(e.target.value)} /></Field>
           <Field label="Smallest online order (TZS)" hint="0 = any amount"><Input type="number" min={0} step={500} inputMode="numeric" className="h-11" value={minOrder} onChange={(e) => setMinOrder(e.target.value)} /></Field>
           <Field label="Pay on delivery up to (TZS)" hint="Only customers with an account; guests pay first by Lipa Namba. 0 = off"><Input type="number" min={0} step={1000} inputMode="numeric" className="h-11" value={podLimit} onChange={(e) => setPodLimit(e.target.value)} /></Field>
+        </div>
+        <div className="border rounded-lg p-3 grid gap-2">
+          <div className="font-semibold text-sm">Warn me when an order is on the road too long</div>
+          <p className="text-xs text-muted-foreground">The Online orders board shows an amber warning once a rider has been out with an order for this long.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {(["30", "60", "custom"] as const).map((m) => (
+              <button key={m} type="button" aria-pressed={roadMode === m} onClick={() => setRoadMode(m)}
+                className={`h-11 min-w-24 rounded-xl border-2 px-4 text-sm font-semibold ${roadMode === m ? "border-primary bg-primary/5" : "bg-card"}`}>
+                {m === "custom" ? "Custom" : `${m} minutes`}
+              </button>
+            ))}
+            {roadMode === "custom" && (
+              <span className="inline-flex items-center gap-2">
+                <Input type="number" min={ROAD_ALERT_RANGE.min} max={ROAD_ALERT_RANGE.max} inputMode="numeric" aria-label="Minutes on the road before the warning" className="h-11 w-28" value={roadCustom} onChange={(e) => setRoadCustom(e.target.value)} />
+                <span className="text-sm text-muted-foreground">minutes</span>
+              </span>
+            )}
+          </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Most cash one rider may hold (TZS)" hint="The cash desk turns red above this. 0 = no limit"><Input type="number" min={0} step={10000} inputMode="numeric" className="h-11" value={riderLimit} onChange={(e) => setRiderLimit(e.target.value)} /></Field>

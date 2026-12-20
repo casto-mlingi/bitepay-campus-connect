@@ -156,6 +156,8 @@ export type Store = {
   /** Rider cash desk: most cash one rider may hold (0 = no limit) and hours he may keep it (default 12). */
   rider_cash_limit?: number;
   rider_cash_hours?: number;
+  /** Minutes an online order may stay on the road before the counter is warned (default 60). */
+  road_alert_min?: number;
   enable_mobile_tender: boolean;
   created_at: number;
   subscription: Subscription;
