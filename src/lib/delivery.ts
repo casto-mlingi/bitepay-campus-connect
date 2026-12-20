@@ -33,6 +33,12 @@ export type DeliveryStore = {
   rider_cash_hours?: number;
   /** Minutes an order may stay "on the way" before the counter is warned. Unset = 60. */
   road_alert_min?: number;
+  /** "fixed" = the same minutes for every order (road_alert_min); "distance" = base minutes + minutes per km of that order. Unset = fixed. */
+  road_alert_mode?: "fixed" | "distance";
+  /** Distance mode: minutes allowed whatever the distance (leaving the store, parking, handing over). Default 15. */
+  road_alert_base_min?: number;
+  /** Distance mode: extra minutes allowed for every km of the order's delivery distance. Default 4. */
+  road_alert_per_km?: number;
 };
 
 export const DEFAULT_FREE_KM = 3;
@@ -111,6 +117,7 @@ export type DeliveryOrderLike = {
   amount_paid?: number;
   reversed?: boolean;
   is_reversal?: boolean;
+  delivery_km?: number;
   rider_id?: string;
   rider_name?: string;
   assigned_at?: number;
@@ -201,8 +208,38 @@ export function roadAlertMin(store: { road_alert_min?: number } | null | undefin
   return Number.isFinite(n) && n >= ROAD_ALERT_RANGE.min && n <= ROAD_ALERT_RANGE.max ? n : LONG_ON_ROAD_MIN;
 }
 
+export const DEFAULT_ROAD_BASE_MIN = 15;
+export const DEFAULT_ROAD_PER_KM = 4;
+export const ROAD_BASE_RANGE = { min: 0, max: 240 } as const;
+export const ROAD_PER_KM_RANGE = { min: 0, max: 30 } as const;
+
+/** How long an order may be on the road: the same for all orders, or growing with its distance. */
+export type RoadRule = { mode: "fixed" | "distance"; fixed: number; base: number; perKm: number };
+
+const inRange = (n: number, r: { min: number; max: number }) => Number.isFinite(n) && n >= r.min && n <= r.max;
+
+export function roadRule(store: Pick<DeliveryStore, "road_alert_min" | "road_alert_mode" | "road_alert_base_min" | "road_alert_per_km"> | null | undefined): RoadRule {
+  const base = Math.round(Number(store?.road_alert_base_min));
+  const perKm = Number(store?.road_alert_per_km);
+  return {
+    mode: store?.road_alert_mode === "distance" ? "distance" : "fixed",
+    fixed: roadAlertMin(store),
+    base: inRange(base, ROAD_BASE_RANGE) ? base : DEFAULT_ROAD_BASE_MIN,
+    perKm: inRange(perKm, ROAD_PER_KM_RANGE) ? Math.round(perKm * 10) / 10 : DEFAULT_ROAD_PER_KM,
+  };
+}
+
+/** Minutes this order may stay on the road before the counter is warned. An order with no known distance uses the fixed minutes. */
+export function roadLimitMin(o: { delivery_km?: number }, rule: RoadRule): number {
+  const km = o.delivery_km;
+  if (rule.mode !== "distance" || km == null || !(km >= 0)) return rule.fixed;
+  const m = Math.round(rule.base + rule.perKm * km);
+  return Math.min(ROAD_ALERT_RANGE.max, Math.max(ROAD_ALERT_RANGE.min, m));
+}
+
 /** The counter's one-line view of what is out right now, in total and per rider. */
-export function onTheRoad(orders: DeliveryOrderLike[], now: number, limitMin: number = LONG_ON_ROAD_MIN) {
+export function onTheRoad(orders: DeliveryOrderLike[], now: number, limit: number | ((o: DeliveryOrderLike) => number) = LONG_ON_ROAD_MIN) {
+  const limitOf = typeof limit === "function" ? limit : () => limit;
   const out = orders.filter((o) => deliveryStage(o) === "on_the_way");
   const mins = (o: DeliveryOrderLike) => Math.max(0, Math.round((now - (o.out_at ?? now)) / 60000));
   const riders = new Map<string, { rider_id: string; name: string; count: number; toCollect: number }>();
@@ -216,7 +253,7 @@ export function onTheRoad(orders: DeliveryOrderLike[], now: number, limitMin: nu
     count: out.length,
     toCollect: out.reduce((s, o) => s + outstanding(o), 0),
     longest: out.reduce((m, o) => Math.max(m, mins(o)), 0),
-    long: out.filter((o) => mins(o) >= limitMin).length,
+    long: out.filter((o) => mins(o) >= limitOf(o)).length,
     riders: [...riders.values()].sort((a, b) => b.count - a.count),
   };
 }
@@ -391,6 +428,13 @@ export function parseLocation(text: string): GeoPoint | null {
 }
 
 export const mapsLink = (p: GeoPoint) => `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
+
+/** Turn-by-turn directions to the customer, from wherever the rider is, in the maps app on his phone. A pin is exact; an address is searched. */
+export function directionsLink(to: { pin?: GeoPoint | null; address?: string }): string | null {
+  if (to.pin && validPoint(to.pin)) return `https://www.google.com/maps/dir/?api=1&destination=${to.pin.lat},${to.pin.lng}`;
+  const a = (to.address ?? "").trim();
+  return a ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(a)}` : null;
+}
 
 /** Tanzanian phone numbers in one form (2557XXXXXXXX) for matching and SMS. */
 export function normalizeTzPhone(raw: string): string | null {

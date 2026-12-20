@@ -158,6 +158,9 @@ export type Store = {
   rider_cash_hours?: number;
   /** Minutes an online order may stay on the road before the counter is warned (default 60). */
   road_alert_min?: number;
+  road_alert_mode?: "fixed" | "distance";
+  road_alert_base_min?: number;
+  road_alert_per_km?: number;
   enable_mobile_tender: boolean;
   created_at: number;
   subscription: Subscription;

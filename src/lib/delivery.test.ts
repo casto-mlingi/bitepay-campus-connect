@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deliveryQuote, distanceKm, paymentOptions, podReason, riderCash, ridersHoldingCash, roadAlertMin, riderDebt, planHandover, riderDesk, riderBooks, handoverSlip, type RiderHandover, deliveryStage, parseLocation, normalizeTzPhone, outstanding, onlineCollectionBlock, isOpenReceivable, onlineToCollect, canAssignRider, failAttempt, onTheRoad, LONG_ON_ROAD_MIN, type DeliveryOrderLike } from "./delivery";
+import { deliveryQuote, distanceKm, paymentOptions, podReason, riderCash, ridersHoldingCash, roadAlertMin, roadRule, roadLimitMin, directionsLink, riderDebt, planHandover, riderDesk, riderBooks, handoverSlip, type RiderHandover, deliveryStage, parseLocation, normalizeTzPhone, outstanding, onlineCollectionBlock, isOpenReceivable, onlineToCollect, canAssignRider, failAttempt, onTheRoad, LONG_ON_ROAD_MIN, type DeliveryOrderLike } from "./delivery";
 
 const store = { store_lat: -6.8, store_lng: 39.28, delivery_free_km: 3, delivery_per_km: 1000 };
 // ~0.009 degrees latitude ≈ 1 km
@@ -249,4 +249,39 @@ test("on the road: the warning count follows the limit it is given", () => {
   assert.equal(onTheRoad(list, now, 30).long, 2);
   assert.equal(onTheRoad(list, now, 15).long, 3);
   assert.equal(onTheRoad(list, now, 120).long, 0);
+});
+
+test("road rule: fixed by default, by distance when chosen, with safe fallbacks", () => {
+  assert.deepEqual(roadRule({}), { mode: "fixed", fixed: 60, base: 15, perKm: 4 });
+  assert.deepEqual(roadRule({ road_alert_mode: "distance", road_alert_base_min: 10, road_alert_per_km: 3.5, road_alert_min: 45 }), { mode: "distance", fixed: 45, base: 10, perKm: 3.5 });
+  assert.deepEqual(roadRule({ road_alert_mode: "distance", road_alert_base_min: -3, road_alert_per_km: 900 }), { mode: "distance", fixed: 60, base: 15, perKm: 4 });
+  assert.equal(roadRule(null).mode, "fixed");
+});
+
+test("road limit per order: fixed minutes, or base plus minutes per km", () => {
+  const fixed = roadRule({ road_alert_min: 30 });
+  assert.equal(roadLimitMin({ delivery_km: 8 }, fixed), 30);
+  const byKm = roadRule({ road_alert_mode: "distance", road_alert_base_min: 15, road_alert_per_km: 4 });
+  assert.equal(roadLimitMin({ delivery_km: 2 }, byKm), 23);
+  assert.equal(roadLimitMin({ delivery_km: 8 }, byKm), 47);
+  assert.equal(roadLimitMin({ delivery_km: 0 }, byKm), 15);
+  assert.equal(roadLimitMin({}, byKm), 60);
+  assert.equal(roadLimitMin({ delivery_km: 5000 }, byKm), 1440);
+  assert.equal(roadLimitMin({ delivery_km: 0 }, roadRule({ road_alert_mode: "distance", road_alert_base_min: 0, road_alert_per_km: 4 })), 5);
+});
+
+test("on the road: each order is judged against its own distance limit", () => {
+  const now = 50_000_000, min = 60000;
+  const o = (id: string, km: number, minsAgo: number) => ({ id, store_id: "s", status: "ready" as const, delivery_type: "delivery" as const, channel: "online" as const, payment_method: "wallet" as const, payment_status: "paid" as const, total_amount: 1, amount_paid: 1, delivery_km: km, rider_id: "r", rider_name: "J", out_at: now - minsAgo * min });
+  const rule = roadRule({ road_alert_mode: "distance", road_alert_base_min: 15, road_alert_per_km: 4 });
+  // 2 km allows 23 min, 8 km allows 47 min
+  const list = [o("near-late", 2, 30), o("far-ok", 8, 30), o("far-late", 8, 50)];
+  assert.equal(onTheRoad(list, now, (x) => roadLimitMin(x, rule)).long, 2);
+});
+
+test("directions link: exact pin first, otherwise the address, otherwise none", () => {
+  assert.equal(directionsLink({ pin: { lat: -6.8, lng: 39.28 }, address: "Mikocheni" }), "https://www.google.com/maps/dir/?api=1&destination=-6.8,39.28");
+  assert.equal(directionsLink({ address: "Mikocheni B, near the market" }), "https://www.google.com/maps/dir/?api=1&destination=Mikocheni%20B%2C%20near%20the%20market");
+  assert.equal(directionsLink({ pin: null, address: "  " }), null);
+  assert.equal(directionsLink({ pin: { lat: 0, lng: 0 } }), null);
 });

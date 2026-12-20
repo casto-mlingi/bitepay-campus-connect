@@ -7,7 +7,7 @@ import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { storeFeatures } from "@/lib/store-modules";
-import { deliveryStage, STAGE_LABEL, outstanding, riderCash, riderDebt, mapsLink, intlPhone, customerMessage, whatsappLink, smsLink, canAssignRider, onTheRoad, FAIL_REASONS, roadAlertMin, type DeliveryStage } from "@/lib/delivery";
+import { deliveryStage, STAGE_LABEL, outstanding, riderCash, riderDebt, mapsLink, intlPhone, customerMessage, whatsappLink, smsLink, canAssignRider, onTheRoad, FAIL_REASONS, roadRule, roadLimitMin, directionsLink, type DeliveryStage } from "@/lib/delivery";
 import { STAGE_CLS, PayChip, payState } from "@/components/delivery-badges";
 import { checkOrderPayment } from "@/lib/online-order.functions";
 import { SheetDialog as Dialog } from "@/components/sheet-dialog";
@@ -121,6 +121,7 @@ function CustomerLine({ o }: { o: Order }) {
   const phone = intlPhone(o.customer_phone);
   const text = phone ? customerMessage(o as never, store?.name ?? "") : "";
   const pin = o.delivery_lat != null && o.delivery_lng != null ? { lat: o.delivery_lat, lng: o.delivery_lng } : null;
+  const directions = o.delivery_type === "delivery" ? directionsLink({ pin, address: o.delivery_address }) : null;
   return (
     <div className="mt-2 text-sm grid gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -130,7 +131,7 @@ function CustomerLine({ o }: { o: Order }) {
         {phone && <a href={smsLink(phone, text)} className="inline-flex items-center gap-1 text-primary" title="Opens SMS with a ready message for this order"><MessageSquare className="w-3.5 h-3.5" />SMS</a>}
       </div>
       {o.delivery_type === "delivery" ? (
-        <div className="flex items-start gap-1.5"><MapPin className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground" /><span className="min-w-0 break-words">{o.delivery_address}{o.delivery_note ? ` · ${o.delivery_note}` : ""}{pin && <> · <a className="text-primary underline" href={mapsLink(pin)} target="_blank" rel="noopener noreferrer">Open map</a></>}</span></div>
+        <div className="flex items-start gap-1.5"><MapPin className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground" /><span className="min-w-0 break-words">{o.delivery_address}{o.delivery_note ? ` · ${o.delivery_note}` : ""}{pin && <> · <a className="text-primary underline" href={mapsLink(pin)} target="_blank" rel="noopener noreferrer">Open map</a></>}{directions && <> · <a className="text-primary underline font-semibold" href={directions} target="_blank" rel="noopener noreferrer">Directions</a></>}</span></div>
       ) : <div className="text-muted-foreground">Customer collects at the counter</div>}
     </div>
   );
@@ -150,7 +151,8 @@ function printPickList(o: Order) {
 
 function OrderCard({ o, riders }: { o: Order; riders: { id: string; full_name: string; phone?: string }[] }) {
   const { acceptOnlineOrder, markOrderPacked, assignRider, riderPickUp, completeDelivery, cancelOnlineOrder, failDelivery, store } = useStore();
-  const roadLimit = roadAlertMin(store);
+  const rule = roadRule(store);
+  const roadLimit = roadLimitMin(o, rule);
   const [msg, setMsg] = useState("");
   const [cancel, setCancel] = useState(false);
   const [collect, setCollect] = useState(false);
@@ -243,10 +245,10 @@ function CollectDialog({ o, onClose, onDone }: { o: Order; onClose: () => void; 
 
 function RoadStrip({ orders, onOpen }: { orders: Order[]; onOpen: () => void }) {
   const { store } = useStore();
-  const limit = roadAlertMin(store);
+  const rule = roadRule(store);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
-  const r = useMemo(() => onTheRoad(orders, now, limit), [orders, now, limit]);
+  const r = useMemo(() => onTheRoad(orders, now, (o) => roadLimitMin(o, rule)), [orders, now, rule.mode, rule.fixed, rule.base, rule.perKm]); // eslint-disable-line react-hooks/exhaustive-deps
   if (r.count === 0) return null;
   return (
     <div className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-950 p-3 text-sm">
@@ -254,7 +256,7 @@ function RoadStrip({ orders, onOpen }: { orders: Order[]; onOpen: () => void }) 
         <span className="inline-flex items-center gap-1.5 font-bold"><Bike className="w-4 h-4" />{r.count} on the road</span>
         <span>{r.toCollect > 0 ? <>to collect <b>{formatTZS(r.toCollect)}</b></> : "all paid"}</span>
         <span className="text-indigo-900/80">longest {r.longest} min</span>
-        {r.long > 0 && <span className="inline-flex items-center gap-1 font-semibold text-amber-800"><AlertTriangle className="w-3.5 h-3.5" />{r.long} out for over {limit} min</span>}
+        {r.long > 0 && <span className="inline-flex items-center gap-1 font-semibold text-amber-800"><AlertTriangle className="w-3.5 h-3.5" />{rule.mode === "distance" ? `${r.long} out longer than expected` : `${r.long} out for over ${rule.fixed} min`}</span>}
         <button type="button" onClick={onOpen} className="ml-auto text-xs font-semibold underline underline-offset-2">See them</button>
       </div>
       <ul className="mt-1.5 flex flex-wrap gap-1.5">
