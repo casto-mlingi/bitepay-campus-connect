@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { isTileTemplate } from "@/lib/map-math";
 
 const whole = (v: string) => Math.max(0, Math.round(Number(v) || 0));
 
@@ -27,6 +28,8 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
   const [maxKm, setMaxKm] = useState(String(store.delivery_max_km ?? 0));
   const [podLimit, setPodLimit] = useState(String(store.pod_limit ?? 0));
   const [minOrder, setMinOrder] = useState(String(store.delivery_min_order ?? 0));
+  const [liveOn, setLiveOn] = useState(store.live_tracking === true);
+  const [tileUrl, setTileUrl] = useState(store.map_tile_url ?? "");
   const road0 = roadRule(store);
   const [roadBy, setRoadBy] = useState<"fixed" | "distance">(road0.mode);
   const [roadMode, setRoadMode] = useState<"30" | "60" | "custom">(road0.fixed === 30 ? "30" : road0.fixed === 60 ? "60" : "custom");
@@ -56,12 +59,15 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
       if (!Number.isFinite(baseMin) || baseMin < ROAD_BASE_RANGE.min || baseMin > ROAD_BASE_RANGE.max) { setMsg(`Minutes allowed for every order must be between ${ROAD_BASE_RANGE.min} and ${ROAD_BASE_RANGE.max}.`); return; }
       if (!Number.isFinite(perKmMin) || perKmMin < ROAD_PER_KM_RANGE.min || perKmMin > ROAD_PER_KM_RANGE.max) { setMsg(`Extra minutes for each km must be between ${ROAD_PER_KM_RANGE.min} and ${ROAD_PER_KM_RANGE.max}.`); return; }
     }
+    const tiles = tileUrl.trim();
+    if (tiles && !isTileTemplate(tiles)) { setMsg("The map address must start with https:// and contain {z}, {x} and {y}. Leave it empty to use the free map."); return; }
     updateStore({
       modules: { ...(store.modules ?? {}), delivery: on },
       store_lat: pin?.lat, store_lng: pin?.lng,
       delivery_free_km: Math.min(100, Math.round(free * 10) / 10), delivery_per_km: per, delivery_max_km: Math.min(500, whole(maxKm)),
       pod_limit: whole(podLimit), delivery_min_order: whole(minOrder),
       rider_cash_limit: whole(riderLimit), rider_cash_hours: Math.min(168, whole(riderHours)) || DEFAULT_RIDER_CASH_HOURS,
+      live_tracking: liveOn, map_tile_url: tiles,
       road_alert_min: roadMin, road_alert_mode: roadBy,
       ...(roadBy === "distance" ? { road_alert_base_min: baseMin, road_alert_per_km: Math.round(perKmMin * 10) / 10 } : {}),
     });
@@ -132,6 +138,14 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Most cash one rider may hold (TZS)" hint="The cash desk turns red above this. 0 = no limit"><Input type="number" min={0} step={10000} inputMode="numeric" className="h-11" value={riderLimit} onChange={(e) => setRiderLimit(e.target.value)} /></Field>
           <Field label="Hours a rider may keep cash" hint="The cash desk turns red after this. Default 12"><Input type="number" min={1} max={168} inputMode="numeric" className="h-11" value={riderHours} onChange={(e) => setRiderHours(e.target.value)} /></Field>
+        </div>
+        <div className="rounded-lg border p-3 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <Label htmlFor="live-tracking" className="grid gap-1"><span className="font-semibold text-sm">Live tracking of riders</span><span className="text-xs font-normal text-muted-foreground">Counter staff see riders on a map and customers see their rider's dot while the order is on the way.</span></Label>
+            <Switch id="live-tracking" checked={liveOn} onCheckedChange={setLiveOn} />
+          </div>
+          {liveOn && <Field label="Map provider address (optional)" hint="Empty = free OpenStreetMap pictures, fine for a small shop. For many customers use a paid map provider and paste its tile address, e.g. https://…/{z}/{x}/{y}.png?key=YOURKEY"><Input className="h-11" inputMode="url" placeholder="https://…/{z}/{x}/{y}.png" value={tileUrl} onChange={(e) => setTileUrl(e.target.value)} /></Field>}
+          {liveOn && <p className="text-xs text-muted-foreground">A rider's position is kept only from "Picked up" until "Delivered", and routes are deleted after 30 days. Customers never see a phone number. Set up each rider's phone in <Link to="/team" className="underline">Team</Link> (the pin icon on a rider). Riders on their own phones must agree first.</p>}
         </div>
         <p className="text-sm rounded-lg bg-muted p-3">Example: a customer {(free + 2.3).toFixed(1)} km away pays {per ? formatTZS(3 * per) : "nothing"} for delivery (free for the first {free} km, then {formatTZS(per)} for each started km).</p>
         {!activeLipaNumbers(store.lipa_numbers).length && <p className="text-sm text-amber-700">Add a Lipa Namba below so customers can pay before delivery.</p>}

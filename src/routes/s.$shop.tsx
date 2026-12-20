@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { Search, Plus, Minus, Trash2, ShoppingCart, MapPin, LocateFixed, Bike, Store as StoreIcon, Smartphone, CheckCircle2, Copy, Clock, Gift, ArrowLeft, Phone, X } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
-import { publicShopInfo, publicShopProducts, placeGuestOrder, guestOrderStatus, guestSubmitReceipt } from "@/lib/public-shop.functions";
+import { publicShopInfo, publicShopProducts, placeGuestOrder, guestOrderStatus, guestSubmitReceipt, guestRiderDot } from "@/lib/public-shop.functions";
+import { RiderDotCard } from "@/components/rider-dot";
 import type { PublicStore, PublicProduct, GuestOrderView } from "@/lib/public-shop";
 import { deliveryQuote, parseLocation, deliveryStage, STAGE_LABEL, outstanding, normalizeTzPhone, type GeoPoint, type DeliveryStage } from "@/lib/delivery";
 import { saleTax, taxMode, type TaxCode } from "@/lib/vat";
@@ -329,6 +330,7 @@ function Tracker({ slug, orderId, token, info }: { slug: string; orderId: string
         )}
         {stage !== "awaiting_payment" && stage !== "cancelled" && due === 0 && <p className="mt-3 text-sm text-success font-semibold">Paid · Lipa Namba</p>}
         {o.rider_name && stage === "on_the_way" && <p className="mt-2 text-sm text-muted-foreground">Rider: {o.rider_name}</p>}
+        {stage === "on_the_way" && o.delivery_type === "delivery" && <RiderDotCard riderName={o.rider_name} fetchDot={(trail) => guestRiderDot({ data: { slug, order_id: orderId, token, trail } })} />}
       </div>
       <ul className="mt-4 bg-surface border rounded-2xl divide-y text-sm">
         {o.items.map((i: { name: string; qty: number; price: number }, n: number) => <li key={n} className="p-3 flex justify-between gap-2"><span className="min-w-0 truncate">{i.qty} × {i.name}</span><span>{formatTZS(i.price * i.qty)}</span></li>)}

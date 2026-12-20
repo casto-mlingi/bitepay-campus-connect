@@ -127,7 +127,7 @@ export const guestRiderDot = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { sql, order, store } = await trackedOrder(data);
     const { riderDotFor } = await import("./tracking.server");
-    return { dot: await riderDotFor(sql, store, order, !!data.trail) };
+    return { dot: await riderDotFor(sql, store, order, !!data.trail), tiles: typeof store.map_tile_url === "string" ? (store.map_tile_url as string) : null };
   });
 
 /** Guest typed the receipt number from their payment SMS. */

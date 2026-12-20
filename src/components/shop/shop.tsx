@@ -10,7 +10,8 @@ import { useStore, formatTZS, type Product, type Order, type DeliveryType } from
 import { storeFeatures } from "@/lib/store-modules";
 import { activeLipaNumbers, LIPA_PROVIDERS } from "@/lib/lipa-numbers";
 import { deliveryQuote, paymentOptions, parseLocation, deliveryStage, STAGE_LABEL, outstanding, type GeoPoint, type OnlinePayment, type DeliveryStage } from "@/lib/delivery";
-import { checkOrderPayment, submitOrderReceipt } from "@/lib/online-order.functions";
+import { checkOrderPayment, submitOrderReceipt, orderRiderDot } from "@/lib/online-order.functions";
+import { RiderDotCard } from "@/components/rider-dot";
 import { Button } from "@/components/ui/button";
 import { saleTax, taxMode } from "@/lib/vat";
 import { Input } from "@/components/ui/input";
@@ -340,6 +341,7 @@ export function OnlineOrderTracker({ order: initial }: { order: Order }) {
       {!waiting && stage !== "cancelled" && outstanding(order) === 0 && <p className="mt-3 text-sm text-success font-semibold">Paid · {order.payment_method === "wallet" ? "wallet" : order.payment_method === "lipa" ? "Lipa Namba" : "on delivery"}{(order.loyalty_earned ?? 0) > 0 ? ` · ${formatTZS(order.loyalty_earned ?? 0)} back to your wallet` : ""}</p>}
       {!waiting && stage !== "cancelled" && outstanding(order) > 0 && <p className="mt-3 text-sm">Pay <b>{formatTZS(outstanding(order))}</b> {order.delivery_type === "pickup" ? "at the counter" : "to the rider"} (cash or Lipa Namba).</p>}
       {order.rider_name && stage === "on_the_way" && <p className="mt-2 text-sm text-muted-foreground">Rider: {order.rider_name}</p>}
+      {stage === "on_the_way" && order.delivery_type === "delivery" && <RiderDotCard riderName={order.rider_name} fetchDot={(trail) => orderRiderDot({ data: { order_id: order.id, trail } })} />}
     </div>
   );
 }

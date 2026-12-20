@@ -76,7 +76,8 @@ export const liveRidersFn = createServerFn({ method: "POST" })
     const { sql, snap } = await requireAt(data.store_id, "delivery.manage");
     const store = snap.stores?.find((s) => s.id === data.store_id);
     const tracking_on = store?.live_tracking === true;
-    if (!tracking_on) return { tracking_on, now: Date.now(), riders: [], trail: [] as [number, number][] };
+    const tiles: string | null = typeof store?.map_tile_url === "string" ? store.map_tile_url : null;
+    if (!tracking_on) return { tracking_on, now: Date.now(), tiles, riders: [], trail: [] as [number, number][] };
     const { liveRiders, thinTrail } = await import("./tracking");
     const { positionsFor, trailFor } = await import("./tracking.server");
     const orders = ((snap.orders ?? []) as Row[]).filter((o) => o.store_id === data.store_id);
@@ -92,5 +93,5 @@ export const liveRidersFn = createServerFn({ method: "POST" })
       const pts = await trailFor(sql, data.store_id, pick.rider_id, since);
       trail = thinTrail(pts, 200).map((p) => [Math.round(p.lat * 1e5) / 1e5, Math.round(p.lng * 1e5) / 1e5] as [number, number]);
     }
-    return { tracking_on, now, riders, trail };
+    return { tracking_on, now, tiles, riders, trail };
   });

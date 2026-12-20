@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { rolesFor } from "@/lib/store-modules";
+import { rolesFor, storeFeatures } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
-import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, X, Pencil, ConciergeBell, Activity, Bike } from "lucide-react";
+import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, X, Pencil, ConciergeBell, Activity, Bike, MapPin } from "lucide-react";
 import { useStore, type Profile, type StaffRole, type AddStaffInput } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { AccessDenied } from "@/components/access-denied";
@@ -11,6 +11,7 @@ import { requiresStaffPin } from "@/lib/staff-rules";
 import { Label } from "@/components/ui/label";
 import { formatTZS } from "@/lib/store";
 import { staffDebtBalances } from "@/lib/staff-debts";
+import { RiderTrackingDialog, TrackerBadge, useTrackerStatus } from "@/components/rider-tracking";
 
 export const Route = createFileRoute("/team")({
   component: TeamPage,
@@ -25,12 +26,15 @@ export const Route = createFileRoute("/team")({
 });
 
 function TeamPage() {
-  const { currentUser, sessionReady, profiles, can, addStaff, updateStaff, disableStaff, resetStaffCredential } = useStore();
+  const { currentUser, sessionReady, profiles, can, addStaff, updateStaff, disableStaff, resetStaffCredential, store } = useStore();
   const navigate = useNavigate();
   const [showAdd, setShowAdd] = useState(false);
   const [edit, setEdit] = useState<Profile | null>(null);
   const [reset, setReset] = useState<{ p: Profile; kind: "password" | "pin" } | null>(null);
   const [toast, setToast] = useState("");
+  const [trackFor, setTrackFor] = useState<Profile | null>(null);
+  const canTrack = can("team.manage_cashier") && !!store && storeFeatures(store).onlineOrders;
+  const trackers = useTrackerStatus(store?.id ?? "", canTrack);
 
   useEffect(() => {
     if (sessionReady && !currentUser) navigate({ to: "/" });
@@ -71,12 +75,14 @@ function TeamPage() {
                 {p.id === currentUser.id && <span className="text-[10px] uppercase tracking-wider bg-primary/10 text-primary px-1.5 py-0.5 rounded">You</span>}
               </div>
               <div className="text-xs text-muted-foreground">Since {p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}{p.last_login ? ` · last sign-in ${new Date(p.last_login).toLocaleDateString()}` : ""}</div>
+              {canTrack && p.staff_role === "delivery" && !p.disabled && <div className="mt-0.5"><TrackerBadge status={trackers.rows.get(p.id)} now={Date.now()} /></div>}
             </div>
             <div className="col-span-2 md:col-span-1 text-muted-foreground md:text-foreground">{p.phone}</div>
             <div><RoleBadge role={p.staff_role ?? "cashier"} /></div>
             <div>{p.disabled ? <span className="text-xs font-semibold text-red-700 bg-red-100 px-2 py-0.5 rounded-full">Disabled</span> : <span className="text-xs font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Active</span>}</div>
             <div className="col-span-2 md:col-span-1 flex flex-wrap items-center justify-start md:justify-end gap-1 border-t pt-2 md:border-0 md:pt-0">
               <button title="Performance & commission" onClick={() => navigate({ to: "/my-performance", search: { id: p.id, period: "month" } })} className="p-2 rounded-lg hover:bg-muted text-primary"><Activity className="w-4 h-4" /></button>
+              {canTrack && p.staff_role === "delivery" && !p.disabled && <button title="Phone tracking" aria-label={`Phone tracking for ${p.full_name}`} onClick={() => setTrackFor(p)} className="p-2 rounded-lg hover:bg-muted text-primary"><MapPin className="w-4 h-4" /></button>}
               <button title="Edit" onClick={() => setEdit(p)} className="p-2 rounded-lg hover:bg-muted"><Pencil className="w-4 h-4" /></button>
               <button title="Reset password" onClick={() => setReset({ p, kind: "password" })} className="p-2 rounded-lg hover:bg-muted"><KeyRound className="w-4 h-4" /></button>
               {requiresStaffPin(p.staff_role ?? "cashier") && <Button size="icon" variant="ghost" title="Reset PIN" onClick={() => setReset({ p, kind: "pin" })}>PIN</Button>}
@@ -102,6 +108,8 @@ function TeamPage() {
       {edit && <EditStaffModal p={edit} onClose={() => setEdit(null)} onSubmit={(patch) => {
         const r = updateStaff(edit.id, patch); flash(r.ok ? "Updated" : r.reason); if (r.ok) setEdit(null);
       }} canManageAll={canManageAll} />}
+
+      {trackFor && store && <RiderTrackingDialog store={store} rider={trackFor} onClose={() => { setTrackFor(null); void trackers.reload(); }} />}
 
       {reset && <ResetModal p={reset.p} kind={reset.kind} onClose={() => setReset(null)} onSubmit={(v) => {
         const r = resetStaffCredential(reset.p.id, reset.kind, v); flash(r.ok ? `${reset.kind === "pin" ? "PIN" : "Password"} reset` : r.reason); if (r.ok) setReset(null);

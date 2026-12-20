@@ -73,9 +73,9 @@ export const orderRiderDot = createServerFn({ method: "POST" })
     const { loadEntry } = await import("./sync.functions");
     const entry = await loadEntry(sql, "global");
     const store = (entry?.snapshot.stores as Record<string, any>[] | undefined)?.find((s) => s.id === order.store_id);
-    if (!store) return { dot: null };
+    if (!store) return { dot: null, tiles: null as string | null };
     const { riderDotFor } = await import("./tracking.server");
-    return { dot: await riderDotFor(sql, store, order, !!data.trail) };
+    return { dot: await riderDotFor(sql, store, order, !!data.trail), tiles: typeof store.map_tile_url === "string" ? (store.map_tile_url as string) : null };
   });
 
 /** Customer typed the receipt number from their payment SMS. */

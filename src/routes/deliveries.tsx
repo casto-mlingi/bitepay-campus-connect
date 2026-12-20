@@ -12,6 +12,7 @@ import { STAGE_CLS, PayChip, payState } from "@/components/delivery-badges";
 import { checkOrderPayment } from "@/lib/online-order.functions";
 import { SheetDialog as Dialog } from "@/components/sheet-dialog";
 import { RiderCashDesk, RiderCashBadge, useRiderDesk } from "@/components/rider-cash-desk";
+import { LiveRidersCard } from "@/components/live-riders";
 
 export const Route = createFileRoute("/deliveries")({
   component: DeliveriesPage,
@@ -80,6 +81,7 @@ function Board({ orders }: { orders: Order[] }) {
       <div className="min-w-0">
         <RiderCashBadge orders={orders} />
         <RoadStrip orders={orders} onOpen={() => setStage("on_the_way")} />
+        {store && <LiveRidersCard store={store} onTheRoad={orders.filter((o) => deliveryStage(o) === "on_the_way").length} />}
         <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1">
           {STAGES.map((s) => {
             const n = byStage.get(s)!.length;

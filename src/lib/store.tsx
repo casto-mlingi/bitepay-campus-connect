@@ -161,6 +161,10 @@ export type Store = {
   road_alert_mode?: "fixed" | "distance";
   road_alert_base_min?: number;
   road_alert_per_km?: number;
+  /** Riders' phones share their position while an order is on the road; counter and customers see it (default off). */
+  live_tracking?: boolean;
+  /** Optional paid map provider: https address with {z}, {x} and {y}. Empty = free OpenStreetMap tiles. */
+  map_tile_url?: string;
   enable_mobile_tender: boolean;
   created_at: number;
   subscription: Subscription;
