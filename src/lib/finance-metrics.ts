@@ -85,15 +85,17 @@ export type Metrics = {
   revenue: number; vatCollected: number; inputVat: number; salesIncVat: number; refunds: number;
   cogs: number; grossProfit: number; marginPct: number | null;
   opex: number; opexParts: { name: string; amount: number }[]; netProfit: number;
-  tickets: number; avgTicket: number;
+  tickets: number; avgTicket: number; ticketTotal: number;
   paid: { cash: number; mobile: number; wallet: number; credit: number };
   cashIn: number; cashOut: number;
   buckets: Bucket[]; bucketUnit: "day" | "week" | "month";
   hourly: number[];
-  topItems: { id: string; name: string; qty: number; value: number }[];
+  topItems: { id: string; name: string; qty: number; value: number }[]; // best TOP_KEPT by value
   categories: { name: string; value: number }[];
 };
 
+/** How many best-selling items each store keeps (the screen shows 8; the extra lets stores be added together). */
+const TOP_KEPT = 25;
 const inRange = (t: number, p: Period) => t >= p.from && t <= p.to;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const net = (e: LedgerEntry, acct: string) => e.lines.filter((l) => l.account === acct).reduce((s, l) => s + l.debit - l.credit, 0);
@@ -121,7 +123,16 @@ function bucketLabel(start: number, unit: "day" | "week" | "month") {
   return unit === "month" ? `${MONTHS[t.getMonth()]} ${String(t.getFullYear()).slice(2)}` : `${t.getDate()} ${MONTHS[t.getMonth()]}`;
 }
 
-export function financeMetrics(input: MetricsInput, period: Period, unitOverride?: "day" | "week" | "month"): Metrics {
+/** The first date anything happened (a sale or an expense), or "now" when there is nothing yet. */
+export function firstActivity(input: Pick<MetricsInput, "orders" | "expenses">): number {
+  let first = Infinity;
+  for (const o of input.orders) if (o.created_at > 0 && o.created_at < first) first = o.created_at;
+  for (const e of input.expenses) if (e.date > 0 && e.date < first) first = e.date;
+  return first;
+}
+
+/** firstOverride: the earliest activity across several stores, so their trend buckets line up when added together. */
+export function financeMetrics(input: MetricsInput, period: Period, unitOverride?: "day" | "week" | "month", firstOverride?: number): Metrics {
   const orders = input.orders.filter((o) => inRange(o.created_at, period));
   const costs = input.costEntries.filter((c) => inRange(c.date, period));
   const waste = input.wasteEntries.filter((c) => inRange(c.date, period));
@@ -131,7 +142,7 @@ export function financeMetrics(input: MetricsInput, period: Period, unitOverride
   const revenue = sum(orders.map((o) => Math.round(o.total_amount) - Math.round(o.vat_amount ?? 0)));
   const vatCollected = sum(orders.map((o) => Math.round(o.vat_amount ?? 0)));
   const salesIncVat = sum(orders.map((o) => Math.round(o.total_amount)));
-  const refunds = -sum(orders.filter((o) => o.is_reversal).map((o) => Math.round(o.total_amount) - Math.round(o.vat_amount ?? 0)));
+  const refunds = 0 - sum(orders.filter((o) => o.is_reversal).map((o) => Math.round(o.total_amount) - Math.round(o.vat_amount ?? 0)));
   const inputVat = sum(input.purchases.filter((p) => p.vat_line && inRange(p.date, period)).map((p) => Math.round(p.total_cost)));
   const cogs = sum(costs.map((c) => Math.round(c.amount)));
   const grossProfit = revenue - cogs;
@@ -147,6 +158,7 @@ export function financeMetrics(input: MetricsInput, period: Period, unitOverride
 
   const sales = orders.filter((o) => !o.is_reversal && !o.reversed);
   const tickets = sales.length;
+  const ticketTotal = sum(sales.map((o) => o.total_amount));
 
   // How customers paid: read off the same ledger lines the books use.
   const paid = { cash: 0, mobile: 0, wallet: 0, credit: 0 };
@@ -169,7 +181,7 @@ export function financeMetrics(input: MetricsInput, period: Period, unitOverride
   for (const e of flows) { const f = flow(e); cashIn += f.i; cashOut += f.o; }
 
   // Trend buckets.
-  const first = Math.min(...[...input.orders.map((o) => o.created_at), ...input.expenses.map((e) => e.date)].filter((t) => t > 0), period.to);
+  const first = Math.min(firstOverride ?? firstActivity(input), period.to);
   const unit = unitOverride ?? bucketUnitFor(period, first);
   const start = bucketStart(period.key === "all" ? first : period.from, unit);
   const end = Math.min(period.to, Date.now() > period.to ? period.to : Date.now());
@@ -200,13 +212,57 @@ export function financeMetrics(input: MetricsInput, period: Period, unitOverride
     const c = catOf.get(i.product_id) ?? "Other";
     cats.set(c, (cats.get(c) ?? 0) + v);
   }
-  const topItems = [...items.values()].filter((i) => i.value > 0).sort((a, b) => b.value - a.value).slice(0, 8);
+  const topItems = [...items.values()].filter((i) => i.value > 0).sort((a, b) => b.value - a.value).slice(0, TOP_KEPT);
   const categories = [...cats].map(([name, value]) => ({ name, value })).filter((c) => c.value > 0).sort((a, b) => b.value - a.value);
 
   return {
     revenue, vatCollected, inputVat, salesIncVat, refunds, cogs, grossProfit, marginPct: revenue > 0 ? Math.round((grossProfit / revenue) * 100) : null,
-    opex, opexParts, netProfit: grossProfit - opex, tickets, avgTicket: tickets ? Math.round(sales.reduce((s, o) => s + o.total_amount, 0) / tickets) : 0,
+    opex, opexParts, netProfit: grossProfit - opex, tickets, avgTicket: tickets ? Math.round(ticketTotal / tickets) : 0, ticketTotal,
     paid, cashIn, cashOut, buckets, bucketUnit: unit, hourly, topItems, categories,
+  };
+}
+
+
+/**
+ * Adds several stores' numbers together (all computed for the same period with the same bucket unit and start, so the
+ * trend lines up bucket by bucket). Items and categories are matched by name, since each store has its own product ids.
+ */
+export function mergeMetrics(parts: Metrics[]): Metrics {
+  if (parts.length === 1) return parts[0];
+  const num = (f: (m: Metrics) => number) => sum(parts.map(f));
+  const revenue = num((m) => m.revenue), grossProfit = num((m) => m.grossProfit), tickets = num((m) => m.tickets), ticketTotal = num((m) => m.ticketTotal);
+
+  const opex = new Map<string, number>();
+  for (const m of parts) for (const p of m.opexParts) opex.set(p.name, (opex.get(p.name) ?? 0) + p.amount);
+  const opexParts = [...opex].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount);
+
+  const base = parts[0];
+  const buckets: Bucket[] = base.buckets.map((b, i) => ({
+    ...b,
+    revenue: sum(parts.map((m) => m.buckets[i]?.revenue ?? 0)), grossProfit: sum(parts.map((m) => m.buckets[i]?.grossProfit ?? 0)),
+    cashIn: sum(parts.map((m) => m.buckets[i]?.cashIn ?? 0)), cashOut: sum(parts.map((m) => m.buckets[i]?.cashOut ?? 0)),
+  }));
+
+  const items = new Map<string, { id: string; name: string; qty: number; value: number }>();
+  for (const m of parts) for (const i of m.topItems) {
+    const k = i.name.trim().toLowerCase();
+    const it = items.get(k) ?? { id: k, name: i.name, qty: 0, value: 0 };
+    it.qty += i.qty; it.value += i.value; items.set(k, it);
+  }
+  const cats = new Map<string, number>();
+  for (const m of parts) for (const c of m.categories) cats.set(c.name, (cats.get(c.name) ?? 0) + c.value);
+
+  return {
+    revenue, vatCollected: num((m) => m.vatCollected), inputVat: num((m) => m.inputVat), salesIncVat: num((m) => m.salesIncVat), refunds: num((m) => m.refunds),
+    cogs: num((m) => m.cogs), grossProfit, marginPct: revenue > 0 ? Math.round((grossProfit / revenue) * 100) : null,
+    opex: num((m) => m.opex), opexParts, netProfit: num((m) => m.netProfit), tickets, avgTicket: tickets ? Math.round(ticketTotal / tickets) : 0, ticketTotal,
+    paid: { cash: num((m) => m.paid.cash), mobile: num((m) => m.paid.mobile), wallet: num((m) => m.paid.wallet), credit: num((m) => m.paid.credit) },
+    cashIn: num((m) => m.cashIn), cashOut: num((m) => m.cashOut),
+    buckets, bucketUnit: base.bucketUnit,
+    hourly: Array.from({ length: 24 }, (_, h) => sum(parts.map((m) => m.hourly[h]))),
+    // Each store keeps its best TOP_KEPT items; the combined list is built from those (an item outside every store's best 25 cannot reach the top 8).
+    topItems: [...items.values()].sort((a, b) => b.value - a.value).slice(0, TOP_KEPT),
+    categories: [...cats].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value),
   };
 }
 
@@ -230,7 +286,8 @@ export function financeAlerts(x: {
 }
 
 /** Rows of a plain CSV for the period: one line per bucket, so the owner can open it in Excel. */
-export function metricsCsv(m: Metrics, periodLabel: string): string {
+export type BranchRow = { name: string; revenue: number; grossProfit: number; netProfit: number; tickets: number; cashIn: number; cashOut: number };
+export function metricsCsv(m: Metrics, periodLabel: string, branches?: BranchRow[]): string {
   const q = (s: string | number) => `"${String(s).replace(/"/g, '""')}"`;
   const lines: (string | number)[][] = [
     ["Finance summary", periodLabel],
@@ -240,6 +297,7 @@ export function metricsCsv(m: Metrics, periodLabel: string): string {
     ["VAT claimable on purchases", m.inputVat], ["Money in", m.cashIn], ["Money out", m.cashOut],
     [], [`By ${m.bucketUnit}`, "Sales", "Gross profit", "Money in", "Money out"],
     ...m.buckets.map((b) => [b.label, b.revenue, b.grossProfit, b.cashIn, b.cashOut]),
+    ...(branches && branches.length > 1 ? [[], ["By store", "Sales", "Gross profit", "Net profit", "Orders", "Money in", "Money out"], ...branches.map((b) => [b.name, b.revenue, b.grossProfit, b.netProfit, b.tickets, b.cashIn, b.cashOut])] : []),
   ];
   return lines.map((r) => r.map(q).join(",")).join("\n");
 }

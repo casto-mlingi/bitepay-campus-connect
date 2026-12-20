@@ -1,17 +1,16 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, Info, OctagonAlert, Table2, BarChart3 } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
-import { useFinanceBooks, useFinanceLedger } from "@/lib/use-finance-books";
-import { useReceivableItems } from "@/lib/use-receivable-items";
+import { booksOf, ledgerOf, receivablesOf } from "@/lib/store-finance";
 import { BUCKETS, agingTotals } from "@/lib/receivables";
 import { payableTotals } from "@/lib/payables";
-import { balances } from "@/lib/accounting";
+import { balances, type AccountCode } from "@/lib/accounting";
 import { PeriodPicker, downloadCsv } from "@/components/period-picker";
 import {
-  financeAlerts, financeMetrics, metricsCsv, pctChange, presetPeriod, previousPeriod,
-  type Alert, type Bucket, type Metrics, type PeriodKey,
+  bucketUnitFor, financeAlerts, financeMetrics, firstActivity, mergeMetrics, metricsCsv, pctChange, presetPeriod, previousPeriod,
+  type Alert, type Bucket, type Metrics, type MetricsInput, type PeriodKey,
 } from "@/lib/finance-metrics";
 
 export type DashboardTarget = "payables" | "receivables" | "expenses";
@@ -269,62 +268,139 @@ function Alerts({ alerts, onOpen, inventoryTab }: { alerts: Alert[]; onOpen: (t:
 
 /* ---------- The dashboard ---------- */
 
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const EMPTY_INPUT: MetricsInput = { orders: [], costEntries: [], wasteEntries: [], expenses: [], purchases: [], products: [], ledger: [] };
+
+/** Which stores to show: one, several added together, or all. Hidden when the user has only one store. */
+function StorePicker({ stores, selected, activeId, onPick }: { stores: { id: string; name: string }[]; selected: string[]; activeId: string | null; onPick: (ids: string[]) => void }) {
+  const all = selected.length === stores.length;
+  const toggle = (id: string) => {
+    if (all) return onPick([id]); // from "all stores", tapping one narrows to it
+    const next = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
+    onPick(next.length ? next : [id]);
+  };
+  const chip = (on: boolean) => `h-9 shrink-0 rounded-full border px-3.5 text-xs font-semibold ${on ? "border-primary bg-primary/10 text-primary" : "bg-surface hover:bg-muted"}`;
+  return (
+    <div className="flex items-center gap-2">
+      <span className="shrink-0 text-xs font-semibold uppercase tracking-wide text-[var(--ink2)]">Stores</span>
+      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="group" aria-label="Stores">
+        <button type="button" aria-pressed={all} onClick={() => onPick(stores.map((s) => s.id))} className={chip(all)}>All stores</button>
+        {stores.map((s) => (
+          <button key={s.id} type="button" aria-pressed={!all && selected.includes(s.id)} onClick={() => toggle(s.id)} className={chip(!all && selected.includes(s.id))}>
+            {s.name}{s.id === activeId ? " (this one)" : ""}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarget) => void }) {
-  const { orders, purchases, expenses, vendorPayments, products, rawMaterials, shifts, store, cash, bank } = useStore();
-  const books = useFinanceBooks();
-  const ledger = useFinanceLedger(books);
-  const receivableItems = useReceivableItems();
+  const { branchData, currentStoreId, myStores, myRoleAt } = useStore();
   const [periodKey, setPeriodKey] = useState<PeriodKey>("30d");
+  const [picked, setPicked] = useState<string[] | null>(null); // null = just the store you are working in
+  useEffect(() => { setPicked(null); }, [currentStoreId]);
+
+  // Stores whose money this person may see: the one they are in, and others only where they are supervisor or owner.
+  const financeStores = useMemo(
+    () => myStores.filter((s) => s.id === currentStoreId || ["supervisor", "owner"].includes(myRoleAt(s.id) ?? "")),
+    [myStores, myRoleAt, currentStoreId],
+  );
+  const selectedIds = useMemo(() => {
+    const ok = (picked ?? [currentStoreId ?? ""]).filter((id) => financeStores.some((s) => s.id === id));
+    return ok.length ? ok : currentStoreId ? [currentStoreId] : [];
+  }, [picked, currentStoreId, financeStores]);
+  const multi = selectedIds.length > 1;
+  const onlyActive = selectedIds.length === 1 && selectedIds[0] === currentStoreId;
+
+  // Each store worked out from its own records (shared with Finance through the caches in store-finance).
+  const parts = useMemo(() => {
+    const groups = new Set<string>();
+    return selectedIds.flatMap((id) => {
+      const d = branchData(id);
+      if (!d) return [];
+      const firstOfGroup = !groups.has(d.orgId); // customer wallets belong to the store group: count them once
+      groups.add(d.orgId);
+      return [{ id, d, name: d.store.name, books: booksOf(d), ledger: ledgerOf(d), items: receivablesOf(d, firstOfGroup), firstOfGroup }];
+    });
+  }, [branchData, selectedIds]);
 
   const period = useMemo(() => presetPeriod(periodKey), [periodKey]);
   const prevPeriod = useMemo(() => previousPeriod(period), [period]);
 
-  const input = useMemo(() => ({
-    orders, costEntries: books.costEntries, wasteEntries: books.wasteEntries, ledger,
-    expenses: expenses.map((e) => ({ id: e.id, date: e.date, category: e.category, amount: e.amount })),
-    purchases: purchases.map((p) => ({ date: p.date, total_cost: p.total_cost, vat_line: p.vat_line })),
-    products: products.map((p) => ({ id: p.id, category: p.category })),
-  }), [orders, books.costEntries, books.wasteEntries, ledger, expenses, purchases, products]);
+  const calc = useMemo(() => {
+    const inputs: MetricsInput[] = parts.length ? parts.map((p) => ({
+      orders: p.d.orders, costEntries: p.books.costEntries, wasteEntries: p.books.wasteEntries, ledger: p.ledger,
+      expenses: p.d.expenses.map((e) => ({ id: e.id, date: e.date, category: e.category, amount: e.amount })),
+      purchases: p.d.purchases.map((x) => ({ date: x.date, total_cost: x.total_cost, vat_line: x.vat_line })),
+      products: p.d.products.map((x) => ({ id: x.id, category: x.category })),
+    }) as unknown as MetricsInput) : [EMPTY_INPUT];
+    // One bucket size and start for every store, so their trend lines add up bucket by bucket.
+    const first = Math.min(...inputs.map(firstActivity), period.to);
+    const unit = bucketUnitFor(period, first);
+    const each = inputs.map((i) => financeMetrics(i, period, unit, first));
+    const prevEach = prevPeriod ? inputs.map((i) => financeMetrics(i, prevPeriod, unit, first)) : null;
+    return { each, m: mergeMetrics(each), pm: prevEach ? mergeMetrics(prevEach) : null };
+  }, [parts, period, prevPeriod]);
+  const { each, m, pm } = calc;
 
-  const m = useMemo(() => financeMetrics(input as never, period), [input, period]);
-  const pm = useMemo(() => prevPeriod ? financeMetrics(input as never, prevPeriod, m.bucketUnit) : null, [input, prevPeriod, m.bucketUnit]);
+  // Per-store facts that sit beside the period figures.
+  const rows = useMemo(() => parts.map((p, i) => {
+    const bal = balances(p.ledger);
+    const closed = p.d.shifts.filter((x) => x.closed_at && x.closed_at >= period.from && x.closed_at <= period.to);
+    const diffs = closed.filter((x) => (x.cash_variance ?? 0) + (x.mobile_variance ?? 0) !== 0);
+    const rawLow = p.books.retail ? 0 : p.d.rawMaterials.filter((r) => r.stock > 0 && r.stock <= r.low_threshold).length;
+    const rawOut = p.books.retail ? 0 : p.d.rawMaterials.filter((r) => r.stock <= 0).length;
+    return {
+      p, m: each[i], bal, closed, diffs, ap: payableTotals(p.d.purchases as never, p.d.vendorPayments as never), ar: agingTotals(p.items),
+      late: p.items.filter((x) => x.daysLate > 0),
+      low: p.books.retail ? p.books.retailBook.low : rawLow, out: p.books.retail ? p.books.retailBook.out : rawOut,
+      // Waiting for a Lipa Namba payment. Pay-on-delivery orders are shown under what customers owe.
+      unpaidOnline: p.d.orders.filter((o) => o.channel === "online" && o.payment_method === "lipa" && o.payment_status !== "paid" && !o.reversed && !o.is_reversal).length,
+    };
+  }), [parts, each, period]);
 
-  const ar = useMemo(() => agingTotals(receivableItems), [receivableItems]);
-  const ap = useMemo(() => payableTotals(purchases as never, vendorPayments as never), [purchases, vendorPayments]);
-  const bal = useMemo(() => balances(ledger), [ledger]);
-  const g = (c: keyof typeof bal) => bal[c] ?? 0;
-  const owe = (c: keyof typeof bal) => 0 - g(c); // liabilities are credit balances; 0 - 0 stays 0 (never "-0")
+  const ap = { owed: sum(rows.map((r) => r.ap.owed)), overdue: sum(rows.map((r) => r.ap.overdue)), overdueCount: sum(rows.map((r) => r.ap.overdueCount)), dueSoon: sum(rows.map((r) => r.ap.dueSoon)), openCount: sum(rows.map((r) => r.ap.openCount)) };
+  const ar = { current: sum(rows.map((r) => r.ar.current)), d1_30: sum(rows.map((r) => r.ar.d1_30)), d31_60: sum(rows.map((r) => r.ar.d31_60)), d61_90: sum(rows.map((r) => r.ar.d61_90)), d90_plus: sum(rows.map((r) => r.ar.d90_plus)), total: sum(rows.map((r) => r.ar.total)) };
+  const g = (c: AccountCode) => sum(rows.map((r) => r.bal[c] ?? 0));
+  // Wallet money is the store group's: take it from the first store of each group only.
+  const dupLiab = sum(rows.filter((r) => !r.p.firstOfGroup).map((r) => r.p.books.walletLiabilities));
+  const dupRec = sum(rows.filter((r) => !r.p.firstOfGroup).map((r) => r.p.books.walletReceivables));
+  const closedShifts = rows.flatMap((r) => r.closed.map((x) => ({ ...x, storeName: r.p.name })));
+  const shiftDiffs = rows.flatMap((r) => r.diffs.map((x) => ({ ...x, storeName: r.p.name })));
+  const shiftVariance = sum(shiftDiffs.map((x) => (x.cash_variance ?? 0) + (x.mobile_variance ?? 0)));
 
-  const lateItems = receivableItems.filter((i) => i.daysLate > 0);
-  const closedShifts = shifts.filter((s) => s.closed_at && s.closed_at >= period.from && s.closed_at <= period.to);
-  const shiftDiffs = closedShifts.filter((s) => (s.cash_variance ?? 0) + (s.mobile_variance ?? 0) !== 0);
-  const shiftVariance = shiftDiffs.reduce((s, x) => s + (x.cash_variance ?? 0) + (x.mobile_variance ?? 0), 0);
-  const hospitalityLow = books.retail ? 0 : rawMaterials.filter((r) => r.stock > 0 && r.stock <= r.low_threshold).length;
-  const hospitalityOut = books.retail ? 0 : rawMaterials.filter((r) => r.stock <= 0).length;
-  // Waiting for a Lipa Namba payment. Pay-on-delivery orders are shown under what customers owe.
-  const unpaidOnline = orders.filter((o) => o.channel === "online" && o.payment_method === "lipa" && o.payment_status !== "paid" && !o.reversed && !o.is_reversal).length;
+  const alerts = useMemo(() => {
+    const rank = { danger: 0, warn: 1, info: 2 } as const;
+    return rows.flatMap((r) => financeAlerts({
+      overdueBills: r.ap.overdue, overdueBillCount: r.ap.overdueCount,
+      lateReceivables: sum(r.late.map((i) => i.amount)), lateReceivableCount: r.late.length,
+      lowStock: r.low, outOfStock: r.out, netProfit: r.m.netProfit, revenue: r.m.revenue,
+      shiftVariance: sum(r.diffs.map((x) => (x.cash_variance ?? 0) + (x.mobile_variance ?? 0))), shiftVarianceCount: r.diffs.length,
+      unpaidOnline: r.unpaidOnline, format: formatTZS,
+    }).map((a): Alert => ({
+      ...a, text: multi ? `${r.p.name}: ${a.text}` : a.text,
+      to: r.p.id === currentStoreId ? a.to : undefined, // the Open links lead to the store you are working in
+    }))).sort((a, b) => rank[a.level] - rank[b.level]);
+  }, [rows, multi, currentStoreId]);
 
-  const alerts = useMemo(() => financeAlerts({
-    overdueBills: ap.overdue, overdueBillCount: ap.overdueCount,
-    lateReceivables: lateItems.reduce((s, i) => s + i.amount, 0), lateReceivableCount: lateItems.length,
-    lowStock: books.retail ? books.retailBook.low : hospitalityLow, outOfStock: books.retail ? books.retailBook.out : hospitalityOut,
-    netProfit: m.netProfit, revenue: m.revenue, shiftVariance, shiftVarianceCount: shiftDiffs.length, unpaidOnline, format: formatTZS,
-  }), [ap, lateItems, books.retail, books.retailBook.low, books.retailBook.out, hospitalityLow, hospitalityOut, m.netProfit, m.revenue, shiftVariance, shiftDiffs.length, unpaidOnline]);
-
-  const exportCsv = () => downloadCsv(`finance-${period.key}-${new Date().toISOString().slice(0, 10)}.csv`, metricsCsv(m, `${store?.name ?? "Store"} · ${period.label}`));
+  const branchRows = rows.map((r) => ({ name: r.p.name, revenue: r.m.revenue, grossProfit: r.m.grossProfit, netProfit: r.m.netProfit, tickets: r.m.tickets, cashIn: r.m.cashIn, cashOut: r.m.cashOut }));
+  const scopeLabel = multi ? `${selectedIds.length} stores: ${rows.map((r) => r.p.name).join(", ")}` : (rows[0]?.p.name ?? "Store");
+  const exportCsv = () => downloadCsv(`finance-${period.key}-${new Date().toISOString().slice(0, 10)}.csv`, metricsCsv(m, `${scopeLabel} · ${period.label}`, multi ? branchRows : undefined));
 
   const prevLabel = prevPeriod?.label ?? "";
   const vsPrev = (now: number, key: (x: Metrics) => number) => <Delta now={now} before={pm ? key(pm) : null} label={prevLabel} />;
   const vatToPay = m.vatCollected - m.inputVat;
 
+  const owe = (v: number) => 0 - v; // liabilities are credit balances; 0 - 0 stays 0 (never "-0")
   const assets = [
     { name: "Cash on hand", value: g("1000") }, { name: "Bank and mobile money", value: g("1010") },
-    { name: "Owed by customers", value: g("1100") }, { name: "Stock at cost", value: g("1200") }, { name: "VAT you can claim back", value: g("1300") },
+    { name: "Owed by customers", value: g("1100") - dupRec }, { name: "Stock at cost", value: g("1200") }, { name: "VAT you can claim back", value: g("1300") },
   ];
   const owed = [
-    { name: "Customer wallet balances", value: owe("2000") }, { name: "Supplier bills", value: owe("2100") }, { name: "VAT owed to TRA", value: owe("2200") },
+    { name: "Customer wallet balances", value: owe(g("2000")) - dupLiab }, { name: "Supplier bills", value: owe(g("2100")) }, { name: "VAT owed to TRA", value: owe(g("2200")) },
   ];
-  const totalAssets = assets.reduce((s, a) => s + a.value, 0), totalOwed = owed.reduce((s, a) => s + a.value, 0);
+  const totalAssets = sum(assets.map((a) => a.value)), totalOwed = sum(owed.map((a) => a.value));
   const arColors = ["var(--ar1)", "var(--ar2)", "var(--ar3)", "var(--ar4)", "var(--ar5)"];
   const arMax = Math.max(...BUCKETS.map((b) => ar[b.key]), 1);
 
@@ -332,9 +408,9 @@ export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarg
     { name: "Cash", value: m.paid.cash }, { name: "Mobile money and bank", value: m.paid.mobile },
     { name: "Customer wallet", value: m.paid.wallet }, { name: "On credit (unpaid)", value: m.paid.credit },
   ].filter((r) => r.value > 0);
-  const payTotal = paymentRows.reduce((s, r) => s + r.value, 0);
+  const payTotal = sum(paymentRows.map((r) => r.value));
 
-  const costRows = [{ name: "Cost of goods sold", value: m.cogs }, ...m.opexParts.map((p) => ({ name: p.name, value: p.amount }))].filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
+  const costRows = [{ name: "Cost of goods sold", value: m.cogs }, ...m.opexParts.map((x) => ({ name: x.name, value: x.amount }))].filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
 
   const summary: { label: string; now: number; prev: number | null; bold?: boolean; hint?: string }[] = [
     { label: "Sales (without VAT)", now: m.revenue, prev: pm?.revenue ?? null },
@@ -344,14 +420,21 @@ export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarg
     { label: "Net profit", now: m.netProfit, prev: pm?.netProfit ?? null, bold: true },
   ];
 
+  const totals = {
+    revenue: sum(rows.map((r) => r.m.revenue)), grossProfit: sum(rows.map((r) => r.m.grossProfit)), netProfit: sum(rows.map((r) => r.m.netProfit)), tickets: sum(rows.map((r) => r.m.tickets)),
+    money: sum(rows.map((r) => (r.bal["1000"] ?? 0) + (r.bal["1010"] ?? 0))), owedToYou: sum(rows.map((r) => r.ar.total)), owedSuppliers: ap.owed,
+  };
+
   return (
     <div className="fin-viz space-y-5">
+      {financeStores.length > 1 && <StorePicker stores={financeStores} selected={selectedIds} activeId={currentStoreId} onPick={setPicked} />}
       <PeriodPicker value={periodKey} onChange={setPeriodKey} onExport={exportCsv} />
       <p className="-mt-2 text-xs text-[var(--ink2)]">
-        {store?.name ? `${store.name} · ` : ""}{period.label}{prevPeriod ? ` · compared with ${prevPeriod.label.toLowerCase()}` : ""}. Sales are without VAT; refunds are taken off.
+        {scopeLabel} · {period.label}{prevPeriod ? ` · compared with ${prevPeriod.label.toLowerCase()}` : ""}. Sales are without VAT; refunds are taken off.
+        {multi ? " Stores are added together." : ""}
       </p>
 
-      <Alerts alerts={alerts} onOpen={onOpen} inventoryTab={books.retail ? "menu" : "raw"} />
+      <Alerts alerts={alerts} onOpen={onOpen} inventoryTab={rows[0]?.p.books.retail ? "menu" : "raw"} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile wide label="Sales" value={formatTZS(m.revenue)} hint={m.vatCollected ? `${formatTZS(m.salesIncVat)} with VAT` : undefined}>{vsPrev(m.revenue, (x) => x.revenue)}</Tile>
@@ -362,6 +445,52 @@ export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarg
         <Tile label="Average order" value={formatTZS(m.avgTicket)}>{vsPrev(m.avgTicket, (x) => x.avgTicket)}</Tile>
         {(m.vatCollected !== 0 || m.inputVat !== 0) && <Tile label="VAT to pay TRA" value={formatTZS(vatToPay)} hint={`Collected ${compact(m.vatCollected)} · Claimable ${compact(m.inputVat)}`} />}
       </div>
+
+      {multi && (
+        <Card title="Stores side by side" note={`${period.label}. Money and debts are as they stand right now.`}>
+          <div className="mb-4">
+            <Ranked rows={rows.map((r) => ({ name: r.p.name, value: Math.max(0, r.m.revenue) }))} of={Math.max(0, totals.revenue) || undefined} empty="No sales in this period." />
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="text-xs text-[var(--ink2)]">
+                <tr>
+                  <th scope="col" className="py-2 text-left font-semibold">Store</th>
+                  {["Sales", "Gross profit", "Margin", "Net profit", "Orders", "Cash and bank", "Owed to you", "You owe suppliers"].map((h) => <th key={h} scope="col" className="whitespace-nowrap py-2 pl-3 text-right font-semibold">{h}</th>)}
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {rows.map((r) => (
+                  <tr key={r.p.id}>
+                    <th scope="row" className="py-2 pr-3 text-left font-medium">{r.p.name}</th>
+                    <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS(r.m.revenue)}</td>
+                    <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS(r.m.grossProfit)}</td>
+                    <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{r.m.marginPct === null ? "–" : `${r.m.marginPct}%`}</td>
+                    <td className="whitespace-nowrap py-2 pl-3 text-right font-mono" style={r.m.netProfit < 0 ? { color: "var(--bad)" } : undefined}>{formatTZS(r.m.netProfit)}</td>
+                    <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{r.m.tickets}</td>
+                    <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS((r.bal["1000"] ?? 0) + (r.bal["1010"] ?? 0))}</td>
+                    <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS(r.ar.total)}</td>
+                    <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS(r.ap.owed)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 font-bold">
+                  <th scope="row" className="py-2 pr-3 text-left">All together</th>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS(totals.revenue)}</td>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS(totals.grossProfit)}</td>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{m.marginPct === null ? "–" : `${m.marginPct}%`}</td>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS(totals.netProfit)}</td>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{totals.tickets}</td>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS(totals.money)}</td>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS(ar.total)}</td>
+                  <td className="whitespace-nowrap py-2 pl-3 text-right font-mono">{formatTZS(totals.owedSuppliers)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </Card>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <TrendChart buckets={m.buckets} unit={m.bucketUnit} />
@@ -379,11 +508,11 @@ export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarg
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Top items" note="By sales value at shelf price, refunds taken off.">
-          <Ranked rows={m.topItems.map((i) => ({ name: i.name, value: i.value, sub: `${Math.round(i.qty * 100) / 100} sold` }))} empty="No items sold in this period." />
+        <Card title="Top items" note={`By sales value at shelf price, refunds taken off.${multi ? " Same names are added together." : ""}`}>
+          <Ranked rows={m.topItems.slice(0, 8).map((i) => ({ name: i.name, value: i.value, sub: `${Math.round(i.qty * 100) / 100} sold` }))} empty="No items sold in this period." />
         </Card>
         <Card title="Sales by category" note="At shelf price.">
-          <Ranked rows={m.categories.slice(0, 8)} of={m.categories.reduce((s, c) => s + c.value, 0)} empty="No sales in this period." />
+          <Ranked rows={m.categories.slice(0, 8)} of={sum(m.categories.map((c) => c.value))} empty="No sales in this period." />
         </Card>
       </div>
 
@@ -410,7 +539,7 @@ export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarg
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="What you own and owe" note="Right now, from the books. Same figures as Books and Balance Sheet.">
+        <Card title="What you own and owe" note={`Right now, from the books.${multi ? " Stores added together; customer wallets counted once per store group." : " Same figures as Books and Balance Sheet."}`}>
           <div className="grid gap-5 sm:grid-cols-2">
             <div>
               <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--ink2)]">You own</div>
@@ -427,10 +556,10 @@ export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarg
             <span className="text-sm font-semibold">Net position</span>
             <span className="font-mono text-lg font-bold">{formatTZS(totalAssets - totalOwed)}</span>
           </div>
-          <p className="mt-2 text-xs text-[var(--ink2)]">Cash drawer {formatTZS(cash)} · bank and mobile money {formatTZS(bank)} on the Treasury screen.</p>
+          {!multi && <p className="mt-2 text-xs text-[var(--ink2)]">Cash drawer {formatTZS(g("1000"))} · bank and mobile money {formatTZS(g("1010"))} on the Treasury screen.</p>}
         </Card>
 
-        <Card title="Owed by customers" note="By how late it is." action={<button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={() => onOpen("receivables")}>Open</button>}>
+        <Card title="Owed by customers" note="By how late it is." action={onlyActive ? <button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={() => onOpen("receivables")}>Open</button> : undefined}>
           {ar.total <= 0 ? <Empty text="Customers owe nothing right now." /> : (
             <ul className="space-y-2.5">
               {BUCKETS.map((b, i) => (
@@ -446,7 +575,7 @@ export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarg
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Supplier bills" action={<button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={() => onOpen("payables")}>Open</button>}>
+        <Card title="Supplier bills" action={onlyActive ? <button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={() => onOpen("payables")}>Open</button> : undefined}>
           {ap.openCount === 0 ? <Empty text="No unpaid supplier bills." /> : (
             <ul className="space-y-1.5 text-sm">
               <li className="flex justify-between"><span>Total owed ({ap.openCount} bill{ap.openCount === 1 ? "" : "s"})</span><span className="font-mono font-semibold">{formatTZS(ap.owed)}</span></li>
@@ -460,8 +589,8 @@ export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarg
             <>
               <p className="mb-2 text-sm">{shiftDiffs.length} shift{shiftDiffs.length === 1 ? "" : "s"} with a difference, net <span className="font-mono font-semibold" style={shiftVariance < 0 ? { color: "var(--bad)" } : undefined}>{formatTZS(shiftVariance)}</span>.</p>
               <ul className="divide-y text-sm">
-                {shiftDiffs.slice(0, 5).map((s) => (
-                  <li key={s.id} className="flex justify-between gap-2 py-1.5"><span className="truncate">{s.cashier_name} · {new Date(s.closed_at!).toLocaleDateString()}</span><span className="font-mono">{formatTZS((s.cash_variance ?? 0) + (s.mobile_variance ?? 0))}</span></li>
+                {shiftDiffs.slice(0, 5).map((x) => (
+                  <li key={x.id} className="flex justify-between gap-2 py-1.5"><span className="truncate">{multi ? `${x.storeName} · ` : ""}{x.cashier_name} · {new Date(x.closed_at!).toLocaleDateString()}</span><span className="font-mono">{formatTZS((x.cash_variance ?? 0) + (x.mobile_variance ?? 0))}</span></li>
                 ))}
               </ul>
             </>

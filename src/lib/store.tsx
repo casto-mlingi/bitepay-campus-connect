@@ -1,5 +1,6 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
 import { storeFeatures } from "./store-modules";
+import { createMemo, type BranchData } from "./store-finance";
 import { saleTax, orderTaxFields, validTaxCode, type TaxCode, type TaxSettings } from "./vat";
 import { riderCash, outstanding as orderOutstanding, type RiderHandover, type OnlinePayment, type GeoPoint } from "./delivery";
 import { placeOnlineOrderFn, placeMenuOrderFn, confirmCustomQuoteFn } from "./online-order.functions";
@@ -798,6 +799,12 @@ type Ctx = {
   hasOwner: boolean;
   myStores: Store[]; // every store the signed-in staff member belongs to
   myRoleAt: (storeId: string) => StaffRole | null;
+  /**
+   * One store's records for the finance screens (null when unknown). The signed-in staff member's current store is always
+   * available; any other store only when they are its supervisor or owner. Arrays keep the same identity until their
+   * source changes, so memoised finance maths does not rerun on unrelated updates.
+   */
+  branchData: (storeId: string | null) => BranchData | null;
   switchStore: (storeId: string) => Ok | Fail;
   createStore: (input: {
     store: Omit<Store, "id" | "created_at" | "subscription" | "owner_user_id">;
@@ -1794,6 +1801,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [scopedBatches]);
   const potTotalsNow = useMemo(() => currentStoreId ? potTotals(cookedCommodityBatches, cookedCommodityUsages, currentStoreId) : null, [cookedCommodityBatches, cookedCommodityUsages, currentStoreId]);
 
+  // ---- Per-store finance records (Dashboard, several-stores view) --------------------------------------------
+  const branchMemo = useRef(createMemo()).current;
+  const branchData = useCallback((storeId: string | null): BranchData | null => {
+    if (!storeId || !rawUser || rawUser.role !== "staff") return null;
+    const st = stores.find((x) => x.id === storeId);
+    if (!st) return null;
+    if (storeId !== currentStoreId) {
+      const rank = roleRank[roleAt(rawUser, storeId) ?? "kitchen"];
+      if (!roleAt(rawUser, storeId) || rank < roleRank.supervisor) return null;
+    }
+    const k = (f: string) => `${storeId}:${f}`;
+    const orgId = orgIdOf(st);
+    const siblings = new Set(canteensInOrg(orgId).map((c) => c.id));
+    const treasury = treasuries[storeId] ?? { cash: 0, bank: 0 };
+    const storeOrders = branchMemo(k("orders"), [orders], () => orders.filter((o) => o.store_id === storeId));
+    const out: BranchData = {
+      store: st, orgId, orders: storeOrders,
+      purchases: branchMemo(k("purchases"), [purchases], () => purchases.filter((x) => x.store_id === storeId)),
+      expenses: branchMemo(k("expenses"), [expenses], () => expenses.filter((x) => x.store_id === storeId)),
+      products: branchMemo(k("products"), [products], () => products.filter((x) => x.store_id === storeId && !x.archived_at)),
+      rawMaterials: branchMemo(k("raw"), [rawMaterials], () => rawMaterials.filter((x) => x.store_id === storeId)),
+      batches: branchMemo(k("batches"), [batches], () => batches.filter((x) => x.store_id === storeId)),
+      cookedCommodityBatches: branchMemo(k("cpb"), [cookedCommodityBatches], () => cookedCommodityBatches.filter((x) => x.store_id === storeId)),
+      cookedCommodityUsages: branchMemo(k("cpu"), [cookedCommodityUsages], () => cookedCommodityUsages.filter((x) => x.store_id === storeId)),
+      vendorPayments: branchMemo(k("vpay"), [vendorPayments], () => vendorPayments.filter((x) => x.store_id === storeId)),
+      fundTransfers: branchMemo(k("xfer"), [fundTransfers], () => fundTransfers.filter((x) => x.store_id === storeId)),
+      transactions: branchMemo(k("tx"), [transactions], () => transactions.filter((x) => x.store_id === storeId)),
+      shifts: branchMemo(k("shifts"), [shifts], () => shifts.filter((x) => x.store_id === storeId)),
+      cash: treasury.cash, bank: treasury.bank,
+      customers: branchMemo(k("customers"), [profiles, transactions, stores], () => profiles
+        .filter((p) => p.role === "customer" && (siblings.has(p.store_id ?? "") || p.store_id === orgId))
+        .map((p) => ({ ...p, wallet_balance: walletFor(p, storeId) }))),
+      receivableOrders: branchMemo(k("ar"), [storeOrders], () => storeOrders
+        .filter((o) => o.payment_status === "unpaid" && !o.closed_out && !o.is_reversal)
+        .map((o) => ({ ...o, outstanding: Math.max(0, o.total_amount - (o.amount_paid ?? 0)) }))),
+      openBills: branchMemo(k("tabs"), [openBills], () => openBills.filter((b) => b.store_id === storeId && b.status === "open")),
+      payLater: branchMemo(k("paylater"), [payLaterRequests], () => payLaterRequests.filter((r) => r.store_id === storeId)),
+    };
+    // Same object while nothing in it changed, so results cached on it stay valid.
+    return branchMemo(k("obj"), Object.values(out), () => out);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, profiles, openBills, payLaterRequests]);
+
   const value: Ctx = useMemo(() => ({
     currentUser, sessionReady, profiles: scopedProfiles.map((p) => p.role === "customer" ? { ...p, wallet_balance: walletFor(p, currentStoreId) } : p), allProfiles: profiles, products: scopedProducts, archivedProducts,
     adminData: {
@@ -1893,6 +1943,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     myStores,
     myRoleAt: (storeId) => (rawUser ? roleAt(rawUser, storeId) : null),
+    branchData,
     switchStore(storeId) {
       if (!rawUser || rawUser.role !== "staff") return { ok: false, reason: "Staff only" };
       const target = stores.find((s) => s.id === storeId);
@@ -4222,7 +4273,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow]);
+  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is

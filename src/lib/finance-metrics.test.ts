@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildLedger, balances } from "./accounting";
-import { financeMetrics, presetPeriod, previousPeriod, pctChange, financeAlerts, metricsCsv, type MetricsInput } from "./finance-metrics";
+import { financeMetrics, firstActivity, bucketUnitFor, mergeMetrics, presetPeriod, previousPeriod, pctChange, financeAlerts, metricsCsv, type MetricsInput } from "./finance-metrics";
 
 const D = (y: number, m: number, d: number, h = 10) => new Date(y, m - 1, d, h).getTime();
 const NOW = D(2026, 12, 20, 12);
@@ -122,4 +122,58 @@ test("alerts list only what needs attention; CSV is quoted", () => {
   const csv = metricsCsv(financeMetrics(base(), presetPeriod("month", NOW)), 'This "month"');
   assert.match(csv, /^"Finance summary","This ""month"""/);
   assert.match(csv, /"Net profit","5000"/);
+});
+
+const storeOf = (tag: string, scale: number): MetricsInput => {
+  const orders = [
+    sale(`${tag}1`, D(2026, 12, 19, 14), 1000 * scale, { items: [{ product_id: `${tag}-m`, name: "Milk", price: 1000 * scale, qty: 1 }] }),
+    sale(`${tag}2`, D(2026, 12, 20, 8), 2500 * scale, { vat_amount: 381, items: [{ product_id: `${tag}-r`, name: "Rice", price: 2500 * scale, qty: 2 }] }),
+    sale(`${tag}3`, D(2026, 10, 3, 18), 4000 * scale, { items: [{ product_id: `${tag}-m`, name: "milk ", price: 4000 * scale, qty: 4 }] }),
+  ];
+  const costEntries = orders.map((o) => ({ id: o.id, date: o.created_at, amount: Math.round(o.total_amount * 0.6) }));
+  const expenses = [{ id: `${tag}e`, date: D(2026, 12, 20), category: "Rent", amount: 700 * scale, payment_method: "cash" as const, description: "" }];
+  const ledger = buildLedger({ orders: orders as never, purchases: [], expenses, cogs: 0, costEntries, cash: 0, bank: 0, walletLiabilities: 0, inventoryValue: 0 });
+  return { orders: orders as never, costEntries, wasteEntries: [], expenses, purchases: [], products: [{ id: `${tag}-m`, category: "Dairy" }, { id: `${tag}-r`, category: "Grocery" }], ledger };
+};
+
+test("stores added together equal one store holding all their records", () => {
+  const A = storeOf("a", 1), B = storeOf("b", 3);
+  const both: MetricsInput = {
+    orders: [...A.orders, ...B.orders], costEntries: [...A.costEntries, ...B.costEntries], wasteEntries: [], expenses: [...A.expenses, ...B.expenses],
+    purchases: [], products: [...A.products, ...B.products], ledger: [...A.ledger, ...B.ledger],
+  };
+  for (const key of ["7d", "30d", "month", "year", "all"] as const) {
+    const period = presetPeriod(key, NOW);
+    const first = Math.min(firstActivity(A), firstActivity(B));
+    const unit = bucketUnitFor(period, first);
+    const merged = mergeMetrics([financeMetrics(A, period, unit, first), financeMetrics(B, period, unit, first)]);
+    const one = financeMetrics(both, period);
+    for (const f of ["revenue", "vatCollected", "salesIncVat", "refunds", "cogs", "grossProfit", "marginPct", "opex", "netProfit", "tickets", "avgTicket", "cashIn", "cashOut", "bucketUnit"] as const) {
+      assert.equal(merged[f], one[f], `${key}: ${f}`);
+    }
+    assert.deepEqual(merged.paid, one.paid, `${key}: paid`);
+    assert.deepEqual(merged.hourly, one.hourly, `${key}: hourly`);
+    assert.deepEqual(merged.buckets, one.buckets, `${key}: buckets`);
+    assert.deepEqual(merged.opexParts, one.opexParts, `${key}: opex parts`);
+    assert.deepEqual(merged.categories, one.categories, `${key}: categories`);
+    // Items are matched by name across stores ("Milk" and "milk " are the same item).
+    const byName = (items: { name: string; qty: number; value: number }[]) => {
+      const m = new Map<string, [number, number]>();
+      for (const i of items) { const k = i.name.trim().toLowerCase(), x = m.get(k) ?? [0, 0]; m.set(k, [x[0] + i.qty, x[1] + i.value]); }
+      return [...m].map(([k, [q, v]]) => [k, q, v]).sort();
+    };
+    assert.deepEqual(byName(merged.topItems), byName(one.topItems), `${key}: top items`);
+  }
+});
+
+test("one store passes through merge unchanged; the branch CSV lists each store", () => {
+  const m = financeMetrics(storeOf("a", 1), presetPeriod("30d", NOW));
+  assert.equal(mergeMetrics([m]), m);
+  const csv = metricsCsv(m, "Both stores", [
+    { name: "Kariakoo", revenue: 100, grossProfit: 40, netProfit: 30, tickets: 2, cashIn: 90, cashOut: 10 },
+    { name: "Mikocheni, \"Main\"", revenue: 300, grossProfit: 120, netProfit: 90, tickets: 5, cashIn: 280, cashOut: 20 },
+  ]);
+  assert.match(csv, /"By store","Sales","Gross profit","Net profit","Orders","Money in","Money out"/);
+  assert.match(csv, /"Mikocheni, ""Main""","300","120","90","5","280","20"/);
+  assert.doesNotMatch(metricsCsv(m, "One store", [{ name: "Only", revenue: 1, grossProfit: 1, netProfit: 1, tickets: 1, cashIn: 1, cashOut: 1 }]), /By store/);
 });
