@@ -31,3 +31,22 @@ it("buying on credit records a payable, and paying it clears the payable from ca
   assert.equal(b["1000"], -40000);
   assert.ok(trialBalance(entries).balanced);
 });
+
+import { payableTotals } from "./payables";
+it("payable totals: owed, overdue and due-soon, with credit notes and payments taken off", () => {
+  const D = 86_400_000;
+  const bills = [
+    { id: "b1", total_cost: 1000, on_credit: true, date: 0, due_date: 5 * D },                       // overdue at day 9
+    { id: "b2", total_cost: 2000, on_credit: true, date: 0, due_date: 10 * D },                      // due soon (within 3 days)
+    { id: "b3", total_cost: 500, on_credit: true, date: 0, due_date: 30 * D },                       // not yet due
+    { id: "c1", total_cost: -200, on_credit: true, date: 1, credit_for: "b1" },                      // credit note on b1
+    { id: "p1", total_cost: 300, on_credit: false, date: 0 },                                        // cash purchase: not a bill
+  ];
+  const pays = [{ id: "x", store_id: "s", vendor_id: "v", purchase_id: "b2", amount: 500, method: "cash" as const, created_at: 1 }];
+  const t = payableTotals(bills as never, pays, 9 * D);
+  assert.equal(t.owed, 800 + 1500 + 500);
+  assert.equal(t.overdue, 800);
+  assert.equal(t.overdueCount, 1);
+  assert.equal(t.dueSoon, 1500);
+  assert.equal(t.openCount, 3);
+});

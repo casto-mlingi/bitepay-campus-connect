@@ -82,3 +82,17 @@ html { -webkit-text-size-adjust: 100%; }
 @media (max-width: 767px) {
   input, select, textarea { font-size: 16px !important; }
 }
+
+/* Finance dashboard chart colours: fixed slot order (blue, orange, aqua), validated for light and dark surfaces.
+   Text never takes a series colour; the swatch next to it carries identity. */
+.fin-viz {
+  --v1: #257de0; --v2: #f47230; --v3: #00b894;
+  --grid: #e7e7e7; --axis: #c2c2c2; --ink2: #666666;
+  --good: #006c10; --bad: #dc3c3d;
+  --ar1: #84b9f3; --ar2: #519ced; --ar3: #338ced; --ar4: #2370cd; --ar5: #1757ac;
+}
+.dark .fin-viz {
+  --v1: #338ced; --v2: #e76624; --v3: #00a888;
+  --grid: #303030; --axis: #474747; --ink2: #9c9c9c;
+  --good: #53c556; --bad: #dc3c3d;
+}
