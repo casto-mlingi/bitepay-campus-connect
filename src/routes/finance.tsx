@@ -1,20 +1,20 @@
 import { VatReportPanel } from "@/components/vat-report";
-import { hospitalityCosting } from "@/lib/hospitality-costing";
-import { storeFeatures } from "@/lib/store-modules";
 import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { toPieces, packSize } from "@/lib/pack-units";
 import { isRetail } from "@/lib/business-rules";
-import { retailStockMap, retailUnitCost, retailUnitCostMap } from "@/lib/retail-stock";
+import { retailUnitCostMap } from "@/lib/retail-stock";
 import { DEFAULT_RETAIL_MARKUP, suggestSellingPrice, costChangePercent, marginPercent, voucherTotal } from "@/lib/costing-rules";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
   Wallet, Banknote, Package, Users, TrendingUp, TrendingDown,
   ShoppingCart, Receipt, FileBarChart, Plus, Trash2, ArrowDownRight, ArrowUpRight, ArrowLeftRight, X, BookOpen, Smartphone, Truck, HandCoins,
 } from "lucide-react";
 import { useStore, formatTZS, type PaymentMethod, type ExpenseCategory } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
+import { useFinanceBooks } from "@/lib/use-finance-books";
+import { IncomeStatement } from "@/components/income-statement";
 import { PayablesPanel } from "@/components/payables-panel";
 import { ReceivablesPanel } from "@/components/receivables-panel";
 import { SafeCustodyPanel } from "@/components/safe-custody-panel";
@@ -36,23 +36,24 @@ export const Route = createFileRoute("/finance")({
 
 type Section = "overview" | "operations" | "reports";
 const FINANCE_SECTIONS: Record<Section, { value: Tab; label: string }[]> = {
-  overview: [{ value: "treasury", label: "Treasury" }, { value: "receivables", label: "Customer Balances" }, { value: "payables", label: "Suppliers & Bills" }, { value: "safe", label: "Safe & Owner Handover" }],
+  overview: [{ value: "dashboard", label: "Dashboard" }, { value: "treasury", label: "Treasury" }, { value: "receivables", label: "Customer Balances" }, { value: "payables", label: "Suppliers & Bills" }, { value: "safe", label: "Safe & Owner Handover" }],
   operations: [{ value: "procurement", label: "Record Purchase / Bill" }, { value: "expenses", label: "Operating Expenses" }],
   reports: [{ value: "vat", label: "VAT report" }, { value: "pnl", label: "Income Statement" }, { value: "journal", label: "Daily Journal" }, { value: "books", label: "Books & Balance Sheet" }],
 };
-type Tab = "vat" | "safe" | "treasury" | "receivables" | "payables" | "procurement" | "expenses" | "pnl" | "journal" | "books";
+type Tab = "dashboard" | "vat" | "safe" | "treasury" | "receivables" | "payables" | "procurement" | "expenses" | "pnl" | "journal" | "books";
+
+// Charts are loaded only when the Dashboard opens, so the rest of Finance stays light.
+const FinanceDashboard = lazy(() => import("@/components/finance-dashboard"));
 
 function FinancePage() {
   const {
-    currentUser, sessionReady, cash, bank, rawMaterials, batches, profiles, orders, purchases, expenses,
-    recordPurchase, recordExpense, hasStaffRole, vendorPayments, transactions, fundTransfers, products, store, cookedCommodityBatches, cookedCommodityUsages,
+    currentUser, sessionReady, cash, bank, orders, purchases, expenses,
+    recordPurchase, recordExpense, hasStaffRole, vendorPayments, transactions, fundTransfers,
   } = useStore();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<Tab>("treasury");
+  const [tab, setTab] = useState<Tab>("dashboard");
   const [section, setSection] = useState<Section>("overview");
   useEffect(() => { if (window.location.hash === "#vat") { setSection("reports"); setTab("vat"); } }, []);
-  const hospitality = useMemo(() => hospitalityCosting(orders, batches, cookedCommodityBatches, cookedCommodityUsages), [orders, batches, cookedCommodityBatches, cookedCommodityUsages]);
-
   useEffect(() => {
     if (!sessionReady) return;
     if (!currentUser) navigate({ to: "/" });
@@ -60,35 +61,16 @@ function FinancePage() {
     else if (!hasStaffRole("supervisor")) navigate({ to: "/staff" });
   }, [sessionReady, currentUser, navigate, hasStaffRole]);
 
-  const rawInventoryValue = useMemo(
-    () => rawMaterials.reduce((s, r) => s + r.stock * r.avg_cost, 0),
-    [rawMaterials]
-  );
-  const finishedGoodsValue = useMemo(
-    () => hospitality.inventoryValue,
-    [hospitality.inventoryValue]
-  );
-  const retail = isRetail(store?.business_type);
-  const features = storeFeatures(store);
-  const retailInventoryValue = useMemo(() => {
-    if (!retail) return 0;
-    const stock = retailStockMap(products, purchases, orders), cost = retailUnitCostMap(products, purchases);
-    return products.reduce((n, p) => n + (stock.get(p.id) ?? 0) * (cost.get(p.id) ?? 0), 0);
-  }, [retail, products, purchases, orders]);
-  const totalInventoryValue = rawInventoryValue + finishedGoodsValue + (retail ? retailInventoryValue : 0);
-  const walletLiabilities = useMemo(
-    () => profiles.filter((p) => p.role === "customer").reduce((s, p) => s + Math.max(0, p.wallet_balance), 0),
-    [profiles]
-  );
+  const {
+    hospitality, retail, features, rawInventoryValue, finishedGoodsValue, totalInventoryValue, walletLiabilities, walletReceivables,
+    grossRevenue, wasteEntries, costEntries, cogs, opex, netProfit, retailBook,
+  } = useFinanceBooks();
 
-  // Revenue excludes the VAT charged on sales (owed to TRA).
-  const grossRevenue = orders.reduce((s, o) => s + o.total_amount - (o.vat_amount ?? 0), 0);
-  const wasteEntries = retail ? [] : hospitality.wasteEntries;
-  const costEntries = retail ? orders.map((o) => ({ id: o.id, date: o.created_at, amount: o.cost_amount ?? Math.round(o.items.reduce((sum, i) => { const p = products.find((p) => p.id === i.product_id); return sum + (p ? retailUnitCost(p, purchases) * i.qty : 0); }, 0)) })) : hospitality.entries;
-  const cogs = retail ? costEntries.reduce((sum, e) => sum + e.amount, 0) : hospitality.cogs;
-  const grossProfit = grossRevenue - cogs;
-  const opex = expenses.reduce((s, e) => s + e.amount, 0) + wasteEntries.reduce((s, e) => s + e.amount, 0) + orders.reduce((s, o) => s + (o.loyalty_earned ?? 0), 0);
-  const netProfit = grossProfit - opex;
+  const openTab = (to: "payables" | "receivables" | "expenses") => {
+    setSection(to === "expenses" ? "operations" : "overview");
+    setTab(to);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   if (!currentUser || currentUser.role !== "staff" || !hasStaffRole("supervisor")) return null;
 
@@ -117,12 +99,17 @@ function FinancePage() {
       </div>
       {!retail && hospitality.uncostedQuantity > 0 && <p role="status" className="mb-4 border-l-2 border-destructive pl-3 text-sm text-muted-foreground">Cost history is incomplete for {hospitality.uncostedQuantity} sold or refunded units. Profit includes recorded costs only.</p>}
 
+      {tab === "dashboard" && (
+        <Suspense fallback={<p className="py-10 text-center text-sm text-muted-foreground">Loading the dashboard…</p>}>
+          <FinanceDashboard onOpen={openTab} />
+        </Suspense>
+      )}
       {tab === "treasury" && (
         <Treasury
           cash={cash} bank={bank} totalInventoryValue={totalInventoryValue}
           rawInventoryValue={rawInventoryValue} finishedGoodsValue={finishedGoodsValue}
           walletLiabilities={walletLiabilities} netProfit={netProfit}
-          grossRevenue={grossRevenue} cogs={cogs} opex={opex}
+          grossRevenue={grossRevenue} cogs={cogs} opex={opex} onDashboard={() => setTab("dashboard")}
         />
       )}
       {tab === "vat" && <VatReportPanel />}
@@ -134,7 +121,7 @@ function FinancePage() {
       {tab === "journal" && <Journal
         orders={orders} purchases={purchases} vendorPayments={vendorPayments} expenses={expenses} cogs={cogs} costEntries={costEntries} wasteEntries={wasteEntries}
         cash={cash} bank={bank} walletLiabilities={walletLiabilities} inventoryValue={totalInventoryValue}
-        walletReceivables={profiles.filter((p) => p.role === "customer").reduce((sum, p) => sum + Math.max(0, -p.wallet_balance), 0)}
+        walletReceivables={walletReceivables}
         walletPayouts={transactions.filter((t) => t.wallet_payout)} walletTopups={transactions.filter((t) => t.type === "topup")} fundTransfers={fundTransfers}
       />}
       {tab === "books" && !features.fullAccounting && <p className="mb-4 border-y py-3 text-sm text-muted-foreground">Full accounting is included in Business Pro. Existing financial records remain readable below.</p>}
@@ -142,16 +129,13 @@ function FinancePage() {
         <Books
           orders={orders} purchases={purchases} vendorPayments={vendorPayments} expenses={expenses} cogs={cogs} costEntries={costEntries} wasteEntries={wasteEntries}
           cash={cash} bank={bank} walletLiabilities={walletLiabilities} inventoryValue={totalInventoryValue}
-          walletReceivables={profiles.filter((p) => p.role === "customer").reduce((s, p) => s + Math.max(0, -p.wallet_balance), 0)}
+          walletReceivables={walletReceivables}
           walletPayouts={transactions.filter((t) => t.wallet_payout)}
           walletTopups={transactions.filter((t) => t.type === "topup")} fundTransfers={fundTransfers}
         />
       )}
       {tab === "pnl" && (
-        <IncomeStatement
-          grossRevenue={grossRevenue} cogs={cogs} grossProfit={grossProfit}
-          opex={opex} netProfit={netProfit} purchases={purchases} expenses={expenses}
-        />
+        <IncomeStatement costEntries={costEntries} wasteEntries={wasteEntries} />
       )}
     </StaffShell>
   );
@@ -212,10 +196,10 @@ function Journal(props: Parameters<typeof buildLedger>[0]) {
 
 function Treasury({
   cash, bank, totalInventoryValue, rawInventoryValue, finishedGoodsValue, walletLiabilities,
-  netProfit, grossRevenue, cogs, opex,
+  netProfit, grossRevenue, cogs, opex, onDashboard,
 }: {
   cash: number; bank: number; totalInventoryValue: number; rawInventoryValue: number; finishedGoodsValue: number;
-  walletLiabilities: number; netProfit: number; grossRevenue: number; cogs: number; opex: number;
+  walletLiabilities: number; netProfit: number; grossRevenue: number; cogs: number; opex: number; onDashboard: () => void;
 }) {
   const { transferFunds } = useStore();
   const totalAssets = cash + bank + totalInventoryValue;
@@ -286,7 +270,8 @@ function Treasury({
 
       <div className="grid lg:grid-cols-2 gap-4">
         <div className="bg-surface border rounded-2xl p-5">
-          <h2 className="font-bold mb-4 flex items-center gap-2"><FileBarChart className="w-5 h-5 text-primary" /> Cash-Flow Snapshot</h2>
+          <h2 className="font-bold mb-4 flex items-center gap-2"><FileBarChart className="w-5 h-5 text-primary" /> Profit So Far (all time)</h2>
+          <p className="-mt-2 mb-3 text-xs text-muted-foreground">Everything since the store started, without VAT. This is profit, not cash. <button type="button" onClick={onDashboard} className="font-semibold text-primary hover:underline">Open the Dashboard</button> for any period and for money in and out.</p>
           <ul className="space-y-3 text-sm">
             <Row label="Gross Sales Revenue" value={formatTZS(grossRevenue)} tone="success" icon={<ArrowUpRight className="w-4 h-4" />} />
             <Row label="Cost of Goods Sold" value={`− ${formatTZS(cogs)}`} tone="danger" icon={<ArrowDownRight className="w-4 h-4" />} />
@@ -314,9 +299,10 @@ function Treasury({
               <span>− {formatTZS(walletLiabilities)}</span>
             </div>
             <div className="flex justify-between font-bold text-sm">
-              <span>Net Equity</span>
+              <span>Cash and stock, less wallets</span>
               <span>{formatTZS(totalAssets - walletLiabilities)}</span>
             </div>
+            <p className="text-xs text-muted-foreground">Leaves out what customers owe you, supplier bills and VAT. The full picture is in Books &amp; Balance Sheet and on the Dashboard.</p>
           </div>
         </div>
       </div>
@@ -751,69 +737,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <div className="text-muted-foreground mb-1 font-medium">{label}</div>
       {children}
     </label>
-  );
-}
-
-function IncomeStatement({
-  grossRevenue, cogs, grossProfit, opex, netProfit, purchases, expenses,
-}: {
-  grossRevenue: number; cogs: number; grossProfit: number; opex: number; netProfit: number;
-  purchases: ReturnType<typeof useStore>["purchases"];
-  expenses: ReturnType<typeof useStore>["expenses"];
-}) {
-  const margin = grossRevenue > 0 ? Math.round((netProfit / grossRevenue) * 100) : 0;
-
-  return (
-    <div className="grid lg:grid-cols-3 gap-4">
-      <div className="lg:col-span-2 bg-surface border rounded-2xl p-6">
-        <h2 className="font-bold text-lg flex items-center gap-2 mb-1"><FileBarChart className="w-5 h-5 text-primary" /> Profit & Loss Statement</h2>
-        <p className="text-xs text-muted-foreground mb-5">All-time summary of revenue and expenses.</p>
-
-        <table className="w-full text-sm">
-          <tbody>
-            <PLRow label="Gross Revenue" note="Recorded sales, net of refunds" value={formatTZS(grossRevenue)} tone="success" bold />
-            <PLRow label="Less: Cost of Goods Sold" note="Cost of sold units, net of refunds" value={`(${formatTZS(cogs)})`} tone="danger" />
-            <tr className="border-t"><td className="py-3 font-bold">Gross Profit</td><td /><td className={`py-3 text-right font-bold ${grossProfit >= 0 ? "text-emerald-600" : "text-red-500"}`}>{formatTZS(grossProfit)}</td></tr>
-            <PLRow label="Less: Operational Expenses" note="Labor, utilities, transport, maintenance" value={`(${formatTZS(opex)})`} tone="danger" />
-            <tr className="border-t-2 border-foreground">
-              <td className="py-4 font-black text-base">Net Profit</td>
-              <td />
-              <td className={`py-4 text-right font-black text-base ${netProfit >= 0 ? "text-emerald-600" : "text-red-500"}`}>{formatTZS(netProfit)}</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <div className="mt-5 grid grid-cols-3 gap-3 text-center">
-          <Kpi label="Revenue" value={formatTZS(grossRevenue)} />
-          <Kpi label="Net Margin" value={`${margin}%`} tone={netProfit >= 0 ? "success" : "danger"} />
-          <Kpi label="OpEx Ratio" value={`${grossRevenue > 0 ? Math.round((opex / grossRevenue) * 100) : 0}%`} />
-        </div>
-      </div>
-
-      <div className="bg-surface border rounded-2xl p-5">
-        <h3 className="font-bold mb-3">Ledger Notes</h3>
-        <ul className="text-xs text-muted-foreground space-y-2">
-          <li>• Purchases move value from <b>Cash</b> to <b>Inventory</b> — Net Profit is unchanged.</li>
-          <li>• Expenses reduce <b>Cash</b> and <b>Net Profit</b> immediately.</li>
-          <li>• Wallet top-ups increase <b>Cash</b> and <b>Wallet Liabilities</b> equally.</li>
-          <li>• Food orders convert <b>Liabilities</b> into <b>Revenue</b>.</li>
-        </ul>
-        <div className="mt-4 border-t pt-3 text-xs">
-          <div className="flex justify-between"><span className="text-muted-foreground">Purchases recorded</span><span className="font-semibold">{purchases.length}</span></div>
-          <div className="flex justify-between"><span className="text-muted-foreground">Expenses logged</span><span className="font-semibold">{expenses.length}</span></div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function PLRow({ label, note, value, tone, bold }: { label: string; note: string; value: string; tone: "success" | "danger"; bold?: boolean }) {
-  return (
-    <tr>
-      <td className={`py-2 ${bold ? "font-semibold" : ""}`}>{label}<div className="text-xs text-muted-foreground font-normal">{note}</div></td>
-      <td />
-      <td className={`py-2 text-right font-mono ${tone === "success" ? "text-emerald-600" : "text-red-500"}`}>{value}</td>
-    </tr>
   );
 }
 

@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { BarChart3, TrendingUp, TrendingDown, Trash2, DollarSign, AlertTriangle } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
+import { useFinanceBooks } from "@/lib/use-finance-books";
+import { financeMetrics, presetPeriod } from "@/lib/finance-metrics";
 
 export const Route = createFileRoute("/analytics")({
   component: AnalyticsPage,
@@ -20,7 +22,7 @@ export const Route = createFileRoute("/analytics")({
 });
 
 function AnalyticsPage() {
-  const { currentUser, sessionReady, orders, batches, wastage, products, logWastage, store } = useStore();
+  const { currentUser, sessionReady, orders, batches, wastage, products, logWastage, store, expenses } = useStore();
   const kitchenOn = storeFeatures(store).kitchen;
   const navigate = useNavigate();
   const [showWaste, setShowWaste] = useState(false);
@@ -35,17 +37,18 @@ function AnalyticsPage() {
 
   const startOfDay = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }, []);
 
-  const todaysOrders = orders.filter((o) => o.created_at >= startOfDay);
-  const revenue = todaysOrders.reduce((s, o) => s + o.total_amount, 0);
+  // Same numbers as Finance: sales without VAT, real cost of goods sold, operating costs, refunds netted off.
+  const books = useFinanceBooks();
+  const today = useMemo(() => {
+    const m = financeMetrics({
+      orders, costEntries: books.costEntries, wasteEntries: books.wasteEntries, ledger: [],
+      expenses: expenses.map((e) => ({ id: e.id, date: e.date, category: e.category, amount: e.amount })),
+      purchases: [], products: [],
+    } as never, presetPeriod("today"), "day");
+    return { revenue: m.revenue, cogs: m.cogs, wastage: m.opexParts.find((p) => p.name === "Wastage")?.amount ?? 0, net: m.netProfit, margin: m.marginPct ?? 0 };
+  }, [orders, books.costEntries, books.wasteEntries, expenses]);
   const todaysBatches = batches.filter((b) => b.created_at >= startOfDay);
-  const batchCost = todaysBatches.reduce((s, b) => s + b.raw_cost, 0);
-  const profit = revenue - batchCost;
-  const margin = revenue > 0 ? Math.round((profit / revenue) * 100) : 0;
   const todaysWastage = wastage.filter((w) => w.created_at >= startOfDay);
-  const wastageCost = todaysWastage.reduce((s, w) => {
-    const b = batches.find((x) => x.id === w.batch_id);
-    return s + (b ? b.unit_cost * w.plates : 0);
-  }, 0);
 
   if (!currentUser || currentUser.role !== "staff") return null;
 
@@ -72,13 +75,13 @@ function AnalyticsPage() {
       <div className="bg-gradient-to-br from-foreground to-foreground/80 text-background rounded-3xl p-6 mb-6">
         <div className="flex items-center gap-2 text-xs uppercase tracking-wider opacity-70"><DollarSign className="w-4 h-4" /> Today's P&L</div>
         <div className="grid md:grid-cols-4 gap-4 mt-4">
-          <PLBlock label="Sales Revenue" value={formatTZS(revenue)} icon={<TrendingUp className="w-4 h-4 text-emerald-400" />} />
-          <PLBlock label="Batch Costs" value={formatTZS(batchCost)} icon={<TrendingDown className="w-4 h-4 text-orange-400" />} />
-          <PLBlock label="Wastage Loss" value={formatTZS(wastageCost)} icon={<AlertTriangle className="w-4 h-4 text-red-400" />} />
+          <PLBlock label="Sales (no VAT)" value={formatTZS(today.revenue)} icon={<TrendingUp className="w-4 h-4 text-emerald-400" />} />
+          <PLBlock label="Cost of goods sold" value={formatTZS(today.cogs)} icon={<TrendingDown className="w-4 h-4 text-orange-400" />} />
+          <PLBlock label="Wastage Loss" value={formatTZS(today.wastage)} icon={<AlertTriangle className="w-4 h-4 text-red-400" />} />
           <div className="bg-background/10 rounded-2xl p-4">
-            <div className="text-xs opacity-70">Estimated Profit</div>
-            <div className={`text-2xl font-black mt-1 ${profit >= 0 ? "text-emerald-400" : "text-red-400"}`}>{formatTZS(profit)}</div>
-            <div className="text-[11px] opacity-70 mt-0.5">Margin {margin}%</div>
+            <div className="text-xs opacity-70">Net profit today</div>
+            <div className={`text-2xl font-black mt-1 ${today.net >= 0 ? "text-emerald-400" : "text-red-400"}`}>{formatTZS(today.net)}</div>
+            <div className="text-[11px] opacity-70 mt-0.5">Gross margin {today.margin}% · after expenses and wastage</div>
           </div>
         </div>
       </div>

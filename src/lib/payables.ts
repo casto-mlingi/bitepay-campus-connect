@@ -70,3 +70,18 @@ export function validPayment(bill: BillLike, payments: VendorPayment[], amount: 
   const a = Math.round(amount);
   return a > 0 && a <= billBalance(bill, payments, credits);
 }
+
+/** What the store owes suppliers right now: total, overdue, and due within 3 days (credit notes already taken off). */
+export function payableTotals(purchases: (BillLike & { total_cost: number })[], payments: VendorPayment[], now = Date.now()) {
+  const t = { owed: 0, overdue: 0, overdueCount: 0, dueSoon: 0, openCount: 0 };
+  for (const p of purchases) {
+    if (!isBill(p)) continue;
+    const balance = billBalance(p, payments, purchases);
+    if (balance <= 0) continue;
+    t.owed += balance; t.openCount++;
+    const a = agingOf(p, payments, now, purchases).status;
+    if (a === "overdue") { t.overdue += balance; t.overdueCount++; }
+    if (a === "due_soon") t.dueSoon += balance;
+  }
+  return t;
+}
