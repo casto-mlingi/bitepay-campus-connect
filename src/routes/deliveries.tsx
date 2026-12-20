@@ -7,9 +7,11 @@ import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { storeFeatures } from "@/lib/store-modules";
-import { deliveryStage, STAGE_LABEL, outstanding, riderCash, ridersHoldingCash, mapsLink, intlPhone, customerMessage, whatsappLink, smsLink, canAssignRider, onTheRoad, FAIL_REASONS, LONG_ON_ROAD_MIN, type DeliveryStage } from "@/lib/delivery";
+import { deliveryStage, STAGE_LABEL, outstanding, riderCash, riderDebt, mapsLink, intlPhone, customerMessage, whatsappLink, smsLink, canAssignRider, onTheRoad, FAIL_REASONS, LONG_ON_ROAD_MIN, type DeliveryStage } from "@/lib/delivery";
 import { STAGE_CLS, PayChip, payState } from "@/components/delivery-badges";
 import { checkOrderPayment } from "@/lib/online-order.functions";
+import { SheetDialog as Dialog } from "@/components/sheet-dialog";
+import { RiderCashDesk, RiderCashBadge, useRiderDesk } from "@/components/rider-cash-desk";
 
 export const Route = createFileRoute("/deliveries")({
   component: DeliveriesPage,
@@ -43,7 +45,9 @@ function DeliveriesPage() {
 /* ---------------- Counter board ---------------- */
 
 function Board({ orders }: { orders: Order[] }) {
-  const { profiles, store, riderHandovers } = useStore();
+  const { profiles, store } = useStore();
+  // With cash out on the road (or a rider owing money) the desk comes first on a phone, so it is the first thing the cashier sees.
+  const holdsCash = useRiderDesk(orders).desk.riders.length > 0;
   const [checking, setChecking] = useState(false);
   const byStage = useMemo(() => {
     const m = new Map<DeliveryStage, Order[]>(STAGES.map((s) => [s, []]));
@@ -74,6 +78,7 @@ function Board({ orders }: { orders: Order[] }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0">
+        <RiderCashBadge orders={orders} />
         <RoadStrip orders={orders} onOpen={() => setStage("on_the_way")} />
         <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1">
           {STAGES.map((s) => {
@@ -97,7 +102,7 @@ function Board({ orders }: { orders: Order[] }) {
           )}
         </div>
       </div>
-      <RiderCashPanel orders={orders} riders={riders} handovers={riderHandovers} />
+      <div className={`min-w-0 ${holdsCash ? "order-first lg:order-none" : ""}`}><RiderCashDesk orders={orders} riders={riders} /></div>
     </div>
   );
 }
@@ -201,17 +206,6 @@ function OrderCard({ o, riders }: { o: Order; riders: { id: string; full_name: s
   );
 }
 
-function Dialog({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center" onClick={onClose}>
-      <div className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <h3 className="font-bold text-lg">{title}</h3>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 function ReasonDialog({ title, hint, onClose, onConfirm }: { title: string; hint: string; onClose: () => void; onConfirm: (reason: string) => string | null }) {
   const [reason, setReason] = useState("");
   const [err, setErr] = useState("");
@@ -299,49 +293,6 @@ function FailDialog({ o, onClose, onDone }: { o: Order; onClose: () => void; onD
   );
 }
 
-/* ---------------- Rider cash: who holds it, who received it ---------------- */
-
-function RiderCashPanel({ orders, riders, handovers }: { orders: Order[]; riders: { id: string; full_name: string }[]; handovers: { id: string; rider_id: string; rider_name: string; amount: number; payment_ids: string[]; received_by_name: string; received_by_role?: string; created_at: number }[] }) {
-  const { receiveRiderCash } = useStore();
-  const holding = ridersHoldingCash(orders, handovers);
-  const [receiving, setReceiving] = useState<string | null>(null);
-  const [pin, setPin] = useState("");
-  const [err, setErr] = useState("");
-  const [ok, setOk] = useState("");
-  const nameOf = (id: string) => riders.find((r) => r.id === id)?.full_name ?? handovers.find((h) => h.rider_id === id)?.rider_name ?? "Rider";
-  return (
-    <aside className="rounded-xl border bg-card p-4 h-fit">
-      <h2 className="font-bold flex items-center gap-2"><HandCoins className="w-5 h-5 text-primary" />Rider cash</h2>
-      <p className="text-xs text-muted-foreground mt-1">Cash collected on delivery stays with the rider until it is handed over here with the rider's PIN.</p>
-      {ok && <p className="mt-2 text-sm text-emerald-700">{ok}</p>}
-      <ul className="mt-3 grid gap-2">
-        {holding.length === 0 && <li className="text-sm text-muted-foreground">No rider is holding cash.</li>}
-        {holding.map((r) => (
-          <li key={r.rider_id} className="rounded-lg border p-3">
-            <div className="flex justify-between gap-2"><span className="font-semibold truncate">{nameOf(r.rider_id)}</span><span className="font-bold text-destructive">{formatTZS(r.total)}</span></div>
-            <div className="text-xs text-muted-foreground">{r.open.length} deliver{r.open.length === 1 ? "y" : "ies"}</div>
-            {receiving === r.rider_id ? (
-              <div className="mt-2 grid gap-2">
-                <Input type="password" inputMode="numeric" className="h-11" placeholder="Rider enters their PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} />
-                {err && <p className="text-sm text-destructive">{err}</p>}
-                <div className="flex gap-2"><Button variant="outline" className="h-10 flex-1" onClick={() => { setReceiving(null); setPin(""); setErr(""); }}>Back</Button><Button className="h-10 flex-1" onClick={() => { const res = receiveRiderCash(r.rider_id, pin); if (res.ok) { setOk(`Received ${formatTZS(res.amount)} from ${nameOf(r.rider_id)}`); setReceiving(null); setPin(""); setErr(""); } else setErr(res.reason); }}>Confirm</Button></div>
-              </div>
-            ) : <Button className="mt-2 h-10 w-full" onClick={() => { setReceiving(r.rider_id); setOk(""); }}>Receive {formatTZS(r.total)}</Button>}
-          </li>
-        ))}
-      </ul>
-      <h3 className="font-semibold text-sm mt-5">Handovers</h3>
-      {handovers.length === 0 ? <p className="text-sm text-muted-foreground mt-1">None yet.</p> : (
-        <Paged items={handovers} size={10}>{(shown) => (
-          <ul className="mt-2 text-sm divide-y">
-            {shown.map((h) => <li key={h.id} className="py-2"><div className="flex justify-between gap-2"><span className="truncate">{h.rider_name}</span><b>{formatTZS(h.amount)}</b></div><div className="text-xs text-muted-foreground">Received by {h.received_by_name}{h.received_by_role ? ` (${h.received_by_role})` : ""} · {new Date(h.created_at).toLocaleString()}</div></li>)}
-          </ul>
-        )}</Paged>
-      )}
-    </aside>
-  );
-}
-
 /* ---------------- Rider ---------------- */
 
 function RiderView({ orders }: { orders: Order[] }) {
@@ -354,13 +305,15 @@ function RiderView({ orders }: { orders: Order[] }) {
   const active = mine.filter((o) => o.status !== "completed").sort((a, b) => a.created_at - b.created_at);
   const done = mine.filter((o) => o.status === "completed").sort((a, b) => (b.delivered_at ?? 0) - (a.delivered_at ?? 0));
   const cash = riderCash(orders, riderHandovers, me);
+  const owe = riderDebt(riderHandovers, me);
   const myHandovers = riderHandovers.filter((h) => h.rider_id === me);
   return (
     <div className="grid gap-4 max-w-2xl">
       <div className="rounded-xl border bg-card p-4 flex items-center justify-between gap-3">
         <div><div className="text-sm text-muted-foreground">Cash in my hand</div><div className="text-2xl font-extrabold">{formatTZS(cash.total)}</div></div>
-        <p className="text-xs text-muted-foreground max-w-48 text-right">Hand it to the cashier or a supervisor. They confirm with your PIN.</p>
+        <p className="text-xs text-muted-foreground max-w-48 text-right">Hand it to the cashier or a supervisor. They count it, and you type your PIN.</p>
       </div>
+      {owe > 0 && <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 p-3 text-sm"><b>You owe {formatTZS(owe)}</b> from an earlier shortage. Pay it at the cashier, or the owner can clear it.</div>}
       {msg && <p className="text-sm text-destructive">{msg}</p>}
       {active.length === 0 && <p className="py-8 text-center text-muted-foreground">No deliveries assigned to you right now.</p>}
       {active.map((o) => {
@@ -390,7 +343,7 @@ function RiderView({ orders }: { orders: Order[] }) {
         )}
         {myHandovers.length > 0 && <>
           <h2 className="font-bold mt-4">Cash handed over</h2>
-          <ul className="mt-2 text-sm divide-y rounded-xl border bg-card">{myHandovers.slice(0, 20).map((h) => <li key={h.id} className="p-3 flex justify-between gap-2"><span>To {h.received_by_name} · {new Date(h.created_at).toLocaleString()}</span><b>{formatTZS(h.amount)}</b></li>)}</ul>
+          <ul className="mt-2 text-sm divide-y rounded-xl border bg-card">{myHandovers.slice(0, 20).map((h) => <li key={h.id} className="p-3 flex justify-between gap-2"><span>{(h.written_off ?? 0) > 0 ? `Debt cleared by ${h.received_by_name}` : `To ${h.received_by_name}`} · {new Date(h.created_at).toLocaleString()}{(h.short ?? 0) > 0 ? ` · short ${formatTZS(h.short ?? 0)}` : ""}</span><b>{formatTZS((h.written_off ?? 0) > 0 ? h.written_off ?? 0 : h.amount)}</b></li>)}</ul>
         </>}
       </section>
     </div>

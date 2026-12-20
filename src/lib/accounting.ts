@@ -4,7 +4,7 @@
  */
 
 export type AccountCode =
-  | "1000" | "1010" | "1100" | "1200" | "1300"
+  | "1000" | "1010" | "1100" | "1110" | "1200" | "1300"
   | "2000" | "2100" | "2200" | "3000" | "3100"
   | "4000" | "5000" | "6000";
 
@@ -12,6 +12,7 @@ export const ACCOUNTS: Record<AccountCode, { name: string; kind: "asset" | "liab
   "1000": { name: "Cash on hand", kind: "asset" },
   "1010": { name: "Bank & mobile money", kind: "asset" },
   "1100": { name: "Customer receivables", kind: "asset" },
+  "1110": { name: "Due from riders (cash held and shortages)", kind: "asset" },
   "1200": { name: "Inventory (stock)", kind: "asset" },
   "1300": { name: "Input VAT (claimable)", kind: "asset" },
   "2000": { name: "Customer wallet deposits", kind: "liability" },
@@ -67,6 +68,8 @@ export function buildLedger(input: {
   walletTopups?: { id: string; amount: number; created_at: number; balance_before?: number; tender?: "cash" | "mobile"; order_id?: string; description: string }[];
   fundTransfers?: { id: string; amount: number; from: "cash" | "bank"; created_at: number }[];
   cogs: number; cash: number; bank: number; walletLiabilities: number; inventoryValue: number; walletReceivables?: number;
+  /** Delivery cash riders still hold, and shortages they owe (delivery.ts riderBooks). Sales count both as cash in; this moves them out of 1000. */
+  riderHeld?: number; riderDebt?: number;
   costEntries?: { id: string; date: number; amount: number }[];
   wasteEntries?: { id: string; date: number; amount: number }[];
 }): LedgerEntry[] {
@@ -97,6 +100,10 @@ export function buildLedger(input: {
   if (input.costEntries) {
     for (const cost of input.costEntries) if (tzs(cost.amount)) entries.push({ id: `cogs-${cost.id}`, date: cost.date, memo: `Cost of goods sold · ${cost.id}`, source: "sale", lines: [dr("5000", cost.amount), cr("1200", cost.amount)] });
   } else if (tzs(input.cogs)) entries.push({ id: "cogs", date: Date.now(), memo: "Cost of goods sold", source: "adjustment", lines: [dr("5000", input.cogs), cr("1200", input.cogs)] });
+
+  // Sales booked the rider's cash as cash in the drawer. Until he hands it in (or pays a shortage back) it is money he owes the business.
+  const withRiders = tzs((input.riderHeld ?? 0) + (input.riderDebt ?? 0));
+  if (withRiders > 0) entries.push({ id: "riders", date: Date.now(), memo: "Delivery cash still with riders, and shortages they owe", source: "adjustment", lines: [dr("1110", withRiders), cr("1000", withRiders)] });
 
   // Reconcile the ledger to the real balances the app holds, so it ties out exactly.
   const bal = balances(entries);

@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useStore, formatTZS, type Store } from "@/lib/store";
 import { storeFeatures } from "@/lib/store-modules";
 import { isRetail } from "@/lib/business-rules";
-import { parseLocation, storePoint, DEFAULT_FREE_KM, mapsLink, type GeoPoint } from "@/lib/delivery";
+import { parseLocation, storePoint, DEFAULT_FREE_KM, DEFAULT_RIDER_CASH_HOURS, mapsLink, type GeoPoint } from "@/lib/delivery";
 import { activeLipaNumbers } from "@/lib/lipa-numbers";
 import { shopPath } from "@/lib/public-shop";
 import { QRCodeSVG } from "qrcode.react";
@@ -27,6 +27,8 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
   const [maxKm, setMaxKm] = useState(String(store.delivery_max_km ?? 0));
   const [podLimit, setPodLimit] = useState(String(store.pod_limit ?? 0));
   const [minOrder, setMinOrder] = useState(String(store.delivery_min_order ?? 0));
+  const [riderLimit, setRiderLimit] = useState(String(store.rider_cash_limit ?? 0));
+  const [riderHours, setRiderHours] = useState(String(store.rider_cash_hours ?? DEFAULT_RIDER_CASH_HOURS));
   const [msg, setMsg] = useState("");
   const free = Math.max(0, Number(freeKm) || 0);
   const per = whole(perKm);
@@ -46,6 +48,7 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
       store_lat: pin?.lat, store_lng: pin?.lng,
       delivery_free_km: Math.min(100, Math.round(free * 10) / 10), delivery_per_km: per, delivery_max_km: Math.min(500, whole(maxKm)),
       pod_limit: whole(podLimit), delivery_min_order: whole(minOrder),
+      rider_cash_limit: whole(riderLimit), rider_cash_hours: Math.min(168, whole(riderHours)) || DEFAULT_RIDER_CASH_HOURS,
     });
     setMsg("Online order settings saved");
   };
@@ -74,6 +77,10 @@ export function DeliverySettingsCard({ store }: { store: Store }) {
           <Field label="Furthest delivery (km)" hint="0 = no limit"><Input type="number" min={0} inputMode="numeric" className="h-11" value={maxKm} onChange={(e) => setMaxKm(e.target.value)} /></Field>
           <Field label="Smallest online order (TZS)" hint="0 = any amount"><Input type="number" min={0} step={500} inputMode="numeric" className="h-11" value={minOrder} onChange={(e) => setMinOrder(e.target.value)} /></Field>
           <Field label="Pay on delivery up to (TZS)" hint="Only customers with an account; guests pay first by Lipa Namba. 0 = off"><Input type="number" min={0} step={1000} inputMode="numeric" className="h-11" value={podLimit} onChange={(e) => setPodLimit(e.target.value)} /></Field>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Most cash one rider may hold (TZS)" hint="The cash desk turns red above this. 0 = no limit"><Input type="number" min={0} step={10000} inputMode="numeric" className="h-11" value={riderLimit} onChange={(e) => setRiderLimit(e.target.value)} /></Field>
+          <Field label="Hours a rider may keep cash" hint="The cash desk turns red after this. Default 12"><Input type="number" min={1} max={168} inputMode="numeric" className="h-11" value={riderHours} onChange={(e) => setRiderHours(e.target.value)} /></Field>
         </div>
         <p className="text-sm rounded-lg bg-muted p-3">Example: a customer {(free + 2.3).toFixed(1)} km away pays {per ? formatTZS(3 * per) : "nothing"} for delivery (free for the first {free} km, then {formatTZS(per)} for each started km).</p>
         {!activeLipaNumbers(store.lipa_numbers).length && <p className="text-sm text-amber-700">Add a Lipa Namba below so customers can pay before delivery.</p>}

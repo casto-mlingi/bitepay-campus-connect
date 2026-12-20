@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { HandCoins, Receipt, AlertTriangle, FileBarChart, Bike } from "lucide-react";
 import { useStore, formatTZS, type Order } from "@/lib/store";
 import { ListFilter, useListFilter } from "@/components/list-filter";
-import { onlineToCollect } from "@/lib/delivery";
+import { onlineToCollect, riderBooks } from "@/lib/delivery";
 
 /**
  * Pay-on-delivery hand-over desk: collect full OR partial payments against an
@@ -13,8 +13,9 @@ import { onlineToCollect } from "@/lib/delivery";
  * so this list never holds them; a notice shows how much is out there.
  */
 export function ReceivablesCard() {
-  const { receivables, recordOrderPayment, closeOutOrder, can, hasStaffRole, collectionsReport, orders } = useStore();
+  const { receivables, recordOrderPayment, closeOutOrder, can, hasStaffRole, collectionsReport, orders, riderHandovers } = useStore();
   const online = useMemo(() => onlineToCollect(orders), [orders]);
+  const riders = useMemo(() => riderBooks(orders, riderHandovers), [orders, riderHandovers]);
   const { filter, setFilter, range } = useListFilter();
   const [toast, setToast] = useState("");
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
@@ -85,6 +86,13 @@ export function ReceivablesCard() {
           <Bike className="w-4 h-4 shrink-0" />
           <span className="min-w-0"><b>{online.count}</b> online order{online.count === 1 ? "" : "s"} to collect on delivery · <b>{formatTZS(online.total)}</b>. The rider takes this money when he hands the order over, so it is not collected here.</span>
           {can("delivery.manage") && <Link to="/deliveries" className="ml-auto text-xs font-semibold underline underline-offset-2">Open Online orders</Link>}
+        </div>
+      )}
+      {can("delivery.manage") && (riders.held > 0 || riders.debt > 0) && (
+        <div className="px-4 py-3 border-b bg-amber-50 text-amber-950 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
+          <HandCoins className="w-4 h-4 shrink-0" />
+          <span className="min-w-0">Riders hold <b>{formatTZS(riders.held)}</b> of delivery cash{riders.debt > 0 && <> and owe <b>{formatTZS(riders.debt)}</b> from shortages</>}. Count it at the Rider cash desk.</span>
+          <Link to="/deliveries" className="ml-auto text-xs font-semibold underline underline-offset-2">Open Rider cash</Link>
         </div>
       )}
       <div className="p-4 border-b">

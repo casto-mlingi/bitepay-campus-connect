@@ -19,6 +19,7 @@ import { PayablesPanel } from "@/components/payables-panel";
 import { ReceivablesPanel } from "@/components/receivables-panel";
 import { SafeCustodyPanel } from "@/components/safe-custody-panel";
 import { ACCOUNTS, buildLedger, trialBalance, balances, type AccountCode } from "@/lib/accounting";
+import { riderBooks } from "@/lib/delivery";
 
 export const Route = createFileRoute("/finance")({
   component: FinancePage,
@@ -48,10 +49,11 @@ const FinanceDashboard = lazy(() => import("@/components/finance-dashboard"));
 function FinancePage() {
   const {
     currentUser, sessionReady, cash, bank, orders, purchases, expenses,
-    recordPurchase, recordExpense, hasStaffRole, vendorPayments, transactions, fundTransfers,
+    recordPurchase, recordExpense, hasStaffRole, vendorPayments, transactions, fundTransfers, riderHandovers,
   } = useStore();
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("dashboard");
+  const riders = useMemo(() => riderBooks(orders, riderHandovers), [orders, riderHandovers]);
   const [section, setSection] = useState<Section>("overview");
   useEffect(() => { if (window.location.hash === "#vat") { setSection("reports"); setTab("vat"); } }, []);
   useEffect(() => {
@@ -121,7 +123,7 @@ function FinancePage() {
       {tab === "journal" && <Journal
         orders={orders} purchases={purchases} vendorPayments={vendorPayments} expenses={expenses} cogs={cogs} costEntries={costEntries} wasteEntries={wasteEntries}
         cash={cash} bank={bank} walletLiabilities={walletLiabilities} inventoryValue={totalInventoryValue}
-        walletReceivables={walletReceivables}
+        walletReceivables={walletReceivables} riderHeld={riders.held} riderDebt={riders.debt}
         walletPayouts={transactions.filter((t) => t.wallet_payout)} walletTopups={transactions.filter((t) => t.type === "topup")} fundTransfers={fundTransfers}
       />}
       {tab === "books" && !features.fullAccounting && <p className="mb-4 border-y py-3 text-sm text-muted-foreground">Full accounting is included in Business Pro. Existing financial records remain readable below.</p>}
@@ -129,7 +131,7 @@ function FinancePage() {
         <Books
           orders={orders} purchases={purchases} vendorPayments={vendorPayments} expenses={expenses} cogs={cogs} costEntries={costEntries} wasteEntries={wasteEntries}
           cash={cash} bank={bank} walletLiabilities={walletLiabilities} inventoryValue={totalInventoryValue}
-          walletReceivables={walletReceivables}
+          walletReceivables={walletReceivables} riderHeld={riders.held} riderDebt={riders.debt}
           walletPayouts={transactions.filter((t) => t.wallet_payout)}
           walletTopups={transactions.filter((t) => t.type === "topup")} fundTransfers={fundTransfers}
         />
@@ -751,12 +753,12 @@ function Kpi({ label, value, tone }: { label: string; value: string; tone?: "suc
 }
 
 function Books(props: Parameters<typeof buildLedger>[0]) {
-  const entries = useMemo(() => buildLedger(props), [props.orders, props.purchases, props.vendorPayments, props.expenses, props.cogs, props.costEntries, props.cash, props.bank, props.walletLiabilities, props.inventoryValue, props.walletReceivables, props.walletPayouts, props.walletTopups, props.fundTransfers]);
+  const entries = useMemo(() => buildLedger(props), [props.orders, props.purchases, props.vendorPayments, props.expenses, props.cogs, props.costEntries, props.cash, props.bank, props.walletLiabilities, props.inventoryValue, props.walletReceivables, props.riderHeld, props.riderDebt, props.walletPayouts, props.walletTopups, props.fundTransfers]);
   const tb = useMemo(() => trialBalance(entries), [entries]);
   const bal = useMemo(() => balances(entries), [entries]);
   const [account, setAccount] = useState<AccountCode>("1000");
   const b = (c: AccountCode) => bal[c] ?? 0;
-  const assets = b("1000") + b("1010") + b("1100") + b("1200") + b("1300");
+  const assets = b("1000") + b("1010") + b("1100") + b("1110") + b("1200") + b("1300");
   const liabilities = -b("2000") - b("2100") - b("2200");
   const profit = -(b("4000") + b("5000") + b("6000"));
   const equity = -b("3000") - b("3100") + profit;
@@ -778,6 +780,7 @@ function Books(props: Parameters<typeof buildLedger>[0]) {
           <BsRow label="Cash in the drawer" value={b("1000")} />
           <BsRow label="Bank & mobile money" value={b("1010")} />
           <BsRow label="Unpaid bills customers owe you" value={b("1100")} />
+          {b("1110") !== 0 && <BsRow label="Cash riders still hold or owe you" note="Delivery cash not handed in yet, and shortages riders owe." value={b("1110")} />}
           <BsRow label="Stock available to sell" value={b("1200")} />
           {b("1300") !== 0 && <BsRow label="Input VAT to claim (TRA)" value={b("1300")} />}
           <BsRow label="Total you have" value={assets} bold />

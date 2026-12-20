@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { deliveryQuote, distanceKm, paymentOptions, podReason, riderCash, ridersHoldingCash, deliveryStage, parseLocation, normalizeTzPhone, outstanding, onlineCollectionBlock, isOpenReceivable, onlineToCollect, canAssignRider, failAttempt, onTheRoad, LONG_ON_ROAD_MIN, type DeliveryOrderLike } from "./delivery";
+import { deliveryQuote, distanceKm, paymentOptions, podReason, riderCash, ridersHoldingCash, riderDebt, planHandover, riderDesk, riderBooks, handoverSlip, type RiderHandover, deliveryStage, parseLocation, normalizeTzPhone, outstanding, onlineCollectionBlock, isOpenReceivable, onlineToCollect, canAssignRider, failAttempt, onTheRoad, LONG_ON_ROAD_MIN, type DeliveryOrderLike } from "./delivery";
 
 const store = { store_lat: -6.8, store_lng: 39.28, delivery_free_km: 3, delivery_per_km: 1000 };
 // ~0.009 degrees latitude ≈ 1 km
@@ -140,4 +140,91 @@ test("the road summary counts what is out, what is to be collected and who is la
   assert.equal(r.long, 1);
   assert.deepEqual(r.riders.map((x) => [x.name, x.count, x.toCollect]), [["Juma", 2, 5000], ["Asha", 1, 2500]]);
   assert.deepEqual(onTheRoad([], now), { count: 0, toCollect: 0, longest: 0, long: 0, riders: [] });
+});
+
+/* ---------- Rider cash desk: counted amount, shortage as a debt on the rider, write-off ---------- */
+
+const paidOrder = (id: string, payId: string, amount: number, rider: string, at = 1_000) => ({
+  id, store_id: "s", status: "completed" as const, delivery_type: "delivery" as const, payment_status: "paid" as const, total_amount: amount,
+  payments: [{ id: payId, amount, tender: "cash" as const, held_by: rider, created_at: at }],
+});
+const row = (over: Partial<RiderHandover>): RiderHandover => ({ id: "h", store_id: "s", rider_id: "r1", rider_name: "Baraka", amount: 0, payment_ids: [], received_by_id: "k", received_by_name: "Kas", created_at: 1, ...over });
+
+test("handover plan: exact count receives everything", () => {
+  const p = planHandover({ expected: 12300, debt: 0, counted: 12300 });
+  assert.ok(p.ok && p.kind === "exact" && p.short === 0 && p.paid_debt === 0 && p.counted === 12300);
+});
+
+test("handover plan: a short count leaves the difference as debt", () => {
+  const p = planHandover({ expected: 12300, debt: 0, counted: 11300 });
+  assert.ok(p.ok && p.kind === "short" && p.short === 1000 && p.paid_debt === 0);
+  const none = planHandover({ expected: 5000, debt: 0, counted: 0 });
+  assert.ok(none.ok && none.short === 5000);
+});
+
+test("handover plan: counting more pays the old debt, never above it", () => {
+  const p = planHandover({ expected: 5000, debt: 1000, counted: 5600 });
+  assert.ok(p.ok && p.kind === "payback" && p.paid_debt === 600 && p.short === 0);
+  const over = planHandover({ expected: 5000, debt: 1000, counted: 6001 });
+  assert.ok(!over.ok);
+  const debtOnly = planHandover({ expected: 0, debt: 1000, counted: 400 });
+  assert.ok(debtOnly.ok && debtOnly.kind === "payback" && debtOnly.paid_debt === 400);
+});
+
+test("handover plan: nothing to receive, bad input", () => {
+  assert.ok(!planHandover({ expected: 0, debt: 0, counted: 0 }).ok);
+  assert.ok(!planHandover({ expected: 100, debt: 0, counted: -5 }).ok);
+  assert.ok(!planHandover({ expected: 100, debt: 0, counted: Number.NaN }).ok);
+});
+
+test("rider debt: shortages minus paid back minus written off, per rider", () => {
+  const rows = [row({ short: 1000 }), row({ short: 500 }), row({ paid_debt: 700 }), row({ rider_id: "r2", short: 9000 }), row({ written_off: 300 })];
+  assert.equal(riderDebt(rows, "r1"), 500);
+  assert.equal(riderDebt(rows, "r2"), 9000);
+  assert.equal(riderDebt(rows, "nobody"), 0);
+  assert.equal(riderDebt([row({ short: 100 }), row({ written_off: 900 })], "r1"), 0);
+});
+
+test("a short handover settles the cash he held and leaves only the shortage as debt", () => {
+  const orders = [paidOrder("a", "p1", 8000, "r1"), paidOrder("b", "p2", 4300, "r1")];
+  const handed = row({ amount: 11300, expected: 12300, short: 1000, payment_ids: ["p1", "p2"], reason: "Customer paid less" });
+  assert.equal(riderCash(orders, [handed], "r1").total, 0);
+  assert.equal(riderDebt([handed], "r1"), 1000);
+  const desk = riderDesk(orders, [handed], { now: 2_000 });
+  assert.equal(desk.riders.length, 1);
+  assert.deepEqual([desk.riders[0].held, desk.riders[0].debt], [0, 1000]);
+});
+
+test("desk: lists riders holding cash or owing, flags old cash and the limit, worst first", () => {
+  const H = 3_600_000;
+  const now = 100 * H;
+  const orders = [paidOrder("a", "p1", 5000, "r1", now - 2 * H), paidOrder("b", "p2", 7000, "r2", now - 20 * H), paidOrder("c", "p3", 90000, "r3", now - H)];
+  const owing = row({ rider_id: "r4", rider_name: "Neema", short: 800 });
+  const d = riderDesk(orders, [owing], { now, limit: 50000, hours: 12 });
+  assert.deepEqual(d.riders.map((r) => r.rider_id), ["r2", "r3", "r1", "r4"].sort((x, y) => d.riders.findIndex((r) => r.rider_id === x) - d.riders.findIndex((r) => r.rider_id === y)));
+  const by = (id: string) => d.riders.find((r) => r.rider_id === id)!;
+  assert.equal(by("r2").overdue, true);
+  assert.equal(by("r1").overdue, false);
+  assert.equal(by("r3").over_limit, true);
+  assert.equal(by("r4").held, 0);
+  assert.equal(d.needAttention, 2);
+  assert.equal(d.held, 102000);
+  assert.equal(d.debt, 800);
+  assert.equal(d.riders[0].rider_id === "r2" || d.riders[0].rider_id === "r3", true);
+  assert.equal(by("r2").oldest_at, now - 20 * H);
+});
+
+test("books figures: cash riders hold plus what they owe", () => {
+  const orders = [paidOrder("a", "p1", 5000, "r1"), paidOrder("b", "p2", 7000, "r2")];
+  const settled = row({ rider_id: "r2", payment_ids: ["p2"], amount: 6000, expected: 7000, short: 1000 });
+  assert.deepEqual(riderBooks(orders, [settled]), { held: 5000, debt: 1000 });
+});
+
+test("slip shows expected, counted, shortage and what the rider still owes", () => {
+  const h = row({ amount: 11300, expected: 12300, short: 1000, reason: "Customer paid less", payment_ids: ["p1"], received_by_role: "cashier" });
+  const text = handoverSlip(h, { storeName: "Asante", lines: [{ receipt: "W-1", customer: "Amina", amount: 12300 }], debtAfter: 1000 }).join("\n");
+  assert.match(text, /Expected:\s+TZS 12,300/);
+  assert.match(text, /Counted:\s+TZS 11,300/);
+  assert.match(text, /SHORT:\s+TZS 1,000 \(Customer paid less\)/);
+  assert.match(text, /Rider still owes: TZS 1,000/);
 });

@@ -2,7 +2,7 @@ import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
 import { storeFeatures } from "./store-modules";
 import { createMemo, type BranchData } from "./store-finance";
 import { saleTax, orderTaxFields, validTaxCode, type TaxCode, type TaxSettings } from "./vat";
-import { riderCash, outstanding as orderOutstanding, onlineCollectionBlock, isOpenReceivable, canAssignRider, failAttempt, type DeliveryAttempt, type RiderHandover, type OnlinePayment, type GeoPoint } from "./delivery";
+import { riderCash, riderDebt, planHandover, outstanding as orderOutstanding, onlineCollectionBlock, isOpenReceivable, canAssignRider, failAttempt, type DeliveryAttempt, type RiderHandover, type OnlinePayment, type GeoPoint } from "./delivery";
 import { placeOnlineOrderFn, placeMenuOrderFn, confirmCustomQuoteFn } from "./online-order.functions";
 import { secretMatches } from "@/lib/secret-hash";
 import { liveWallet, canonicalWallet, loyaltyReward } from "./wallet-balances";
@@ -153,6 +153,9 @@ export type Store = {
   delivery_max_km?: number;
   pod_limit?: number;
   delivery_min_order?: number;
+  /** Rider cash desk: most cash one rider may hold (0 = no limit) and hours he may keep it (default 12). */
+  rider_cash_limit?: number;
+  rider_cash_hours?: number;
   enable_mobile_tender: boolean;
   created_at: number;
   subscription: Subscription;
@@ -899,7 +902,10 @@ type Ctx = {
   /** The rider (or the counter) could not hand the order over: it goes back to the counter, with the reason kept. */
   failDelivery: (id: string, reason: string, note?: string) => Ok | Fail;
   cancelOnlineOrder: (id: string, reason: string) => Ok | Fail;
-  receiveRiderCash: (riderId: string, riderPin: string) => { ok: true; amount: number } | Fail;
+  /** Counts a rider's cash into the drawer. `counted` defaults to everything he holds; less leaves a debt on him, more pays his old debt. */
+  receiveRiderCash: (riderId: string, riderPin: string, opts?: { counted?: number; reason?: string }) => { ok: true; amount: number; short: number; paid_debt: number; handover_id: string } | Fail;
+  /** A supervisor or the owner clears (part of) a rider's debt as a loss. */
+  writeOffRiderDebt: (riderId: string, amount: number, reason: string) => Ok | Fail;
   decideGrnPrice: (grnId: string, requestId: string, approve: boolean) => { ok: boolean; reason?: string };
   quickAddProduct: (p: { name: string; price: number; image?: string; barcode?: string; department?: string; category?: string; unit?: TradeUnit; pack_unit?: TradeUnit; pack_size?: number }) => Product | null;
   recordPurchaseVoucher: (input: { supplier: string; vendor_id?: string; on_credit?: boolean; terms_days?: number; payment_method: PaymentMethod; invoice_no?: string; lines: { item_id: string; qty: number; total_cost: number; new_price?: number }[] }) => { voucher_id: string; total: number; count: number } | null;
@@ -1842,11 +1848,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         .map((o) => ({ ...o, outstanding: Math.max(0, o.total_amount - (o.amount_paid ?? 0)) }))),
       openBills: branchMemo(k("tabs"), [openBills], () => openBills.filter((b) => b.store_id === storeId && b.status === "open")),
       payLater: branchMemo(k("paylater"), [payLaterRequests], () => payLaterRequests.filter((r) => r.store_id === storeId)),
+      riderHandovers: branchMemo(k("riders"), [riderHandovers], () => riderHandovers.filter((h) => h.store_id === storeId)),
     };
     // Same object while nothing in it changed, so results cached on it stay valid.
     return branchMemo(k("obj"), Object.values(out), () => out);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, profiles, openBills, payLaterRequests]);
+  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, profiles, openBills, payLaterRequests, riderHandovers]);
 
   const value: Ctx = useMemo(() => ({
     currentUser, sessionReady, profiles: scopedProfiles.map((p) => p.role === "customer" ? { ...p, wallet_balance: walletFor(p, currentStoreId) } : p), allProfiles: profiles, products: scopedProducts, archivedProducts,
@@ -3044,18 +3051,67 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (o.customer_id !== "guest") pushNotification({ store_id: o.store_id, user_id: o.customer_id, kind: "order", title: "Order cancelled", body: `${o.receipt_no ?? o.id}: ${reason.trim()}` });
       return { ok: true };
     },
-    receiveRiderCash(riderId, riderPin) {
+    receiveRiderCash(riderId, riderPin, opts) {
       if (!currentUser || !currentStoreId || !can("delivery.manage")) return { ok: false, reason: "Only a cashier, supervisor or owner can receive rider cash" };
       const rider = profiles.find((p) => p.id === riderId && p.role === "staff" && !p.disabled);
       if (!rider) return { ok: false, reason: "Rider not found" };
       if (rider.id === currentUser.id) return { ok: false, reason: "Another staff member must receive your cash" };
-      if (!secretMatches(rider.staff_pin, riderPin, rider.id, "staff_pin")) return { ok: false, reason: "Wrong rider PIN" };
-      const open = riderCash(scopedOrders, riderHandovers.filter((h) => h.store_id === currentStoreId), riderId);
-      if (open.total <= 0) return { ok: false, reason: "This rider holds no cash" };
       const role = currentUser.memberships?.find((m) => m.store_id === currentStoreId)?.staff_role ?? currentUser.staff_role;
-      setRiderHandovers((prev) => [{ id: uid("rh"), store_id: currentStoreId, rider_id: rider.id, rider_name: rider.full_name, amount: open.total, payment_ids: open.open.map((p) => p.payment_id), received_by_id: currentUser.id, received_by_name: currentUser.full_name, received_by_role: role, shift_id: activeShift?.cashier_id === currentUser.id ? activeShift.id : undefined, created_at: Date.now() }, ...prev]);
-      adjustCash((c) => c + open.total);
-      return { ok: true, amount: open.total };
+      // A cashier's count goes into a drawer, and the drawer is counted at shift close, so the shift must be open.
+      if (role === "cashier" && !activeShift) return { ok: false, reason: "Open your shift first, so this cash is counted in your drawer" };
+      if (!secretMatches(rider.staff_pin, riderPin, rider.id, "staff_pin")) return { ok: false, reason: "Wrong rider PIN" };
+      const mine = riderHandovers.filter((h) => h.store_id === currentStoreId);
+      const open = riderCash(scopedOrders, mine, riderId);
+      const debt = riderDebt(mine, riderId);
+      const plan = planHandover({ expected: open.total, debt, counted: opts?.counted ?? open.total });
+      if (!plan.ok) return { ok: false, reason: plan.reason };
+      const why = (opts?.reason ?? "").trim();
+      if (plan.short > 0 && !why) return { ok: false, reason: "Write why the cash is short" };
+      const id = uid("rh");
+      const now = Date.now();
+      setRiderHandovers((prev) => [{
+        id, store_id: currentStoreId, rider_id: rider.id, rider_name: rider.full_name, amount: plan.counted, payment_ids: open.open.map((p) => p.payment_id),
+        received_by_id: currentUser.id, received_by_name: currentUser.full_name, received_by_role: role,
+        shift_id: activeShift?.cashier_id === currentUser.id ? activeShift.id : undefined, created_at: now,
+        expected: plan.expected, ...(plan.short > 0 ? { short: plan.short } : {}), ...(plan.paid_debt > 0 ? { paid_debt: plan.paid_debt } : {}), ...(why ? { reason: why } : {}),
+      }, ...prev]);
+      if (plan.counted > 0) adjustCash((c) => c + plan.counted);
+      pushNotification({ store_id: currentStoreId, user_id: rider.id, kind: "order", title: plan.short > 0 ? "Cash handover: short" : "Cash handover received", body: plan.short > 0 ? `${currentUser.full_name} counted ${formatTZS(plan.counted)}. ${formatTZS(plan.short)} is short and stays on your account.` : `${currentUser.full_name} received ${formatTZS(plan.counted)} from you.` });
+      if (plan.short > 0) {
+        for (const m of profiles) {
+          if (m.role !== "staff" || m.disabled || m.id === currentUser.id) continue;
+          const r = roleAt(m, currentStoreId);
+          if (r !== "supervisor" && r !== "owner") continue;
+          pushNotification({ store_id: currentStoreId, user_id: m.id, kind: "order", title: "Rider cash is short", body: `${rider.full_name} handed in ${formatTZS(plan.counted)} of ${formatTZS(plan.expected)}. ${formatTZS(plan.short)} is now his debt: ${why}.` });
+        }
+      }
+      return { ok: true, amount: plan.counted, short: plan.short, paid_debt: plan.paid_debt, handover_id: id };
+    },
+    writeOffRiderDebt(riderId, amount, reason) {
+      if (!currentUser || !currentStoreId || !can("finance.edit")) return { ok: false, reason: "Only a supervisor or the owner can clear a rider's debt" };
+      const mine = riderHandovers.filter((h) => h.store_id === currentStoreId);
+      const rider = profiles.find((p) => p.id === riderId && p.role === "staff");
+      const name = rider?.full_name ?? mine.find((h) => h.rider_id === riderId)?.rider_name ?? "Rider";
+      if (riderId === currentUser.id) return { ok: false, reason: "Another person must clear your debt" };
+      const owed = riderDebt(mine, riderId);
+      const sum = Math.round(amount);
+      if (owed <= 0) return { ok: false, reason: "This rider owes nothing" };
+      if (!Number.isFinite(sum) || sum <= 0) return { ok: false, reason: "Type the amount to clear" };
+      if (sum > owed) return { ok: false, reason: `He owes ${formatTZS(owed)}, not more` };
+      if (!reason.trim()) return { ok: false, reason: "Write the reason" };
+      const role = currentUser.memberships?.find((m) => m.store_id === currentStoreId)?.staff_role ?? currentUser.staff_role;
+      const now = Date.now();
+      setRiderHandovers((prev) => [{
+        id: uid("rh"), store_id: currentStoreId, rider_id: riderId, rider_name: name, amount: 0, payment_ids: [], written_off: sum, reason: reason.trim(),
+        received_by_id: currentUser.id, received_by_name: currentUser.full_name, received_by_role: role, created_at: now,
+      }, ...prev]);
+      // Same as an unpaid bill written off: a loss in Other expenses; no cash moves.
+      setExpenses((prev) => [{
+        id: `EX-${now}`, store_id: currentStoreId, date: now, category: "Other", amount: sum,
+        description: `Rider shortage written off · ${name} · ${reason.trim()}`, payment_method: "cash",
+      }, ...prev]);
+      if (rider) pushNotification({ store_id: currentStoreId, user_id: rider.id, kind: "order", title: "Debt cleared", body: `${currentUser.full_name} cleared ${formatTZS(sum)} of your cash shortage.` });
+      return { ok: true };
     },
     returnGoodsToSupplier(grnId, wanted, reason, approver_id, pin) {
       const g = goodsReceipts.find((x) => x.id === grnId && x.store_id === currentStoreId);

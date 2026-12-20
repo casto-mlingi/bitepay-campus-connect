@@ -107,3 +107,24 @@ vatTest("VAT charged on a sale is owed to TRA, not revenue", () => {
   const refund = vatSaleEntry({ id: "c", created_at: 2, total_amount: -11800, vat_amount: -1800, cash_paid: -11800, tender: "cash", payment_status: "paid" });
   vatAssert.equal(refund.lines.find((l) => l.account === "2200")?.debit, 1800);
 });
+
+it("cash a rider still holds, and shortages, sit in Due from riders and the books stay balanced", () => {
+  // One delivery paid in cash to the rider (5,000): the sale books it as cash in, but the drawer never got it.
+  const order = { id: "o1", created_at: 10, total_amount: 5000, payment_status: "paid" as const, payments: [{ id: "p1", amount: 5000, tender: "cash" as const }] };
+  const entries = buildLedger({ ...base, orders: [order], cash: 0, bank: 0, riderHeld: 4000, riderDebt: 1000 } as Parameters<typeof buildLedger>[0]);
+  assert.ok(entries.every(isBalanced));
+  const bal = trialBalance(entries);
+  assert.equal(bal.balanced, true);
+  const get = (code: string) => bal.rows.find((r) => r.code === code);
+  assert.equal(get("1110")?.debit, 5000);
+  assert.equal(get("1000"), undefined);
+  assert.equal(get("3000"), undefined);
+  // He hands in 4,000 and the 1,000 shortage is written off as an expense: cash +4000, debt gone, expense 1,000.
+  const after = buildLedger({ ...base, orders: [order], expenses: [{ id: "e", date: 20, category: "Other", description: "Rider shortage written off", amount: 1000, payment_method: "cash" as const }], cash: 4000, bank: 0, riderHeld: 0, riderDebt: 0 } as Parameters<typeof buildLedger>[0]);
+  const bal2 = trialBalance(after);
+  assert.equal(bal2.balanced, true);
+  assert.equal(bal2.rows.find((r) => r.code === "1000")?.debit, 4000);
+  assert.equal(bal2.rows.find((r) => r.code === "6000")?.debit, 1000);
+  assert.equal(bal2.rows.find((r) => r.code === "1110"), undefined);
+  assert.equal(bal2.rows.find((r) => r.code === "3000"), undefined);
+});
