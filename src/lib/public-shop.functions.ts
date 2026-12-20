@@ -121,6 +121,15 @@ export const guestOrderStatus = createServerFn({ method: "POST" })
     return guestOrderView(order, store);
   });
 
+/** Guest tracking page: the rider's moving dot, only while this order is on the way. */
+export const guestRiderDot = createServerFn({ method: "POST" })
+  .inputValidator((raw: unknown) => Track.extend({ trail: z.boolean().optional() }).parse(raw))
+  .handler(async ({ data }) => {
+    const { sql, order, store } = await trackedOrder(data);
+    const { riderDotFor } = await import("./tracking.server");
+    return { dot: await riderDotFor(sql, store, order, !!data.trail) };
+  });
+
 /** Guest typed the receipt number from their payment SMS. */
 export const guestSubmitReceipt = createServerFn({ method: "POST" })
   .inputValidator((raw: unknown) => Track.extend({ reference: z.string().trim().min(6).max(40) }).parse(raw))

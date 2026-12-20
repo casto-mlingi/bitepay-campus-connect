@@ -65,6 +65,19 @@ export const checkOrderPayment = createServerFn({ method: "POST" })
     return { status: r.status, payment_status: String(r.order?.payment_status ?? order.payment_status), reversed: !!r.order?.reversed };
   });
 
+/** Signed-in customer (or store staff): the rider's moving dot, only while this order is on the way. */
+export const orderRiderDot = createServerFn({ method: "POST" })
+  .inputValidator((raw: unknown) => OrderRef.extend({ trail: z.boolean().optional() }).parse(raw))
+  .handler(async ({ data }) => {
+    const { sql, order } = await ownOrder(data.order_id);
+    const { loadEntry } = await import("./sync.functions");
+    const entry = await loadEntry(sql, "global");
+    const store = (entry?.snapshot.stores as Record<string, any>[] | undefined)?.find((s) => s.id === order.store_id);
+    if (!store) return { dot: null };
+    const { riderDotFor } = await import("./tracking.server");
+    return { dot: await riderDotFor(sql, store, order, !!data.trail) };
+  });
+
 /** Customer typed the receipt number from their payment SMS. */
 export const submitOrderReceipt = createServerFn({ method: "POST" })
   .inputValidator((raw: unknown) => OrderRef.extend({ reference: z.string().trim().min(6).max(40) }).parse(raw))
