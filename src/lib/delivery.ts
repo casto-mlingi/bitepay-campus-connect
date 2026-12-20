@@ -106,8 +106,11 @@ export type DeliveryOrderLike = {
   reversed?: boolean;
   is_reversal?: boolean;
   rider_id?: string;
+  rider_name?: string;
+  assigned_at?: number;
   out_at?: number;
   delivered_at?: number;
+  delivery_attempts?: DeliveryAttempt[];
   payments?: { id: string; amount: number; tender: "cash" | "mobile"; held_by?: string }[];
 };
 
@@ -135,6 +138,75 @@ export const STAGE_LABEL: Record<DeliveryStage, string> = {
 
 export const outstanding = (o: Pick<DeliveryOrderLike, "total_amount" | "amount_paid" | "payment_status">) =>
   o.payment_status === "paid" ? 0 : Math.max(0, Math.round(o.total_amount - (o.amount_paid ?? 0)));
+
+/* ---------- Dispatch rules: who may take the money, who may be assigned, failed deliveries ---------- */
+
+/**
+ * An online order is paid on the delivery board: the rider takes the money at the door (or the counter at pickup).
+ * The Sales desk must not take cash for it while it is still in the pipeline: the drawer would count money the rider is carrying.
+ * Returns the reason to show, or null when the Sales desk may handle the order.
+ */
+export function onlineCollectionBlock(o: Pick<DeliveryOrderLike, "channel" | "status" | "reversed" | "is_reversal">): string | null {
+  if (o.channel !== "online") return null;
+  if (o.reversed || o.is_reversal) return "This order was cancelled";
+  if (o.status !== "completed") return "Online orders are paid on the Online orders board: the rider takes the money when handing over the order";
+  return null;
+}
+
+/** Unpaid orders the Sales desk can collect on: never online orders (the delivery board owns them) and never cancelled ones. */
+export function isOpenReceivable(o: Pick<DeliveryOrderLike, "channel" | "payment_status" | "reversed" | "is_reversal"> & { closed_out?: boolean }): boolean {
+  return o.payment_status === "unpaid" && !o.closed_out && !o.is_reversal && !o.reversed && o.channel !== "online";
+}
+
+/** Online orders still to be collected on delivery, for the notice on the Sales desk. */
+export function onlineToCollect(orders: DeliveryOrderLike[]) {
+  const list = orders.filter((o) => o.channel === "online" && !o.reversed && !o.is_reversal && o.status !== "completed" && o.payment_method !== "lipa" && outstanding(o) > 0);
+  return { count: list.length, total: list.reduce((s, o) => s + outstanding(o), 0) };
+}
+
+/** A rider can be chosen once the counter accepted the order, until the rider leaves with it. */
+export function canAssignRider(o: DeliveryOrderLike): boolean {
+  if (o.channel !== "online" || o.delivery_type !== "delivery") return false;
+  const stage = deliveryStage(o);
+  return (stage === "packing" || stage === "packed") && !o.out_at;
+}
+
+export const FAIL_REASONS = ["Customer not reachable", "Customer refused the order", "Could not find the address", "Customer could not pay", "Other"] as const;
+export type DeliveryAttempt = { at: number; rider_id?: string; rider_name?: string; by_name: string; reason: string; note?: string };
+type AttemptFields = { out_at?: number; rider_id?: string; rider_name?: string; assigned_at?: number; delivery_attempts?: DeliveryAttempt[] };
+
+/**
+ * The rider could not hand the order over. It comes back to the counter as "Packed" with no rider, the attempt is kept in its history,
+ * and the counter either sends it again with a rider or cancels it (the stock returns and a paid order is refunded).
+ * Nothing was collected, so there is no cash to fix.
+ */
+export function failAttempt<T extends AttemptFields>(o: T, input: { now: number; by_name: string; reason: string; note?: string }): T {
+  const attempt: DeliveryAttempt = { at: input.now, rider_id: o.rider_id, rider_name: o.rider_name, by_name: input.by_name, reason: input.reason, ...(input.note?.trim() ? { note: input.note.trim() } : {}) };
+  return { ...o, out_at: undefined, rider_id: undefined, rider_name: undefined, assigned_at: undefined, delivery_attempts: [...(o.delivery_attempts ?? []), attempt] };
+}
+
+/** Minutes after which an order still "on the way" is flagged to the counter. */
+export const LONG_ON_ROAD_MIN = 60;
+
+/** The counter's one-line view of what is out right now, in total and per rider. */
+export function onTheRoad(orders: DeliveryOrderLike[], now: number) {
+  const out = orders.filter((o) => deliveryStage(o) === "on_the_way");
+  const mins = (o: DeliveryOrderLike) => Math.max(0, Math.round((now - (o.out_at ?? now)) / 60000));
+  const riders = new Map<string, { rider_id: string; name: string; count: number; toCollect: number }>();
+  for (const o of out) {
+    const k = o.rider_id ?? "none";
+    const r = riders.get(k) ?? { rider_id: k, name: o.rider_name ?? "Rider", count: 0, toCollect: 0 };
+    r.count += 1; r.toCollect += outstanding(o);
+    riders.set(k, r);
+  }
+  return {
+    count: out.length,
+    toCollect: out.reduce((s, o) => s + outstanding(o), 0),
+    longest: out.reduce((m, o) => Math.max(m, mins(o)), 0),
+    long: out.filter((o) => mins(o) >= LONG_ON_ROAD_MIN).length,
+    riders: [...riders.values()].sort((a, b) => b.count - a.count),
+  };
+}
 
 /* ---------- Rider cash ---------- */
 

@@ -6,6 +6,8 @@ import { Clock, ChefHat, PackageCheck, CheckCircle2, MapPin, ShoppingBag, ArrowR
 import { useStore, formatTZS, type Order, type OrderStatus, type CustomDishRequest } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { ReceivablesCard } from "@/components/receivables-card";
+import { StageChip, PayChip } from "@/components/delivery-badges";
+import { deliveryStage } from "@/lib/delivery";
 import { RefundRequests } from "@/components/refund-requests";
 import { LaunchGuide } from "@/components/launch-guide";
 import { Button } from "@/components/ui/button";
@@ -306,7 +308,7 @@ function RetailSales({ orders }: { orders: Order[] }) {
               <thead><tr className="text-left border-b bg-muted/40"><th className="p-3">Receipt</th><th className="p-3">Customer</th><th className="p-3 text-right">Amount</th><th className="p-3 hidden sm:table-cell">Date</th></tr></thead>
               <tbody>{shown.map((o) => (
                 <tr key={o.id} className="border-b last:border-0">
-                  <td className="p-3"><span className="font-medium">{o.receipt_no ?? o.id}</span>{o.is_reversal && <span className="ml-2 text-xs text-destructive">refund</span>}{o.channel === "online" && <span className="ml-2 text-xs text-primary">online</span>}<div className="sm:hidden text-xs text-muted-foreground">{new Date(o.created_at).toLocaleString()}</div></td>
+                  <td className="p-3"><span className="font-medium">{o.receipt_no ?? o.id}</span>{o.is_reversal && <span className="ml-2 text-xs text-destructive">refund</span>}{o.channel === "online" && <span className="ml-2 text-xs text-primary">online</span>}{o.channel === "online" && !o.is_reversal && <div className="mt-1 flex flex-wrap items-center gap-1.5">{deliveryStage(o) !== "awaiting_payment" && <StageChip o={o} />}<PayChip o={o} />{o.rider_name && <span className="text-xs text-muted-foreground">Rider: {o.rider_name}</span>}</div>}<div className="sm:hidden text-xs text-muted-foreground">{new Date(o.created_at).toLocaleString()}</div></td>
                   <td className="p-3 max-w-[10rem] truncate">{o.customer_name}</td>
                   <td className="p-3 text-right whitespace-nowrap">{formatTZS(o.total_amount)}</td>
                   <td className="p-3 hidden sm:table-cell whitespace-nowrap">{new Date(o.created_at).toLocaleString()}</td>

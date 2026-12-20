@@ -1,15 +1,20 @@
 import { useMemo, useState } from "react";
-import { HandCoins, Receipt, AlertTriangle, FileBarChart } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { HandCoins, Receipt, AlertTriangle, FileBarChart, Bike } from "lucide-react";
 import { useStore, formatTZS, type Order } from "@/lib/store";
 import { ListFilter, useListFilter } from "@/components/list-filter";
+import { onlineToCollect } from "@/lib/delivery";
 
 /**
  * Pay-on-delivery hand-over desk: collect full OR partial payments against an
  * order, each with its own reference + receipt. An order cannot be completed
  * until the outstanding balance hits zero (owners may close it out instead).
+ * Online orders are not collected here: the rider (or the counter at pickup) takes the money on the Online orders board,
+ * so this list never holds them; a notice shows how much is out there.
  */
 export function ReceivablesCard() {
-  const { receivables, recordOrderPayment, closeOutOrder, can, hasStaffRole, collectionsReport } = useStore();
+  const { receivables, recordOrderPayment, closeOutOrder, can, hasStaffRole, collectionsReport, orders } = useStore();
+  const online = useMemo(() => onlineToCollect(orders), [orders]);
   const { filter, setFilter, range } = useListFilter();
   const [toast, setToast] = useState("");
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
@@ -19,7 +24,7 @@ export function ReceivablesCard() {
   const rows = useMemo(() => {
     const q = filter.q.trim().toLowerCase();
     return receivables.filter((o) => {
-      if (q && !(o.customer_name.toLowerCase().includes(q) || o.id.toLowerCase().includes(q))) return false;
+      if (q && !(o.customer_name.toLowerCase().includes(q) || o.id.toLowerCase().includes(q) || (o.receipt_no ?? "").toLowerCase().includes(q))) return false;
       if (filter.status === "partial" && (o.amount_paid ?? 0) <= 0) return false;
       if (filter.status === "unpaid" && (o.amount_paid ?? 0) > 0) return false;
       if (o.created_at < range.from || o.created_at > range.to) return false;
@@ -73,6 +78,13 @@ export function ReceivablesCard() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+      {online.count > 0 && (
+        <div className="px-4 py-3 border-b bg-indigo-50 text-indigo-950 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Bike className="w-4 h-4 shrink-0" />
+          <span className="min-w-0"><b>{online.count}</b> online order{online.count === 1 ? "" : "s"} to collect on delivery · <b>{formatTZS(online.total)}</b>. The rider takes this money when he hands the order over, so it is not collected here.</span>
+          {can("delivery.manage") && <Link to="/deliveries" className="ml-auto text-xs font-semibold underline underline-offset-2">Open Online orders</Link>}
         </div>
       )}
       <div className="p-4 border-b">
@@ -161,7 +173,7 @@ function ReceivableRow({
         <div className="min-w-0">
           <div className="font-semibold">{order.customer_name}</div>
           <div className="text-xs text-muted-foreground">
-            {order.id} · total {formatTZS(order.total_amount)} · paid {formatTZS(order.amount_paid ?? 0)}
+            {order.receipt_no ?? order.id} · total {formatTZS(order.total_amount)} · paid {formatTZS(order.amount_paid ?? 0)}
           </div>
         </div>
         <div className="text-right">
