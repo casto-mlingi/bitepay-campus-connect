@@ -515,6 +515,8 @@ export const FR_APP: Record<string, string> = {
   "Item tax codes by category": "Codes de taxe par catégorie",
   "Fiscal receipts (EFD/VFD)": "Reçus fiscaux (EFD/VFD)",
   "Tax (VAT)": "Taxe (TVA)",
+  "Scan barcode to search": "Scanner un code-barres pour rechercher",
+  "No item found for this barcode": "Aucun article trouvé pour ce code-barres",
   "Receipts": "Reçus",
   "Charge VAT": "Facturer la TVA",
   "Prices include VAT": "Prix TTC",

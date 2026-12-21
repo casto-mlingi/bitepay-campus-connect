@@ -1,5 +1,7 @@
 // Kiswahili for in-app screens (English -> Kiswahili, exact visible text).
 export const SW_APP: Record<string, string> = {
+  "Scan barcode to search": "Soma msimbo pau kutafuta bidhaa",
+  "No item found for this barcode": "Hakuna bidhaa yenye msimbo pau huu",
   "Modules": "Moduli",
   "Switch off what this store does not use. Switched-off modules disappear from menus and reports; no records are deleted.": "Zima kile ambacho duka hili halitumii. Moduli iliyozimwa inaondoka kwenye menyu na ripoti; hakuna kumbukumbu inayofutwa.",
   "Kitchen & recipes": "Jiko na mapishi",

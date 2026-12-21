@@ -11,13 +11,15 @@ import { PosSectionSelect } from "@/components/pos-section-select";
 import { retailUnitCost, retailUnitCostMap } from "@/lib/retail-stock";
 import { Link } from "@tanstack/react-router";
 import { BarcodeField } from "@/components/barcode-field";
+import { BarcodeScannerModal } from "@/components/barcode-scanner-modal";
+import { inventorySearchMatches } from "@/lib/inventory-search";
 import { PotCloseDialog } from "@/components/pot-close-dialog";
 import { KitchenDisposalSummary } from "@/components/kitchen-disposal-summary";
 import { potRemaining } from "@/lib/cooked-availability";
 import { Button } from "@/components/ui/button";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Package, AlertTriangle, Plus, ChefHat, Calculator, Trash2, Utensils, UtensilsCrossed, ClipboardList, Phone, User, Pencil, Eye, History, Check, X, Ban, Boxes } from "lucide-react";
+import { Package, AlertTriangle, Plus, ChefHat, Calculator, Trash2, Utensils, UtensilsCrossed, ClipboardList, Phone, User, Pencil, Eye, History, Check, X, Ban, Boxes, ScanBarcode } from "lucide-react";
 import { useStore, formatTZS, type BatchIngredient, type Product, type CustomDishRequest, type StandardPortion, type RawMaterial } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { DishImagePicker } from "@/components/dish-image-picker";
@@ -493,6 +495,7 @@ function FinishedGoodsPanel() {
 }
 
 function MenuPanel() {
+  const { t } = useT();
   const { products, archivedProducts, addProduct, addProducts, updateProduct, setProductArchived, store, availablePlates, can } = useStore();
   const retail = isRetail(store?.business_type);
   const [showForm, setShowForm] = useState(false);
@@ -503,6 +506,8 @@ function MenuPanel() {
   const [uploading, setUploading] = useState(false);
   const { batches, purchases } = useStore();
   const [menuQ, setMenuQ] = useState("");
+  const [showSearchScanner, setShowSearchScanner] = useState(false);
+  const [scannedSearch, setScannedSearch] = useState(false);
   const [dept, setDept] = useState<"all" | Department>("all");
   const menuRows = useMemo(() => {
     // One pass over batches and purchases instead of one pass per product.
@@ -520,7 +525,7 @@ function MenuPanel() {
   }); }, [products, batches, purchases, availablePlates, retail]);
   const [mPage, setMPage] = useState(1);
   const [mSize, setMSize] = useState(10);
-  const filteredMenu = menuRows.filter((x) => (dept === "all" || x.dep === dept) && (!menuQ.trim() || `${x.p.name} ${x.p.category} ${x.p.sku ?? ""} ${x.p.barcode ?? ""}`.toLowerCase().includes(menuQ.trim().toLowerCase())));
+  const filteredMenu = menuRows.filter((x) => (dept === "all" || x.dep === dept) && inventorySearchMatches(x.p, menuQ, scannedSearch));
   const mPages = Math.max(1, Math.ceil(filteredMenu.length / mSize));
   const shownMenu = filteredMenu.slice((Math.min(mPage, mPages) - 1) * mSize, Math.min(mPage, mPages) * mSize);
   const menuCols = [
@@ -648,7 +653,12 @@ function MenuPanel() {
             <StatTile label="Out of stock" value={String(menuRows.filter((x) => x.status === "out").length)} tone="out" />
           </div>
           <div className="flex flex-wrap gap-2">
-            <input aria-label="Search items" placeholder="Search items or category" value={menuQ} onChange={(e) => { setMenuQ(e.target.value); setMPage(1); }} className="flex-1 min-w-[160px] h-11 px-3 rounded-xl border bg-background" />
+            <div className="relative flex-1 min-w-0">
+              <input aria-label="Search items" placeholder="Search items or category" value={menuQ} onChange={(e) => { setMenuQ(e.target.value); setScannedSearch(false); setMPage(1); }} className="w-full min-w-0 h-11 pl-3 pr-12 rounded-xl border bg-background" />
+              <Button type="button" variant="ghost" aria-label={t("Scan barcode to search")} title={t("Scan barcode to search")} onClick={() => setShowSearchScanner(true)} className="absolute right-0 top-0 h-11 w-11 rounded-xl text-primary">
+                <ScanBarcode className="w-5 h-5" />
+              </Button>
+            </div>
             {!retail && <select aria-label="POS section filter" value={dept} onChange={(e) => { setDept(e.target.value as typeof dept); setMPage(1); }} className="h-11 px-3 rounded-xl border bg-background">
               <option value="all">All sections</option>{Array.from(new Set(["food", "drinks", "resale", ...products.map(productDepartment)])).map((d) => <option key={d} value={d}>{deptLabel(d)}</option>)}
             </select>}
@@ -680,12 +690,17 @@ function MenuPanel() {
                 </div>
               </div>
             ))}
-            {filteredMenu.length === 0 && <div className="bg-surface border rounded-2xl p-6 text-center text-sm text-muted-foreground">No items match this search.</div>}
+            {filteredMenu.length === 0 && <div role="status" className="bg-surface border rounded-2xl p-6 text-center text-sm text-muted-foreground">{scannedSearch ? t("No item found for this barcode") : "No items match this search."}</div>}
           </div>
           <Pager total={filteredMenu.length} page={mPage} size={mSize} onPage={setMPage} onSize={setMSize} />
         </>
       )}
 
+      {showSearchScanner && <BarcodeScannerModal title={t("Scan barcode to search")} onClose={() => setShowSearchScanner(false)} onScan={(code) => {
+        const value = code.trim();
+        if (!value) return;
+        setMenuQ(value); setScannedSearch(true); setMPage(1); setShowSearchScanner(false);
+      }} />}
       {archivedProducts.length > 0 && (
         <div className="bg-surface border rounded-2xl p-4">
           <div className="font-semibold mb-2">Removed items ({archivedProducts.length})</div>
