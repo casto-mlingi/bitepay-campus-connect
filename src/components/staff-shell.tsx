@@ -1,6 +1,6 @@
 import { BrandLogo } from "@/components/brand-logo";
 import { storeFeatures } from "@/lib/store-modules";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, Navigate } from "@tanstack/react-router";
 import { ChefHat, LogOut, LayoutDashboard, Store, Package, BarChart3, Maximize2, Minimize2, Wallet, Users, ClipboardCheck, WifiOff, Wifi, Users2, Settings, Building2, Activity, HandCoins, Grid2X2, ReceiptText, BedDouble, Bike } from "lucide-react";
 import { isRetail } from "@/lib/business-rules";
 import { hasRooms, canCheckOut } from "@/lib/hotel";
@@ -23,6 +23,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
   const pendingTopUps = topUpRequests.filter((r) => r.status === "pending").length;
   // Riders see only their deliveries; sales and orders of the store stay with the counter.
   const riderOnly = can("delivery.ride") && !can("pos.sell");
+  const noSales = currentUser?.staff_role === "grn_manager";
   const deliveryOn = features.onlineOrders && (can("delivery.manage") || can("delivery.ride"));
   const newOnline = deliveryOn ? orders.filter((o) => o.channel === "online" && !o.reversed && !o.is_reversal && (can("delivery.manage") ? o.status === "new" && !(o.payment_method === "lipa" && o.payment_status !== "paid") : o.rider_id === currentUser?.id && o.status === "ready" && !o.out_at)).length : 0;
   const { t } = useT();
@@ -109,7 +110,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
           </div>
         </div>
             <nav className="flex items-center gap-1 overflow-x-auto min-w-0 max-w-7xl mx-auto px-3 lg:px-8 pb-2 [scrollbar-width:thin]">
-              {!riderOnly && <TopLink to="/staff" icon={<LayoutDashboard className="w-4 h-4" />} label={t(retail ? "Sales" : "Live Orders")} active={active === "orders"} />}
+              {!riderOnly && !noSales && <TopLink to="/staff" icon={<LayoutDashboard className="w-4 h-4" />} label={t(retail ? "Sales" : "Live Orders")} active={active === "orders"} />}
               {features.kitchen && can("kitchen.produce") && <TopLink to="/kitchen" icon={<ChefHat className="w-4 h-4" />} label={t("Kitchen")} active={active === "kitchen"} />}
               {deliveryOn && <TopLink to="/deliveries" icon={<Bike className="w-4 h-4" />} label={t(can("delivery.manage") ? "Online orders" : "My deliveries")} active={active === "deliveries"} badge={newOnline} />}
               {can("pos.sell") && <TopLink to="/pos" icon={<Store className="w-4 h-4" />} label={t("POS")} active={active === "pos"} />}
@@ -129,10 +130,10 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
             </nav>
       </header>
       <SubscriptionBanner daysLeft={subscriptionDaysLeft()} blocked={isSubscriptionBlocked()} status={store?.subscription.status} />
-      <main className="max-w-7xl mx-auto min-w-0 px-3 sm:px-4 lg:px-8 py-4 md:py-6 pb-28 md:pb-6">{children}</main>
+      <main className="max-w-7xl mx-auto min-w-0 px-3 sm:px-4 lg:px-8 py-4 md:py-6 pb-28 md:pb-6">{noSales && active === "orders" ? <Navigate to="/inventory" search={{ tab: "receive", production: "recipes", pots: "active" } as never} /> : children}</main>
       {active !== "pos" && (
         <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
-          {!riderOnly && <BottomLink to="/staff" icon={<LayoutDashboard className="w-5 h-5" />} label={t(retail ? "Sales" : "Orders")} active={active === "orders"} />}
+          {!riderOnly && !noSales && <BottomLink to="/staff" icon={<LayoutDashboard className="w-5 h-5" />} label={t(retail ? "Sales" : "Orders")} active={active === "orders"} />}
           {can("pos.sell") ? <BottomLink to="/pos" icon={<Store className="w-5 h-5" />} label={t("POS")} active={false} />
             : deliveryOn && can("delivery.ride") ? <BottomLink to="/deliveries" icon={<Bike className="w-5 h-5" />} label={t("My deliveries")} active={active === "deliveries"} />
             : can("grn.receive") ? <BottomLink to="/inventory" icon={<Package className="w-5 h-5" />} label={t("Inventory")} active={active === "inventory"} />

@@ -1,4 +1,5 @@
 import { OnlineOrderTracker } from "@/components/shop/shop";
+import { ItemIcon } from "@/components/item-icon";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Wallet, ShoppingBag, ClipboardList, ArrowUpCircle, ArrowRight, Clock, CheckCircle2, ChefHat, Bell, Download, Printer, QrCode, AlertTriangle, X } from "lucide-react";
@@ -145,7 +146,7 @@ function Dashboard() {
                 {p.image ? (
                   <img src={p.image} alt={p.name} className="w-full aspect-square rounded-xl object-cover" />
                 ) : (
-                  <div className={`w-full aspect-square rounded-xl bg-gradient-to-br ${p.gradient} grid place-items-center text-5xl`}>{p.emoji}</div>
+                  <div className={`w-full aspect-square rounded-xl bg-gradient-to-br ${p.gradient} grid place-items-center text-5xl`}><ItemIcon emoji={p.emoji} /></div>
                 )}
                 <div className="mt-2 font-semibold text-sm leading-tight line-clamp-1">{p.name}</div>
                 <div className="text-primary font-bold text-sm mt-0.5">{formatTZS(p.price)}</div>

@@ -1,4 +1,5 @@
 import { saleTax } from "@/lib/vat";
+import { ItemIcon } from "@/components/item-icon";
 import { ShopCheckout } from "@/components/shop/shop";
 import { storeFeatures } from "@/lib/store-modules";
 import { isRetail } from "@/lib/business-rules";
@@ -116,7 +117,7 @@ function FoodCartPage() {
                 {c.product.image ? (
                   <img src={c.product.image} alt={c.product.name} className="w-14 h-14 rounded-full object-cover shrink-0" />
                 ) : (
-                  <div className={`w-14 h-14 rounded-full bg-gradient-to-br ${c.product.gradient} grid place-items-center text-2xl shrink-0`}>{c.product.emoji}</div>
+                  <div className={`w-14 h-14 rounded-full bg-gradient-to-br ${c.product.gradient} grid place-items-center text-2xl shrink-0`}><ItemIcon emoji={c.product.emoji} /></div>
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold truncate">{c.product.name}</div>

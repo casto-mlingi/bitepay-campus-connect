@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { ItemIcon } from "@/components/item-icon";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { Search, Plus, Minus, Trash2, ShoppingCart, MapPin, LocateFixed, Bike, Store as StoreIcon, Smartphone, CheckCircle2, Copy, Clock, Gift, ArrowLeft, Phone, X } from "lucide-react";
@@ -127,7 +128,7 @@ function ShopFront({ slug, info }: { slug: string; info: PublicStore }) {
           return (
             <div key={p.id} className={`bg-surface border rounded-2xl p-2.5 flex flex-col min-w-0 ${p.in_stock ? "" : "opacity-60"}`}>
               {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="aspect-square rounded-xl w-full object-contain bg-white" />
-                : <div className={`aspect-square rounded-xl bg-gradient-to-br ${p.gradient || "from-slate-100 to-slate-200"} grid place-items-center text-5xl`}>{p.emoji || "🛒"}</div>}
+                : <div className={`aspect-square rounded-xl bg-gradient-to-br ${p.gradient || "from-slate-100 to-slate-200"} grid place-items-center text-5xl`}><ItemIcon emoji={p.emoji || "🛒"} /></div>}
               <div className="mt-2 flex-1 min-w-0"><div className="font-semibold text-sm leading-tight line-clamp-2">{p.name}</div><div className="text-[11px] text-muted-foreground truncate mt-0.5">{p.category}</div></div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
                 <div className="font-bold text-sm whitespace-nowrap">{formatTZS(p.price)}{plusVat && (p.tax_code ?? "A") === "A" && <span className="block text-[10px] font-medium text-muted-foreground">+ VAT 18%</span>}</div>

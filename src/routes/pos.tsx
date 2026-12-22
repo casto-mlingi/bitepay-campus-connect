@@ -1,4 +1,5 @@
 import { maxLineQty, remainingStock } from "@/lib/pos-stock";
+import { ItemIcon } from "@/components/item-icon";
 import { storeFeatures } from "@/lib/store-modules";
 import { LipaNumbersList } from "@/components/lipa-numbers";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
@@ -736,7 +737,7 @@ function POS() {
                       <img src={p.image} alt={p.name} loading="lazy" className="w-full h-full object-contain" />
                     </div>
                   ) : (
-                    <div className={`aspect-square w-full rounded-xl bg-gradient-to-br ${p.gradient} grid place-items-center text-5xl`}>{p.emoji}</div>
+                    <div className={`aspect-square w-full rounded-xl bg-gradient-to-br ${p.gradient} grid place-items-center text-5xl`}><ItemIcon emoji={p.emoji} /></div>
                   )}
                   <div className="mt-2 font-semibold text-sm leading-tight line-clamp-2">{p.name}</div>
                   <div className="flex items-center justify-between gap-1 mt-0.5">

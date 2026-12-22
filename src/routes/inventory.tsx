@@ -1,4 +1,5 @@
 import { TAX_CODES, validTaxCode, type TaxCode } from "@/lib/vat";
+import { ItemIcon } from "@/components/item-icon";
 import { DEFAULT_FOOD_MARGIN, DEFAULT_FOOD_FLOOR, marginStatus } from "@/lib/costing-rules";
 import { storeFeatures } from "@/lib/store-modules";
 import { GrnPanel } from "@/components/grn/grn-panel";
@@ -19,7 +20,7 @@ import { potRemaining } from "@/lib/cooked-availability";
 import { Button } from "@/components/ui/button";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Package, AlertTriangle, Plus, ChefHat, Calculator, Trash2, Utensils, UtensilsCrossed, ClipboardList, Phone, User, Pencil, Eye, History, Check, X, Ban, Boxes, ScanBarcode } from "lucide-react";
+import { Package, AlertTriangle, Plus, ChefHat, Calculator, Trash2, Utensils, UtensilsCrossed, ShoppingCart, ClipboardList, Phone, User, Pencil, Eye, History, Check, X, Ban, Boxes, ScanBarcode } from "lucide-react";
 import { useStore, formatTZS, type BatchIngredient, type Product, type CustomDishRequest, type StandardPortion, type RawMaterial } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { DishImagePicker } from "@/components/dish-image-picker";
@@ -81,14 +82,14 @@ function InventoryPage() {
   return (
     <StaffShell active="inventory">
       <div className="mb-6">
-        <h1 className="text-3xl font-bold flex items-center gap-2"><UtensilsCrossed className="w-7 h-7 text-primary" /> Store & Inventory</h1>
+        <h1 className="text-3xl font-bold flex items-center gap-2">{retail ? <ShoppingCart className="w-7 h-7 text-primary" /> : <UtensilsCrossed className="w-7 h-7 text-primary" />} Store & Inventory</h1>
         <p className="text-muted-foreground">{retail ? "Products, stock and purchase records." : "Raw materials, finished dishes, and batch costing."}</p>
       </div>
 
       <div className="flex gap-1 mb-6 border-b overflow-x-auto">
         {!grnOnly && <>{!retail && <TabBtn active={currentTab === "raw"} onClick={() => setTab("raw")} icon={<Package className="w-4 h-4" />} label="Raw Materials" />}
         {!retail && <TabBtn active={currentTab === "finished"} onClick={() => setTab("finished")} icon={<Boxes className="w-4 h-4" />} label="Finished Goods" />}
-        <TabBtn active={currentTab === "menu"} onClick={() => setTab("menu")} icon={<Utensils className="w-4 h-4" />} label={retail ? "Products" : "Menu / Dishes"} />
+        <TabBtn active={currentTab === "menu"} onClick={() => setTab("menu")} icon={retail ? <ShoppingCart className="w-4 h-4" /> : <Utensils className="w-4 h-4" />} label={retail ? "Products" : "Menu / Dishes"} />
         {!retail && kitchenOn && <><TabBtn active={currentTab === "batches"} onClick={() => setTab("batches")} icon={<ChefHat className="w-4 h-4" />} label="Recipes & Production" />
         <TabBtn active={currentTab === "requests"} onClick={() => setTab("requests")} icon={<ClipboardList className="w-4 h-4" />} label={`Menu Requests${pendingRequests ? ` (${pendingRequests})` : ""}`} /></>}</>}
         {can("grn.receive") && <TabBtn active={currentTab === "receive"} onClick={() => setTab("receive")} icon={<Truck className="w-4 h-4" />} label="Suppliers & GRN" />}
@@ -666,7 +667,7 @@ function MenuPanel() {
           <div className="space-y-2">
             {shownMenu.map(({ p, stock, cost, margin, status, dep }) => (
               <div key={p.id} className="bg-surface border rounded-2xl p-3 flex gap-3">
-                {p.image ? <img src={p.image} alt={p.name} className="w-16 h-16 rounded-xl object-cover shrink-0 bg-muted" /> : <div className={`w-16 h-16 rounded-xl shrink-0 bg-gradient-to-br ${p.gradient} flex items-center justify-center text-2xl`}>{p.emoji}</div>}
+                {p.image ? <img src={p.image} alt={p.name} className="w-16 h-16 rounded-xl object-cover shrink-0 bg-muted" /> : <div className={`w-16 h-16 rounded-xl shrink-0 bg-gradient-to-br ${p.gradient} flex items-center justify-center text-2xl`}><ItemIcon emoji={p.emoji} /></div>}
                 <div className="flex-1 min-w-0 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">

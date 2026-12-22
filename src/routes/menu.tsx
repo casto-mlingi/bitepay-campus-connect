@@ -1,4 +1,5 @@
 import { ShopView } from "@/components/shop/shop";
+import { ItemIcon } from "@/components/item-icon";
 import { storeFeatures } from "@/lib/store-modules";
 import { isRetail } from "@/lib/business-rules";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -124,7 +125,7 @@ function ProductCard({ p, qty, onAdd, onQty }: { p: Product; qty: number; onAdd:
       {p.image ? (
         <img src={p.image} alt={p.name} className="aspect-square rounded-2xl w-full object-cover shadow-inner" />
       ) : (
-        <div className={`aspect-square rounded-2xl bg-gradient-to-br ${p.gradient} grid place-items-center text-6xl shadow-inner`}>{p.emoji}</div>
+        <div className={`aspect-square rounded-2xl bg-gradient-to-br ${p.gradient} grid place-items-center text-6xl shadow-inner`}><ItemIcon emoji={p.emoji} /></div>
       )}
       <div className="mt-3 flex-1">
         <div className="font-semibold text-sm leading-tight line-clamp-1">{p.name}</div>

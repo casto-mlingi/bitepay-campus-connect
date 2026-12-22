@@ -3,6 +3,7 @@
  * pictures, paged grid, and a checkout that prices delivery by distance.
  * The server re-prices everything (online-order.ts); this screen only shows it.
  */
+import { ItemIcon } from "@/components/item-icon";
 import { Link } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Search, Plus, Minus, Trash2, ShoppingCart, MapPin, LocateFixed, Bike, Store as StoreIcon, Wallet, Smartphone, Banknote, CheckCircle2, Copy, Clock, Gift, ArrowLeft } from "lucide-react";
@@ -84,7 +85,7 @@ function ShopCard({ p, qty, plusVat, onAdd, onQty }: { p: Product; qty: number; 
   return (
     <div className="bg-surface border rounded-2xl p-2.5 flex flex-col min-w-0">
       {p.image ? <img src={p.image} alt={p.name} loading="lazy" className="aspect-square rounded-xl w-full object-contain bg-white" />
-        : <div className={`aspect-square rounded-xl bg-gradient-to-br ${p.gradient || "from-slate-100 to-slate-200"} grid place-items-center text-5xl`}>{p.emoji || "🛒"}</div>}
+        : <div className={`aspect-square rounded-xl bg-gradient-to-br ${p.gradient || "from-slate-100 to-slate-200"} grid place-items-center text-5xl`}><ItemIcon emoji={p.emoji || "🛒"} /></div>}
       <div className="mt-2 flex-1 min-w-0">
         <div className="font-semibold text-sm leading-tight line-clamp-2">{p.name}</div>
         {p.category && <div className="text-[11px] text-muted-foreground truncate mt-0.5">{p.category}</div>}
