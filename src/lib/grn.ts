@@ -43,6 +43,7 @@ export type GrnReturn = {
   id: string; at: number; by: string; by_name: string; approved_by: string; reason: string;
   lines: { item_id: string; name: string; pieces: number; cost: number }[];
   vat: number;
+  exchanged_at?: number;
 };
 
 export type GoodsReceipt = {
@@ -70,6 +71,8 @@ export type GoodsReceipt = {
   // Corrections (append-only):
   reversed_at?: number; reversed_by?: string; reversal_reason?: string;
   returns?: GrnReturn[];
+  /** A deleted draft is kept hidden so other devices do not bring it back. */
+  deleted?: boolean;
   price_requests?: PriceRequest[];
   /** Set by the server when another posted GRN has the same supplier + invoice number. */
   duplicate_suspect?: boolean;

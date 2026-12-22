@@ -650,6 +650,8 @@ export type Purchase = {
   vat_line?: boolean;
   /** Negative rows of a return to supplier / reversal, and the bill row they reduce. */
   return_id?: string;
+  waste_reason?: string;
+  waste_by?: string;
   credit_for?: string;
 };
 
@@ -943,6 +945,9 @@ type Ctx = {
   sellMembership: (input: { full_name: string; phone: string; id_number?: string; package_id: string; tender: "cash" | "mobile"; reference?: string }) => Ok | Fail;
   recordSafeMovement: (input: { kind: "owner" | "bank"; amount: number; reference?: string; note?: string; owner_id?: string; owner_pin?: string }) => Ok | Fail;
   chargeStaff: (staffId: string, items: OrderItem[]) => SaleResult;
+  wasteStock: (productId: string, qty: number, reason: string) => Ok | Fail;
+  deleteGrnDraft: (grnId: string) => void;
+  receiveExchange: (grnId: string, returnId: string) => Ok | Fail;
   paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: PaymentMethod }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string }) => Ok | Fail;
   closeShift: (input: { counted_cash: number; counted_mobile: number; retained_float: number; cash_drop: number; witness_id: string; witness_pin: string; notes?: string }) => Promise<Shift>;
@@ -3476,6 +3481,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       };
       setOrders((prev) => [order, ...prev]);
       return { ok: true, order };
+    },
+    wasteStock(productId, qty, reason) {
+      if (!currentStoreId || !currentUser || !can("grn.receive")) return { ok: false, reason: "Not allowed to record wastage" };
+      const product = products.find((p) => p.id === productId && p.store_id === currentStoreId);
+      const stock = product ? retailStockMap([product], purchases.filter((p) => p.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId)).get(productId) ?? 0 : 0;
+      if (!product || !(qty > 0) || qty > stock) return { ok: false, reason: "Quantity is more than the stock" };
+      const row: Purchase = { id: crypto.randomUUID(), store_id: currentStoreId, product_id: productId, raw_id: "", raw_name: product.name, qty: -qty, total_cost: 0, date: Date.now(), supplier: "Wastage", payment_method: "cash", waste_reason: reason, waste_by: currentUser.full_name };
+      setPurchases((prev) => [row, ...prev]);
+      return { ok: true };
+    },
+    deleteGrnDraft(grnId) {
+      if (!can("grn.receive")) return;
+      setGoodsReceipts((prev) => prev.map((g) => (g.id === grnId && g.status === "draft" ? { ...g, deleted: true, updated_at: Date.now() } : g)));
+    },
+    receiveExchange(grnId, returnId) {
+      const g = goodsReceipts.find((x) => x.id === grnId && x.store_id === currentStoreId);
+      const entry = g?.returns?.find((r) => r.id === returnId);
+      if (!g || !entry || entry.id === "rev" || entry.exchanged_at || !can("grn.receive")) return { ok: false, reason: "Nothing to receive" };
+      const now = Date.now();
+      const back = purchases.filter((p) => p.goods_receipt_id === grnId && p.return_id === returnId).map((p): Purchase => ({ ...p, id: `${p.id}:exchange`, qty: -p.qty, total_cost: -p.total_cost, date: now, return_id: undefined }));
+      if (!back.length) return { ok: false, reason: "Return records not found" };
+      // The return refunded a paid GRN; taking the goods back hands that money to the supplier again.
+      const total = back.reduce((n, p) => n + p.total_cost, 0);
+      if (g.paid_from !== "credit" && total) { if (g.paid_from === "bank") adjustBank((b) => b - total); else adjustCash((c) => c - total); }
+      setPurchases((prev) => [...back.filter((r) => !prev.some((p) => p.id === r.id)), ...prev]);
+      setGoodsReceipts((prev) => prev.map((x) => x.id === grnId ? { ...x, status: "posted", updated_at: now, returns: x.returns?.map((r) => (r.id === returnId ? { ...r, exchanged_at: now } : r)) } : x));
+      return { ok: true };
     },
     paySalary({ staff_id, name, month, gross, deduction, method }) {
       if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can pay salaries" };

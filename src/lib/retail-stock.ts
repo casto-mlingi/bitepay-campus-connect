@@ -1,7 +1,7 @@
 export const TRADE_UNITS = ["pcs", "packet", "kg", "liters", "bag", "box", "carton", "crate", "bale", "meter", "jerrican"] as const;
 export type TradeUnit = typeof TRADE_UNITS[number];
 type ProductStock = { id: string; opening_stock?: number; cost_price?: number };
-type PurchaseStock = { product_id?: string; qty: number; total_cost: number };
+type PurchaseStock = { product_id?: string; qty: number; total_cost: number; waste_reason?: string };
 type SaleStock = { items: { product_id: string; qty: number; damaged?: boolean }[] };
 /** Immutable purchases and signed sale/refund quantities survive device union merges. */
 export function retailStock(product: ProductStock, purchases: PurchaseStock[], orders: SaleStock[]) {
@@ -10,7 +10,7 @@ export function retailStock(product: ProductStock, purchases: PurchaseStock[], o
   return Math.max(0, (product.opening_stock ?? 0) + received - sold);
 }
 export function retailUnitCost(product: ProductStock, purchases: PurchaseStock[]) {
-  const receipts = purchases.filter((p) => p.product_id === product.id);
+  const receipts = purchases.filter((p) => p.product_id === product.id && !p.waste_reason);
   const qty = (product.opening_stock ?? 0) + receipts.reduce((n, p) => n + p.qty, 0);
   const value = (product.opening_stock ?? 0) * (product.cost_price ?? 0) + receipts.reduce((n, p) => n + p.total_cost, 0);
   return qty > 0 ? value / qty : product.cost_price ?? 0;
@@ -28,7 +28,7 @@ export function retailStockMap(products: ProductStock[], purchases: PurchaseStoc
 /** One pass average cost for every product at once; same result as retailUnitCost per product. */
 export function retailUnitCostMap(products: ProductStock[], purchases: PurchaseStock[]): Map<string, number> {
   const qty = new Map<string, number>(), value = new Map<string, number>();
-  for (const p of purchases) if (p.product_id) { qty.set(p.product_id, (qty.get(p.product_id) ?? 0) + p.qty); value.set(p.product_id, (value.get(p.product_id) ?? 0) + p.total_cost); }
+  for (const p of purchases) if (p.product_id && !p.waste_reason) { qty.set(p.product_id, (qty.get(p.product_id) ?? 0) + p.qty); value.set(p.product_id, (value.get(p.product_id) ?? 0) + p.total_cost); }
   const out = new Map<string, number>();
   for (const p of products) {
     const q = (p.opening_stock ?? 0) + (qty.get(p.id) ?? 0);

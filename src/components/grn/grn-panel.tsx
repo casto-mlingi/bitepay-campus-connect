@@ -1,4 +1,5 @@
 import { squarePhoto } from "@/components/bulk-photos";
+import { WastagePanel } from "./wastage-panel";
 import { uploadImage } from "@/lib/images.functions";
 import { useMemo, useState } from "react";
 import { AlertTriangle, ArrowDown, Camera, ArrowUp, CheckCircle2, FileSpreadsheet, PackagePlus, Printer, RotateCcw, ScanLine, Search, Trash2, Undo2 } from "lucide-react";
@@ -34,7 +35,8 @@ export function GrnPanel() {
         ))}
       </div>
       {section === "receive" && <GrnForm key={editing?.id ?? "new"} initial={editing} onDone={() => { setEditing(null); setSection("received"); }} />}
-      {section === "received" && <GrnList onContinue={(g) => { setEditing(g); setSection("receive"); }} />}
+      {section === "received" && <><WastagePanel />
+      <GrnList onContinue={(g) => { setEditing(g); setSection("receive"); }} /></>}
       {section === "prices" && <PriceApprovals />}
     </div>
   );
@@ -408,13 +410,13 @@ const STATUS_CLS: Record<GoodsReceipt["status"], string> = { draft: "bg-slate-10
 const PAID_LABEL: Record<PaidFrom, string> = { bank: "Bank", drawer: "Shift drawer", safe: "Safe", credit: "Pay later" };
 
 function GrnList({ onContinue }: { onContinue: (g: GoodsReceipt) => void }) {
-  const { goodsReceipts } = useStore();
+  const { goodsReceipts, deleteGrnDraft, can } = useStore();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"all" | GoodsReceipt["status"]>("all");
   const [open, setOpen] = useState<GoodsReceipt | null>(null);
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return goodsReceipts.filter((g) => (status === "all" || g.status === status) && (!s || grnLabel(g).toLowerCase().includes(s) || g.supplier.toLowerCase().includes(s) || g.invoice_no.toLowerCase().includes(s) || new Date(g.received_at).toLocaleDateString().includes(s)));
+    return goodsReceipts.filter((g) => !g.deleted && (status === "all" || g.status === status) && (!s || grnLabel(g).toLowerCase().includes(s) || g.supplier.toLowerCase().includes(s) || g.invoice_no.toLowerCase().includes(s) || new Date(g.received_at).toLocaleDateString().includes(s)));
   }, [goodsReceipts, q, status]);
   const exportExcel = async () => {
     const XLSX = await import("xlsx");
@@ -438,7 +440,7 @@ function GrnList({ onContinue }: { onContinue: (g: GoodsReceipt) => void }) {
             {page.map((g) => {
               const t = grnTotals(g.lines, g.vat_mode);
               return (
-                <li key={g.id}>
+                <li key={g.id} className="flex items-center gap-2">
                   <button type="button" onClick={() => setOpen(g)} className="w-full text-left py-3 flex flex-wrap items-center gap-x-4 gap-y-1">
                     <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_CLS[g.status]}`}>{STATUS_LABEL[g.status]}</span>
                     <span className="font-semibold flex-1 min-w-40">{grnLabel(g)} · {g.supplier} · {g.invoice_no || "—"}</span>
@@ -447,6 +449,7 @@ function GrnList({ onContinue }: { onContinue: (g: GoodsReceipt) => void }) {
                     {g.duplicate_suspect && <span className="text-xs font-semibold text-destructive">Possible duplicate invoice</span>}
                     {(g.returns?.length ?? 0) > 0 && g.status === "posted" && <span className="text-xs text-muted-foreground">{g.returns!.length} return(s)</span>}
                   </button>
+                  {g.status === "draft" && can("grn.receive") && <Button size="icon" variant="ghost" aria-label={`Delete draft ${grnLabel(g)}`} onClick={() => { if (window.confirm(`Delete draft ${grnLabel(g)}?`)) deleteGrnDraft(g.id); }}><Trash2 className="w-4 h-4 text-destructive" /></Button>}
                 </li>
               );
             })}
@@ -458,7 +461,7 @@ function GrnList({ onContinue }: { onContinue: (g: GoodsReceipt) => void }) {
 }
 
 function GrnDetail({ grn, onBack, onContinue }: { grn: GoodsReceipt; onBack: () => void; onContinue: (g: GoodsReceipt) => void }) {
-  const { purchases, profiles, store, returnGoodsToSupplier, availablePlates } = useStore();
+  const { purchases, profiles, store, returnGoodsToSupplier, availablePlates, receiveExchange, can } = useStore();
   const [mode, setMode] = useState<null | "return" | "reverse">(null);
   const [qty, setQty] = useState<Record<string, number>>({});
   const t = grnTotals(grn.lines, grn.vat_mode);
@@ -508,6 +511,8 @@ function GrnDetail({ grn, onBack, onContinue }: { grn: GoodsReceipt; onBack: () 
           <div className="font-semibold">{r.id === "rev" ? "Reversed" : "Returned to supplier"} · {new Date(r.at).toLocaleString()} · {formatTZS(r.lines.reduce((n, x) => n + x.cost, 0) + r.vat)}</div>
           <div className="text-muted-foreground">By {r.by_name}, approved by {name(r.approved_by)} — {r.reason}</div>
           <ul className="mt-1">{r.lines.map((x) => <li key={x.item_id}>{x.name}: {fmtQty(x.pieces)} pcs</li>)}</ul>
+          {r.id !== "rev" && (r.exchanged_at ? <p className="font-semibold">Replacement received {new Date(r.exchanged_at).toLocaleString()}</p>
+            : can("grn.receive") && <Button variant="outline" className="mt-2" onClick={() => { if (window.confirm("Have the replacement items arrived?")) { const res = receiveExchange(grn.id, r.id); if (!res.ok) window.alert(res.reason); } }}>Receive replacement</Button>)}
         </div>
       ))}
       {mode === "return" && (
