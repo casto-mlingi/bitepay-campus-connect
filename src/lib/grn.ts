@@ -276,8 +276,9 @@ export function priceChange(newPieceCost: number, lastPieceCost: number | null):
 
 export const nextGrnNo = (list: { store_id: string; grn_no?: number }[], storeId: string) =>
   list.reduce((n, g) => (g.store_id === storeId ? Math.max(n, g.grn_no ?? 0) : n), 0) + 1;
-/** GRNs saved before numbering keep a short code from their id. */
-export const grnLabel = (g: { id: string; grn_no?: number }) => g.grn_no ? `GRN-${String(g.grn_no).padStart(6, "0")}` : g.id.slice(0, 8);
+/** The id ending keeps labels distinct if offline devices pick the same number.
+ * GRNs saved before numbering keep a short code from their id. */
+export const grnLabel = (g: { id: string; grn_no?: number }) => g.grn_no ? `GRN-${String(g.grn_no).padStart(6, "0")}-${g.id.slice(-4).toUpperCase()}` : g.id.slice(0, 8);
 
 /** Last stock cost per piece, put back into the basis the invoice prices use. */
 export function prefillPackPrice(pieceCost: number, packSize: number, mode: VatMode, claimsVat: boolean): number {
