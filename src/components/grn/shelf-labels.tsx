@@ -31,11 +31,25 @@ export function ShelfLabels() {
   const from = start < queue.length ? start : 0;
   const batch = queue.slice(from, from + BATCH);
   const grouped = () => [...new Set(batch)].map((p) => ({ name: p.name, price: p.price, barcode: p.barcode!, copies: batch.filter((x) => x === p).length }));
-  const sample = mine.find((p) => p.id === focus && p.barcode) ?? ready[0] ?? shown.find((p) => p.barcode);
+  const clicked = mine.find((p) => p.id === focus);
+  const sample = clicked ? (clicked.barcode ? clicked : undefined) : ready[0] ?? shown.find((p) => p.barcode);
+  const [singles, setSingles] = useState(1);
   const sampleHtml = sample ? labelHtml([{ name: sample.name, price: sample.price, barcode: sample.barcode!, copies: 1 }], size, store?.name ?? "", store?.receipt_logo, template) : "";
   const resize = (next: { width: number; height: number }) => { setSize(next); try { localStorage.setItem("label-size", JSON.stringify(next)); } catch { /* size is only a convenience */ } };
 
   const remember = (job: Job) => { const next = [job, ...history].slice(0, 20); setHistory(next); try { localStorage.setItem(`label-jobs:${store?.id}`, JSON.stringify(next)); } catch { /* history is only a convenience */ } };
+  const printFrame = (html: string, done?: () => void) => {
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0";
+    const w = frame.contentWindow!;
+    w.document.write(html); w.document.close();
+    setTimeout(() => { w.focus(); w.print(); setTimeout(() => { done?.(); frame.remove(); }, 500); }, 600);
+  };
+  const printOne = () => {
+    if (!sample) return;
+    printFrame(labelHtml([{ name: sample.name, price: sample.price, barcode: sample.barcode!, copies: singles }], size, store?.name ?? "", store?.receipt_logo, template),
+      () => { if (window.confirm(`Did the ${sample.name} label print correctly?`)) markLabelled([sample.id]); });
+  };
   const print = () => {
     const frame = document.body.appendChild(document.createElement("iframe"));
     frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0";
@@ -91,7 +105,12 @@ export function ShelfLabels() {
         </section>
         <aside className="bg-surface border rounded-2xl p-3 space-y-3 lg:sticky lg:top-20">
           <h2 className="font-bold">Label preview</h2>
-          <div className="bg-white rounded-lg border p-2 grid place-items-center overflow-auto">{sample ? <iframe title="Label preview" srcDoc={sampleHtml} style={{ width: `${size.width}mm`, height: `${size.height}mm`, border: 0 }} /> : <p className="text-sm text-muted-foreground py-6">Choose a product with a barcode</p>}</div>
+          <div className="bg-white rounded-lg border p-2 grid place-items-center overflow-auto">{sample ? <iframe title="Label preview" srcDoc={sampleHtml} style={{ width: `${size.width}mm`, height: `${size.height}mm`, border: 0 }} /> : <p className="text-sm text-muted-foreground py-6">{clicked ? `${clicked.name} has no barcode yet` : "Click a product to see its label"}</p>}</div>
+          {clicked && !clicked.barcode && <Button variant="outline" className="w-full" onClick={() => assignBarcodes([clicked.id])}>Create barcode for this product</Button>}
+          {sample && <div className="flex gap-2">
+            <Input type="number" min={1} max={200} aria-label="Copies of this label" className="w-20" value={singles} onChange={(e) => setSingles(Math.min(200, Math.max(1, Math.floor(Number(e.target.value)) || 1)))} />
+            <Button className="flex-1" onClick={printOne}>Print this label</Button>
+          </div>}
           <label className="block text-xs">Template<select className="block h-10 w-full border rounded-md bg-background px-2 text-sm" value={template} onChange={(e) => setTemplate(e.target.value as Template)}>{Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <label>Width (mm)<Input type="number" value={size.width} onChange={(e) => resize({ ...size, width: Number(e.target.value) })} /></label>
@@ -99,7 +118,7 @@ export function ShelfLabels() {
           </div>
           <p className="text-sm">{ready.length} products · <b>{total.toLocaleString()} labels</b></p>
           {chosen.length > ready.length && <p className="text-sm text-destructive">{chosen.length - ready.length} selected have no barcode and will be skipped.</p>}
-          <Button className="w-full h-12" disabled={!batch.length || size.width < 20 || size.height < 15} onClick={print}>{total > BATCH ? `Print ${from + 1}–${from + batch.length} of ${total.toLocaleString()}` : `Print ${total} labels`}</Button>
+          <Button className="w-full h-12" disabled={!batch.length || size.width < 20 || size.height < 15} onClick={print}>{total === 0 ? "Tick products to print" : total > BATCH ? `Print ${from + 1}–${from + batch.length} of ${total.toLocaleString()}` : `Print selected (${total} labels)`}</Button>
           <Button variant="ghost" className="w-full" onClick={() => { setCopies({}); setStart(0); }}>Clear selection</Button>
         </aside>
       </div>

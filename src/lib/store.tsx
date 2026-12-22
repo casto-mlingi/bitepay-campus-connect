@@ -952,7 +952,7 @@ type Ctx = {
   wasteStock: (productId: string, qty: number, reason: string) => Ok | Fail;
   deleteGrnDraft: (grnId: string) => void;
   receiveExchange: (grnId: string, returnId: string) => Ok | Fail;
-  assignBarcodes: () => void;
+  assignBarcodes: (productIds?: string[]) => void;
   markLabelled: (productIds: string[]) => void;
   paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: PaymentMethod }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string }) => Ok | Fail;
@@ -3516,9 +3516,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setGoodsReceipts((prev) => prev.map((x) => x.id === grnId ? { ...x, status: "posted", updated_at: now, returns: x.returns?.map((r) => (r.id === returnId ? { ...r, exchanged_at: now } : r)) } : x));
       return { ok: true };
     },
-    assignBarcodes() {
+    assignBarcodes(productIds) {
       if (!currentStoreId || !can("grn.receive")) return;
-      const need = products.filter((p) => p.store_id === currentStoreId && !p.archived_at && !p.barcode);
+      const need = products.filter((p) => p.store_id === currentStoreId && !p.archived_at && !p.barcode && (!productIds || productIds.includes(p.id)));
       const codes = nextBarcodes(products.filter((p) => p.store_id === currentStoreId).flatMap((p) => [p.barcode ?? "", p.sku ?? ""]), need.length);
       const byId = new Map(need.map((p, i) => [p.id, codes[i]]));
       setProducts((prev) => prev.map((p) => (byId.has(p.id) && !p.barcode ? { ...p, barcode: byId.get(p.id), updated_at: Date.now() } : p)));
