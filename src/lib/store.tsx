@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { repriced } from "./shelf-label";
 import { nextBarcodes } from "./shelf-label";
 import { STAFF_CREDIT_LIMIT } from "./staff-debts";
 import { staffDebtBalances } from "./staff-debts";
@@ -369,6 +370,7 @@ export type Product = {
   image?: string; // data URL or asset URL for a dish photo
   updated_at?: number;
   label_price?: number; // price on the printed shelf label
+  price_log?: { old: number; price: number; by: string; at: number }[];
   archived_at?: number; // hidden from POS/menu; kept so past sales still resolve
   unit?: TradeUnit;
   pack_unit?: TradeUnit; // wholesale pack bought from suppliers, e.g. crate
@@ -2583,10 +2585,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return prod;
     },
     updateProduct(id, patch) {
+      const by = currentUser?.full_name ?? "";
       if (!can("inventory.edit") || patch.price != null && (!Number.isSafeInteger(patch.price) || patch.price <= 0) || patch.cost_price != null && (!Number.isSafeInteger(patch.cost_price) || patch.cost_price < 0)) return;
       // Opening quantities are immutable; subsequent receipts use procurement rows.
       const { opening_stock, ...editable } = patch;
-      setProducts((prev) => prev.map((x) => x.id === id && x.store_id === currentStoreId ? { ...x, ...editable, updated_at: Date.now() } : x));
+      setProducts((prev) => prev.map((x) => x.id === id && x.store_id === currentStoreId ? { ...repriced(x, editable.price ?? x.price, by), ...editable, updated_at: Date.now() } : x));
     },
     setCategoryTaxCode(category, code) {
       if (!currentStoreId || !can("inventory.edit") || !["A", "B", "C", "D", "E"].includes(code)) return 0;
@@ -2940,7 +2943,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (approve) priceNow.set(prod.id, l.new_price);
         else requests.push({ id: `${g.id}:${l.id}`, item_id: prod.id, name: prod.name, price: l.new_price, old_price: prod.price, requested_by: currentUser.id, requested_by_name: currentUser.full_name, at: when, status: "pending" });
       }
-      if (priceNow.size) setProducts((prev) => prev.map((p) => priceNow.has(p.id) ? { ...p, price: priceNow.get(p.id)!, updated_at: when } : p));
+      if (priceNow.size) setProducts((prev) => prev.map((p) => priceNow.has(p.id) ? { ...repriced(p, priceNow.get(p.id)!, currentUser.full_name), updated_at: when } : p));
       if (!onCredit) {
         if (payment_method === "bank") adjustBank((b) => b - totals.gross);
         else adjustCash((c) => c - totals.gross);
@@ -3129,7 +3132,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const req = g?.price_requests?.find((r) => r.id === requestId && r.status === "pending");
       if (!g || !req) return { ok: false, reason: "Request not found" };
       const when = Date.now();
-      if (approve) setProducts((prev) => prev.map((p) => p.id === req.item_id && p.store_id === g.store_id ? { ...p, price: req.price, updated_at: when } : p));
+      if (approve) setProducts((prev) => prev.map((p) => p.id === req.item_id && p.store_id === g.store_id ? { ...repriced(p, req.price, currentUser?.full_name ?? ""), updated_at: when } : p));
       setGoodsReceipts((prev) => prev.map((x) => x.id === g.id ? { ...x, price_requests: (x.price_requests ?? []).map((r) => r.id === requestId ? { ...r, status: approve ? "approved" as const : "rejected" as const, decided_by: currentUser.id, decided_at: when } : r), updated_at: when } : x));
       return { ok: true };
     },
@@ -3182,7 +3185,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       const priceUpdates = new Map<string, number>();
       for (const x of resolved) if (x.product && x.line.new_price != null && Number.isSafeInteger(x.line.new_price) && x.line.new_price > 0) priceUpdates.set(x.product.id, x.line.new_price);
-      if (priceUpdates.size) setProducts((prev) => prev.map((p) => priceUpdates.has(p.id) ? { ...p, price: priceUpdates.get(p.id)!, updated_at: when } : p));
+      if (priceUpdates.size) setProducts((prev) => prev.map((p) => priceUpdates.has(p.id) ? { ...repriced(p, priceUpdates.get(p.id)!, currentUser?.full_name ?? ""), updated_at: when } : p));
       if (!on_credit) {
         if (payment_method === "bank") adjustBank((b) => b - total);
         else adjustCash((c) => c - total);
