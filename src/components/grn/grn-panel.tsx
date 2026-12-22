@@ -254,7 +254,7 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
                       </select>
                     </div>
                   </label>
-                  <label className="text-sm"><div className={lbl}>Price per pack</div><DecimalInput value={l.pack_price} onValue={(v) => setLine(l.id, { pack_price: v })} /></label>
+                  <label className="text-sm"><div className={lbl}>Price per pack</div><DecimalInput value={l.pack_price} onValue={(v) => setLine(l.id, { pack_price: v })} />{last && <PreviousCost before={prefillPackPrice(last.cost, l.pack_size, g.vat_mode, claimsVat)} now={l.pack_price} />}</label>
                   <label className="text-sm"><div className={lbl}>Discount (TZS)</div><DecimalInput value={l.discount} onValue={(v) => setLine(l.id, { discount: v })} /></label>
                   <label className="text-sm"><div className={lbl}>Expiry date</div><Input type="date" className="h-11" value={l.expiry_date ?? ""} onChange={(e) => setLine(l.id, { expiry_date: e.target.value })} /></label>
                   <button type="button" aria-label={`Remove ${l.name}`} onClick={() => set({ lines: g.lines.filter((x) => x.id !== l.id) })} className="h-11 w-11 rounded-lg border flex items-center justify-center justify-self-end"><Trash2 className="w-4 h-4" /></button>
@@ -586,4 +586,17 @@ function DecimalInput({ value, onValue }: { value: number; onValue: (v: number) 
     if (!/^\d*(\.\d{0,2})?$/.test(t)) return;
     setText(t); onValue(Number(t) || 0);
   }} />;
+}
+
+/** Last purchase price per pack, and whether the new one is higher or lower. */
+function PreviousCost({ before, now }: { before: number; now: number }) {
+  const diff = now - before;
+  const pct = before > 0 ? Math.abs((diff / before) * 100).toFixed(1) : "0";
+  return (
+    <div className="mt-1 text-xs">
+      Previous: TZS {before.toLocaleString()}
+      {now > 0 && (Math.abs(diff) < 1 ? <span className="ml-1 text-muted-foreground">· no change</span>
+        : <span className={`ml-1 font-semibold ${diff > 0 ? "text-destructive" : "text-success"}`}>· {diff > 0 ? "▲ up" : "▼ down"} {Math.abs(diff).toLocaleString(undefined, { maximumFractionDigits: 2 })} ({pct}%)</span>)}
+    </div>
+  );
 }
