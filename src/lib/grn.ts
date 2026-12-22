@@ -72,6 +72,8 @@ export type GoodsReceipt = {
   // Corrections (append-only):
   reversed_at?: number; reversed_by?: string; reversal_reason?: string;
   returns?: GrnReturn[];
+  supplier_receipt_no?: string;
+  order_no?: string;
   /** A deleted draft is kept hidden so other devices do not bring it back. */
   deleted?: boolean;
   price_requests?: PriceRequest[];

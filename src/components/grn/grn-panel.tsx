@@ -1,4 +1,6 @@
 import { squarePhoto } from "@/components/bulk-photos";
+import { PriceCalc } from "./price-calc";
+import { GrnDocument } from "./grn-document";
 import { ExpiryPanel } from "./expiry-panel";
 import { defaultExpiry } from "@/lib/expiry";
 import { WastagePanel } from "./wastage-panel";
@@ -179,6 +181,8 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
             </select>
             {!g.vendor_id && <Input className="mt-2 h-11" placeholder="Supplier name" value={g.supplier} onChange={(e) => set({ supplier: e.target.value })} />}
           </label>
+          <label className="text-sm"><div className={lbl}>Supplier receipt no.</div><Input className="h-11" value={g.supplier_receipt_no ?? ""} onChange={(e) => set({ supplier_receipt_no: e.target.value })} /></label>
+          <label className="text-sm"><div className={lbl}>Order no. (if any)</div><Input className="h-11" value={g.order_no ?? ""} onChange={(e) => set({ order_no: e.target.value })} /></label>
           <label className="text-sm"><div className={lbl}>Invoice number *</div><Input className="h-11" value={g.invoice_no} onChange={(e) => set({ invoice_no: e.target.value })} placeholder="e.g. INV-0042" /></label>
           <label className="text-sm"><div className={lbl}>Invoice date</div><Input type="date" className="h-11" value={dateInput(g.invoice_date)} onChange={(e) => set({ invoice_date: fromDateInput(e.target.value) })} /></label>
           <label className="text-sm"><div className={lbl}>Received on</div><Input type="date" className="h-11" value={dateInput(g.received_at)} onChange={(e) => set({ received_at: fromDateInput(e.target.value) ?? today() })} /></label>
@@ -262,6 +266,7 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
                       <label className="inline-flex items-center gap-2">Selling price
                         <Input inputMode="numeric" className="h-9 w-28 font-mono" value={l.new_price ?? prod.price} onChange={(e) => { const v = Math.round(Number(e.target.value.replace(/[^\d]/g, "")) || 0); setLine(l.id, { new_price: v && v !== prod.price ? v : undefined }); }} />
                       </label>
+                      <PriceCalc cost={cost} price={sell} onPrice={(v) => setLine(l.id, { new_price: v && v !== prod.price ? v : undefined })} />
                       <span className={low ? "text-warning font-semibold" : "text-muted-foreground"}>Markup {mm.markup == null ? "—" : `${mm.markup.toFixed(1)}%`} · Margin {mm.margin == null ? "—" : `${mm.margin.toFixed(1)}%`}{low ? ` (below ${target}% target)` : ""}</span>
                       {l.new_price != null && !can("grn.approve") && <span className="text-xs text-muted-foreground">New price needs a supervisor's approval; the old price stays until then.</span>}
                     </>}
@@ -317,6 +322,7 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
 function QuickAddDialog({ barcode, onClose, onAdded }: { barcode: string; onClose: () => void; onAdded: (p: Product) => void }) {
   const { quickAddProduct, store } = useStore();
   const retail = isRetail(store?.business_type);
+  const [costText, setCostText] = useState("");
   const [f, setF] = useState({ name: "", barcode, price: "", pack_unit: "", pack_size: "", category: "", department: retail ? "" : "resale" });
   const [err, setErr] = useState("");
   const [photo, setPhoto] = useState<{ preview: string; url?: string; busy: boolean } | null>(null);
@@ -354,6 +360,8 @@ function QuickAddDialog({ barcode, onClose, onAdded }: { barcode: string; onClos
         </div>
         <Input className="h-11" placeholder="Item name *" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <Input className="h-11" placeholder="Barcode" value={f.barcode} onChange={(e) => setF({ ...f, barcode: e.target.value })} />
+        <Input className="h-11" inputMode="decimal" placeholder="Cost per piece (TZS), for markup or margin" value={costText} onChange={(e) => setCostText(e.target.value.replace(/[^\d.]/g, ""))} />
+        <div className="flex gap-3"><PriceCalc cost={Number(costText) || 0} price={Number(f.price.replace(/[^\d]/g, "")) || 0} onPrice={(v) => setF((c) => ({ ...c, price: String(v) }))} /></div>
         <Input className="h-11" inputMode="numeric" placeholder="Selling price per piece (TZS) *" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} />
         <div className="grid grid-cols-2 gap-2">
           <select aria-label="Supplier pack" className="h-11 rounded-lg border bg-background px-2" value={f.pack_unit} onChange={(e) => setF({ ...f, pack_unit: e.target.value })}><option value="">No pack</option>{PACK_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}</select>
@@ -486,7 +494,8 @@ function GrnDetail({ grn, onBack, onContinue }: { grn: GoodsReceipt; onBack: () 
         <Button variant="outline" className="h-10" onClick={() => window.print()}><Printer className="w-4 h-4 mr-2" />Print</Button>
       </div>
       <h2 className="font-bold text-xl mt-3">Goods Received Note {grnLabel(grn)}</h2>
-      <style>{"@media print { body * { visibility: hidden } #grn-print, #grn-print * { visibility: visible } #grn-print { position: absolute; left: 0; top: 0; width: 100% } #grn-print button { display: none } }"}</style>
+      <style>{"@media print { body * { visibility: hidden } #grn-doc, #grn-doc * { visibility: visible } #grn-doc { position: absolute; left: 0; top: 0; width: 100% } @page { margin: 10mm } }"}</style>
+      <GrnDocument grn={grn} />
       <dl className="grid sm:grid-cols-3 gap-2 mt-2 text-sm">
         <div><dt className={lbl}>Supplier</dt><dd className="font-semibold">{grn.supplier}</dd></div>
         <div><dt className={lbl}>Invoice</dt><dd className="font-semibold">{grn.invoice_no}{grn.invoice_date ? ` · ${new Date(grn.invoice_date).toLocaleDateString()}` : ""}</dd></div>
