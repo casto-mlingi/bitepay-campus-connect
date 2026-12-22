@@ -658,7 +658,7 @@ function POS() {
               <Input value={itemSearch} onChange={(e) => setItemSearch(e.target.value)} aria-label="Find product" onKeyDown={(e) => { if (e.key === "Enter" && itemSearch.trim()) { const code = itemSearch.trim().toLowerCase(); if (codeIndex.has(code)) { e.preventDefault(); if (scanProduct(itemSearch)) scanBeep(); setItemSearch(""); } } }} placeholder={retail ? "Find product, SKU or barcode" : "Find item or scan barcode"} className="pl-10 h-12 text-base" />
             </div>
             <Button variant="outline" onClick={() => setShowBarcode(true)} aria-label="Scan item barcode" className="h-12 px-4 text-base font-semibold"><ScanBarcode className="w-5 h-5 sm:mr-2" /><span className="hidden sm:inline">Scan</span></Button>
-            {retail && ["owner", "supervisor"].includes(currentUser?.staff_role ?? "") && <ReturnDialog />}
+            {retail && ["owner", "supervisor", "cashier"].includes(currentUser?.staff_role ?? "") && <ReturnDialog />}
             <Button variant="outline" onClick={() => setShowTabs(true)} className="h-12 px-4 text-base font-semibold relative">
               <ListOrdered className="w-5 h-5 sm:mr-2" /><span className="hidden sm:inline">Saved bills</span>
               {openBills.length > 0 && <span className="ml-1.5 min-w-6 h-6 px-1.5 rounded-full bg-primary text-primary-foreground text-xs font-bold grid place-items-center">{openBills.length}</span>}

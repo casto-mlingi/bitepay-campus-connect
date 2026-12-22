@@ -2369,7 +2369,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     returnItems(orderId, lines, reason, damaged) {
-      if (!currentUser || currentUser.role !== "staff" || !canApproveRefund(currentUser.staff_role)) return { ok: false, reason: "Supervisor or owner approval required" };
+      if (!currentUser || currentUser.role !== "staff" || !["owner", "supervisor", "cashier"].includes(currentUser.staff_role ?? "")) return { ok: false, reason: "Only a cashier, supervisor or the owner can receive returns" };
       const original = orders.find((o) => o.id === orderId && o.store_id === currentStoreId);
       if (!original || !currentStoreId || !isRetail(store?.business_type) || original.reversed || original.is_reversal || original.payment_status !== "paid") return { ok: false, reason: "This sale cannot be returned" };
       if ((original.wallet_paid ?? 0) > 0 || (original.change_saved ?? 0) > 0 || (original.debt_added ?? 0) > 0) return { ok: false, reason: "Wallet or credit sale: use the full Refund" };
@@ -2388,6 +2388,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       };
       setOrders((prev) => [credit, ...prev]);
       if (mobile) adjustBank((b) => b - back.amount); else adjustCash((c) => c - back.amount);
+      if (currentUser.staff_role === "cashier") for (const manager of scopedProfiles.filter((p) => p.role === "staff" && canApproveRefund(p.staff_role))) pushNotification({ store_id: currentStoreId, user_id: manager.id, kind: "info", title: "Customer return", body: `${currentUser.full_name} refunded TZS ${back.amount.toLocaleString()} on ${original.receipt_no ?? original.id}: ${reason}` });
       return { ok: true, order: credit };
     },
     reverseSale(orderId, reason) {
