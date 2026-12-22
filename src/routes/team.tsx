@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { SalaryPanel } from "@/components/salary-panel";
 import { rolesFor } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
 import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, X, Pencil, ConciergeBell, Activity, Bike } from "lucide-react";
@@ -98,6 +99,7 @@ function TeamPage() {
       }} canManageAll={canManageAll} />}
 
       <StaffDebts flash={flash} />
+      <SalaryPanel flash={flash} />
 
       {edit && <EditStaffModal p={edit} onClose={() => setEdit(null)} onSubmit={(patch) => {
         const r = updateStaff(edit.id, patch); flash(r.ok ? "Updated" : r.reason); if (r.ok) setEdit(null);

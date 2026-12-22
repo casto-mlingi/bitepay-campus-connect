@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { staffDebtBalances } from "./staff-debts";
 import { buildReturn, type ReturnLine } from "./returns";
 import { storeFeatures } from "./store-modules";
 import { createMemo, type BranchData } from "./store-finance";
@@ -659,6 +660,10 @@ export type Expense = {
   amount: number;
   description: string;
   payment_method: PaymentMethod;
+  salary_staff_id?: string;
+  salary_month?: string;
+  salary_gross?: number;
+  salary_deduction?: number;
 };
 
 export type CartItem = { product: Product; qty: number };
@@ -934,6 +939,7 @@ type Ctx = {
   saveMembershipPackage: (input: { id?: string; name: string; price: number; validity_days: number; discount_percent: number; perks?: string; active: boolean }) => Ok | Fail;
   sellMembership: (input: { full_name: string; phone: string; id_number?: string; package_id: string; tender: "cash" | "mobile"; reference?: string }) => Ok | Fail;
   recordSafeMovement: (input: { kind: "owner" | "bank"; amount: number; reference?: string; note?: string; owner_id?: string; owner_pin?: string }) => Ok | Fail;
+  paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: PaymentMethod }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string }) => Ok | Fail;
   closeShift: (input: { counted_cash: number; counted_mobile: number; retained_float: number; cash_drop: number; witness_id: string; witness_pin: string; notes?: string }) => Promise<Shift>;
   enqueueSale: (payload: Omit<PendingSale, "id" | "queued_at" | "store_id">) => void;
@@ -3441,6 +3447,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setFundTransfers((prev) => [{ id: crypto.randomUUID(), store_id: currentStoreId, amount: amt, from: "cash", created_at: Date.now(), by_name: currentUser.full_name }, ...prev]);
       }
       setSafeMovements((prev) => [{ id: crypto.randomUUID(), store_id: currentStoreId, kind, amount: amt, reference: reference?.trim() || undefined, note: note?.trim() || undefined, recorded_by: currentUser.full_name, confirmed_by, created_at: Date.now() }, ...prev]);
+      return { ok: true };
+    },
+    paySalary({ staff_id, name, month, gross, deduction, method }) {
+      if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can pay salaries" };
+      if (staff_id === currentUser.id && !hasStaffRole("owner")) return { ok: false, reason: "The owner must pay your salary" };
+      const debt = staffDebtBalances(shifts, staffDebtPayments).get(staff_id)?.balance ?? 0;
+      if (!Number.isSafeInteger(gross) || gross <= 0 || !Number.isSafeInteger(deduction) || deduction < 0 || deduction > Math.max(0, Math.min(gross, debt))) return { ok: false, reason: "Check the salary and deduction amounts" };
+      if (deduction > 0 && !hasStaffRole("owner")) return { ok: false, reason: "Only the owner can deduct a debt" };
+      if (expenses.some((e) => e.store_id === currentStoreId && e.salary_staff_id === staff_id && e.salary_month === month)) return { ok: false, reason: "Already paid for this month" };
+      const net = gross - deduction;
+      const funds = treasuries[currentStoreId] ?? { cash: 0, bank: 0 };
+      if (net > funds[method]) return { ok: false, reason: `Not enough money in ${method}` };
+      const exp: Expense = { id: `EX-${Date.now()}`, store_id: currentStoreId, date: Date.now(), category: "Labor", amount: net, description: `Salary ${month} · ${name}`, payment_method: method, salary_staff_id: staff_id, salary_month: month, salary_gross: gross, salary_deduction: deduction };
+      setExpenses((prev) => [exp, ...prev]);
+      if (method === "bank") adjustBank((b) => b - net); else adjustCash((c) => c - net);
+      if (deduction > 0) setStaffDebtPayments((prev) => [{ id: crypto.randomUUID(), store_id: currentStoreId, staff_id, amount: deduction, method: "salary", note: `Salary ${month}`, recorded_by: currentUser.full_name, created_at: Date.now() }, ...prev]);
       return { ok: true };
     },
     settleStaffDebt({ staff_id, amount, method, note }) {
