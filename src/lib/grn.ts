@@ -283,5 +283,5 @@ export const grnLabel = (g: { id: string; grn_no?: number }) => g.grn_no ? `GRN-
 /** Last stock cost per piece, put back into the basis the invoice prices use. */
 export function prefillPackPrice(pieceCost: number, packSize: number, mode: VatMode, claimsVat: boolean): number {
   const factor = claimsVat && mode === "inclusive" ? 1 + VAT_RATE : !claimsVat && mode === "exclusive" ? 1 / (1 + VAT_RATE) : 1;
-  return Math.round(pieceCost * packSize * factor);
+  return Math.round(pieceCost * packSize * factor * 100) / 100;
 }

@@ -2,7 +2,7 @@ import { maxLineQty, remainingStock } from "@/lib/pos-stock";
 import { storeFeatures } from "@/lib/store-modules";
 import { LipaNumbersList } from "@/components/lipa-numbers";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Search, User, Wallet, Plus, Minus, Trash2, Printer, ArrowUpCircle, CheckCircle2, X, Banknote, Download, Receipt, QrCode, Smartphone, RotateCcw, MessageSquare, WifiOff, CloudUpload, ClipboardCheck, Save, ListOrdered, ScanBarcode, Camera, BedDouble } from "lucide-react";
 import { useStore, formatTZS, type Product, type Profile, type Order } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
@@ -261,10 +261,22 @@ function POS() {
     if (!res.ok) { showToast(res.reason); return; }
     const extras: ReceiptExtras = { paymentMode: cashPortion > 0 ? "cash" : "wallet", cashierName: currentUser?.full_name, cashReceived: cashPortion || undefined, change: 0 };
     setLastReceipt({ order: res.order, extras });
-    printReceipt(res.order, { ...extras, store });
     setLines([]); setSplitCash(0); setMobileRef(""); setKitchenNote(""); resetBill(res.order.id);
     if (qrOnly) { setCustomer(null); setWalletUnlocked([]); }
-    showToast(`Sale ${res.order.receipt_no ?? res.order.id} — receipt printed`);
+    showToast(`Sale ${res.order.receipt_no ?? res.order.id} — recorded`);
+  };
+
+  // F1 opens payment; F1 again confirms the cash sale.
+  const f1 = useRef(() => {});
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key !== "F1") return; e.preventDefault(); if (!e.repeat) f1.current(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  f1.current = () => {
+    if (!lines.length || roomService || !canTakePayment || walletOnly) return;
+    if (!payOpen) { setMode("cash"); setPayOpen(true); return; }
+    if (mode === "cash" && canCash && activeShift) doCashSale(false);
   };
 
   const doCashSale = (saveChange: boolean) => {
@@ -287,7 +299,6 @@ function POS() {
     if (!res.ok) { showToast(res.reason); return; }
     const extras: ReceiptExtras = { paymentMode: "cash", cashReceived: effectiveReceived, change, cashierName: currentUser?.full_name };
     setLastReceipt({ order: res.order, extras });
-    printReceipt(res.order, { ...extras, store });
     setLines([]); setCashReceived(0); setCashName(""); setMobileRef(""); setKitchenNote(""); setChangePhone(""); resetBill(res.order.id);
     showToast(saveChange && change > 0 ? `${formatTZS(change)} saved as customer credit` : tender === "mobile" && change > 0 ? `Payment saved · give customer ${formatTZS(change)} cash change` : `Payment saved · receipt printed`);
   };

@@ -120,10 +120,11 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
     else { const p = lastPack(item); const last = lastCosts.get(item.id); if (last) p.pack_price = prefillPackPrice(last.cost, p.pack_size, g.vat_mode, !!store?.vrn_number?.trim()); set({ lines: [...g.lines, { id: newId().slice(0, 8), item_id: item.id, name: item.name, packs: 1, pack_size: p.pack_size, pack_unit: p.pack_unit, pack_price: p.pack_price, discount: 0 }] }); }
     setQ("");
   };
+  const [added, setAdded] = useState("");
   const scan = (raw: string) => {
     const code = raw.trim().toLowerCase();
     const hit = byCode.get(code);
-    if (hit) { addItem(hit); scanBeep(); return; }
+    if (hit) { addItem(hit); scanBeep(); setAdded(`Added: ${hit.name}`); return; }
     scanErrorBeep();
     setQuickAdd({ barcode: raw.trim() });
   };
@@ -242,8 +243,8 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
                       </select>
                     </div>
                   </label>
-                  <label className="text-sm"><div className={lbl}>Price per pack</div><Input inputMode="numeric" className="h-11 font-mono" value={l.pack_price} onChange={(e) => setLine(l.id, { pack_price: Math.max(0, Number(e.target.value.replace(/[^\d.]/g, "")) || 0) })} /></label>
-                  <label className="text-sm"><div className={lbl}>Discount (TZS)</div><Input inputMode="numeric" className="h-11 font-mono" value={l.discount} onChange={(e) => setLine(l.id, { discount: Math.max(0, Math.round(Number(e.target.value.replace(/[^\d]/g, "")) || 0)) })} /></label>
+                  <label className="text-sm"><div className={lbl}>Price per pack</div><DecimalInput value={l.pack_price} onValue={(v) => setLine(l.id, { pack_price: v })} /></label>
+                  <label className="text-sm"><div className={lbl}>Discount (TZS)</div><DecimalInput value={l.discount} onValue={(v) => setLine(l.id, { discount: v })} /></label>
                   <button type="button" aria-label={`Remove ${l.name}`} onClick={() => set({ lines: g.lines.filter((x) => x.id !== l.id) })} className="h-11 w-11 rounded-lg border flex items-center justify-center justify-self-end"><Trash2 className="w-4 h-4" /></button>
                   <div className="md:col-span-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm bg-muted/50 rounded-lg px-3 py-2">
                     <span><b className="font-mono">{fmtQty(linePieces(l))}</b> pcs into stock</span>
@@ -293,6 +294,7 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
         {block && g.lines.length > 0 && <p className="text-xs text-muted-foreground mt-2 text-right">{block}</p>}
       </section>
 
+      {added && <p role="status" className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 rounded-full bg-foreground text-background px-4 py-2 text-sm font-semibold shadow-lg">{added}</p>}
       {scanOpen && <BarcodeScannerModal continuous title="Scan items received" onClose={() => setScanOpen(false)} onScan={(c) => scan(c)} />}
       {quickAdd && <QuickAddDialog barcode={quickAdd.barcode} onClose={() => setQuickAdd(null)} onAdded={(p) => { setQuickAdd(null); addItem({ id: p.id, name: p.name, barcode: p.barcode, price: p.price, pack_unit: p.pack_unit, pack_size: p.pack_size, kind: "product" }); }} />}
       {approving && <PinDialog title="Approve invoice difference" approvers={approvers} needReason onClose={() => setApproving(false)} onConfirm={(approver_id, pin, reason) => {
@@ -553,4 +555,15 @@ function PriceApprovals() {
       })}</ul>
     </section>
   );
+}
+
+/** Keeps what is typed, so "12." and "0.50" can be entered. */
+function DecimalInput({ value, onValue }: { value: number; onValue: (v: number) => void }) {
+  const [text, setText] = useState(value ? String(value) : "");
+  const shown = Number(text) === value ? text : value ? String(value) : "";
+  return <Input inputMode="decimal" className="h-11 font-mono" value={shown} onChange={(e) => {
+    const t = e.target.value.replace(",", ".").replace(/[^\d.]/g, "");
+    if (!/^\d*(\.\d{0,2})?$/.test(t)) return;
+    setText(t); onValue(Number(t) || 0);
+  }} />;
 }
