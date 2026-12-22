@@ -2,11 +2,11 @@ export const TRADE_UNITS = ["pcs", "packet", "kg", "liters", "bag", "box", "cart
 export type TradeUnit = typeof TRADE_UNITS[number];
 type ProductStock = { id: string; opening_stock?: number; cost_price?: number };
 type PurchaseStock = { product_id?: string; qty: number; total_cost: number };
-type SaleStock = { items: { product_id: string; qty: number }[] };
+type SaleStock = { items: { product_id: string; qty: number; damaged?: boolean }[] };
 /** Immutable purchases and signed sale/refund quantities survive device union merges. */
 export function retailStock(product: ProductStock, purchases: PurchaseStock[], orders: SaleStock[]) {
   const received = purchases.filter((p) => p.product_id === product.id).reduce((n, p) => n + p.qty, 0);
-  const sold = orders.reduce((n, o) => n + o.items.filter((i) => i.product_id === product.id).reduce((s, i) => s + i.qty, 0), 0);
+  const sold = orders.reduce((n, o) => n + o.items.filter((i) => i.product_id === product.id && !i.damaged).reduce((s, i) => s + i.qty, 0), 0);
   return Math.max(0, (product.opening_stock ?? 0) + received - sold);
 }
 export function retailUnitCost(product: ProductStock, purchases: PurchaseStock[]) {
@@ -20,7 +20,7 @@ export function retailStockMap(products: ProductStock[], purchases: PurchaseStoc
   const received = new Map<string, number>();
   for (const p of purchases) if (p.product_id) received.set(p.product_id, (received.get(p.product_id) ?? 0) + p.qty);
   const sold = new Map<string, number>();
-  for (const o of orders) for (const i of o.items) sold.set(i.product_id, (sold.get(i.product_id) ?? 0) + i.qty);
+  for (const o of orders) for (const i of o.items) if (!i.damaged) sold.set(i.product_id, (sold.get(i.product_id) ?? 0) + i.qty);
   const out = new Map<string, number>();
   for (const p of products) out.set(p.id, Math.max(0, (p.opening_stock ?? 0) + (received.get(p.id) ?? 0) - (sold.get(p.id) ?? 0)));
   return out;

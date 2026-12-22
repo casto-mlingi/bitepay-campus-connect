@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { buildReturn, type ReturnLine } from "./returns";
 import { storeFeatures } from "./store-modules";
 import { createMemo, type BranchData } from "./store-finance";
 import { saleTax, orderTaxFields, validTaxCode, type TaxCode, type TaxSettings } from "./vat";
@@ -383,7 +384,7 @@ export type Product = {
 export type OrderStatus = "new" | "in-progress" | "ready" | "completed";
 export type DeliveryType = "pickup" | "delivery";
 
-export type OrderItem = { product_id: string; name: string; price: number; qty: number; tax_code?: TaxCode };
+export type OrderItem = { product_id: string; name: string; price: number; qty: number; tax_code?: TaxCode; damaged?: boolean };
 export type Order = {
   cost_amount?: number;
   id: string;
@@ -854,6 +855,7 @@ type Ctx = {
   posCashSale: (input: { items: OrderItem[]; cashReceived: number; customerName?: string; tender?: "cash" | "mobile"; reference?: string; table_no?: string; kitchen_note?: string; prepare?: boolean; waiter_id?: string; changeCustomer?: { phone: string; name?: string } }) => SaleResult;
   returnWalletCredit: (customerId: string, amount: number, pin: string) => Ok | Fail;
   reverseSale: (orderId: string, reason: string) => SaleResult;
+  returnItems: (orderId: string, lines: ReturnLine[], reason: string, damaged: boolean) => SaleResult;
   findCustomer: (query: string) => Profile | null;
   addCustomer: (input: { full_name: string; phone: string; initial_balance?: number; default_password?: string }) => Profile | null;
   addRawMaterial: (r: Omit<RawMaterial, "id" | "store_id">) => void;
@@ -2366,12 +2368,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTransactions((prev) => [{ id: uid("payout"), store_id: currentStoreId, customer_id: customerId, type: "deduction", amount, description: `Customer change returned in cash · by ${currentUser.full_name}`, created_at: Date.now(), wallet_payout: true, tender: "cash", balance_before: balance, by_name: currentUser.full_name, shift_id: activeShift.id }, ...prev]);
       return { ok: true };
     },
+    returnItems(orderId, lines, reason, damaged) {
+      if (!currentUser || currentUser.role !== "staff" || !canApproveRefund(currentUser.staff_role)) return { ok: false, reason: "Supervisor or owner approval required" };
+      const original = orders.find((o) => o.id === orderId && o.store_id === currentStoreId);
+      if (!original || !currentStoreId || !isRetail(store?.business_type) || original.reversed || original.is_reversal || original.payment_status !== "paid") return { ok: false, reason: "This sale cannot be returned" };
+      if ((original.wallet_paid ?? 0) > 0 || (original.change_saved ?? 0) > 0 || (original.debt_added ?? 0) > 0) return { ok: false, reason: "Wallet or credit sale: use the full Refund" };
+      const back = buildReturn(original, orders, lines, damaged);
+      if (!back) return { ok: false, reason: "Check the quantities to return" };
+      const mobile = original.tender === "mobile";
+      const share = (v?: number) => v == null ? undefined : -Math.round(v * back.ratio);
+      const credit: Order = {
+        ...original, id: nextOrderId(), receipt_no: `CN-${todayKey()}-${pad(receiptSeq.n + 1)}`,
+        items: back.items, total_amount: -back.amount, cash_paid: -back.amount, wallet_paid: 0,
+        cost_amount: damaged ? 0 : share(original.cost_amount), vat_amount: share(original.vat_amount),
+        cash_delta: mobile ? 0 : -back.amount, bank_delta: mobile ? -back.amount : 0,
+        loyalty_earned: 0, delivery_fee: 0, amount_received: undefined, change_returned: undefined, change_debt_settled: undefined, wallet_charge: undefined, debt_added: undefined, payments: [],
+        created_at: Date.now(), status: "completed", shift_id: activeShift?.id, cashier_id: currentUser.id, cashier_name: currentUser.full_name,
+        is_reversal: true, reversal_of: original.id, cancel_reason: reason,
+      };
+      setOrders((prev) => [credit, ...prev]);
+      if (mobile) adjustBank((b) => b - back.amount); else adjustCash((c) => c - back.amount);
+      return { ok: true, order: credit };
+    },
     reverseSale(orderId, reason) {
       if (!currentUser || currentUser.role !== "staff" || !canApproveRefund(currentUser.staff_role)) return { ok: false, reason: "Manager approval required" };
       if (!currentStoreId || !reason.trim()) return { ok: false, reason: "Store and refund reason required" };
       const original = orders.find((o) => o.id === orderId && o.store_id === currentStoreId);
       if (!original) return { ok: false, reason: "Order not found" };
       if (original.reversed || original.is_reversal) return { ok: false, reason: "Already reversed" };
+      if (orders.some((o) => o.reversal_of === original.id)) return { ok: false, reason: "Items already returned: use Customer return for the rest" };
       const id = nextOrderId();
       const receipt_no = `CN-${todayKey()}-${pad(receiptSeq.n + 1)}`;
       const credit: Order = {
