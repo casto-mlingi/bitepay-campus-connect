@@ -102,8 +102,12 @@ const CSS58 = `body{width:198px;padding:4px;font-size:10.5px}.name{font-size:14p
 export const receiptCss = (store?: Store | null) => CSS + (store?.receipt_paper === "58" ? CSS58 : "");
 
 export function printReceipt(order: Order, extras: ReceiptExtras = {}) {
-  const w = window.open("", "_blank", extras.store?.receipt_paper === "58" ? "width=260,height=700" : "width=380,height=700");
+  // Hidden frame: no new window and nothing for a pop-up blocker to stop.
+  const frame = document.body.appendChild(document.createElement("iframe"));
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0";
+  const w = frame.contentWindow;
   if (!w) return;
+  setTimeout(() => frame.remove(), 60_000);
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Receipt</title><style>${receiptCss(extras.store)}</style></head><body>${receiptHtml(order, extras)}</body></html>`);
   w.document.close();
   w.focus();

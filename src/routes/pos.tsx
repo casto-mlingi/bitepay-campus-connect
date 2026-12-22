@@ -14,6 +14,7 @@ import { BarcodeScannerModal } from "@/components/barcode-scanner-modal";
 import { useHardwareScanner } from "@/lib/use-hardware-scanner";
 import { scanBeep, scanErrorBeep } from "@/lib/scan-feedback";
 import { productDepartment, deptLabel } from "@/lib/pack-units";
+import { PayDialog } from "@/components/pay-dialog";
 import { StaffCredit } from "@/components/staff-credit";
 import { ReturnDialog } from "@/components/return-dialog";
 import { isRetail, waiterCanTakePayment, waiterWalletOnly } from "@/lib/business-rules";
@@ -261,33 +262,41 @@ function POS() {
     if (!res.ok) { showToast(res.reason); return; }
     const extras: ReceiptExtras = { paymentMode: cashPortion > 0 ? "cash" : "wallet", cashierName: currentUser?.full_name, cashReceived: cashPortion || undefined, change: 0 };
     setLastReceipt({ order: res.order, extras });
+    printReceipt(res.order, { ...extras, store });
     setLines([]); setSplitCash(0); setMobileRef(""); setKitchenNote(""); resetBill(res.order.id);
     if (qrOnly) { setCustomer(null); setWalletUnlocked([]); }
     showToast(`Sale ${res.order.receipt_no ?? res.order.id} — recorded`);
   };
 
-  // F1 opens payment; F1 again confirms the cash sale.
-  const f1 = useRef(() => {});
+  const [payDialog, setPayDialog] = useState(false);
+  const [channel, setChannel] = useState("");
+  const keys = useRef((_: string) => {});
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key !== "F1") return; e.preventDefault(); if (!e.repeat) f1.current(); };
+    const onKey = (e: KeyboardEvent) => { if (!["F1", "F2", "F3", "F4", "F8"].includes(e.key)) return; e.preventDefault(); if (!e.repeat) keys.current(e.key); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  f1.current = () => {
-    if (!lines.length || roomService || !canTakePayment || walletOnly) return;
-    if (!payOpen) { setMode("cash"); setPayOpen(true); return; }
-    if (mode === "cash" && canCash && activeShift) doCashSale(false);
+  keys.current = (key) => {
+    if (payDialog) return;
+    if (key === "F2") document.querySelector<HTMLInputElement>('[aria-label="Find product"]')?.focus();
+    else if (key === "F3") setShowBarcode(true);
+    else if (key === "F4") { if (lines.length) doSaveBill(); }
+    else if (key === "F8") { if (lastReceipt) printReceipt(lastReceipt.order, { ...lastReceipt.extras, store }); }
+    else if (!lines.length || roomService || !canTakePayment || walletOnly) return;
+    else if (payOpen && mode === "cash" && tender === "mobile") doCashSale(false);
+    else setPayDialog(true);
   };
 
-  const doCashSale = (saveChange: boolean) => {
+  const doCashSale = (saveChange: boolean, received = cashReceived) => {
+    const change = Math.max(0, received - total);
     if (walletOnly) { showToast("Waiters take wallet payments only — save the bill for the cashier"); return; }
     if (!canTakePayment) { showToast("Payments are taken by the cashier — save the bill instead"); return; }
     if (lines.length === 0) return;
-    if (!Number.isFinite(cashReceived) || cashReceived < total) { showToast("Enter the full amount received"); return; }
+    if (!Number.isFinite(received) || received < total) { showToast("Enter the full amount received"); return; }
     if (lipaBlock) { showToast(lipaBlock); return; }
     if (saveChange && change > 0 && changePhone.replace(/\D/g, "").length < 9) { showToast("Enter the customer phone number to save their credit"); return; }
     if (!requireShift()) return;
-    const effectiveReceived = cashReceived;
+    const effectiveReceived = received;
     const items = lines.map((l) => ({ product_id: l.product.id, name: l.product.name, price: l.product.price, qty: l.qty }));
     if (!isOnline && !saveChange) {
       enqueueSale({ kind: "cash", customer_name: cashName.trim() || "Walk-in", items, cash_received: effectiveReceived, tender, reference: saleRef, table_no: tableNo.trim() || undefined, kitchen_note: kitchenNote, prepare });
@@ -295,10 +304,11 @@ function POS() {
       setLines([]); setCashReceived(0); setCashName(""); setMobileRef("");
       return;
     }
-    const res = posCashSale({ items, cashReceived: effectiveReceived, customerName: cashName.trim() || (tender === "mobile" ? "Mobile Money" : "Walk-in Cash"), tender, reference: saleRef, table_no: tableNo.trim() || undefined, kitchen_note: kitchenNote, prepare, waiter_id: waiterId || undefined, changeCustomer: saveChange && change > 0 ? { phone: changePhone, name: cashName || billLabel } : undefined });
+    const res = posCashSale({ channel: tender === "mobile" ? channel || undefined : undefined, items, cashReceived: effectiveReceived, customerName: cashName.trim() || (tender === "mobile" ? "Mobile Money" : "Walk-in Cash"), tender, reference: saleRef, table_no: tableNo.trim() || undefined, kitchen_note: kitchenNote, prepare, waiter_id: waiterId || undefined, changeCustomer: saveChange && change > 0 ? { phone: changePhone, name: cashName || billLabel } : undefined });
     if (!res.ok) { showToast(res.reason); return; }
     const extras: ReceiptExtras = { paymentMode: "cash", cashReceived: effectiveReceived, change, cashierName: currentUser?.full_name };
     setLastReceipt({ order: res.order, extras });
+    printReceipt(res.order, { ...extras, store });
     setLines([]); setCashReceived(0); setCashName(""); setMobileRef(""); setKitchenNote(""); setChangePhone(""); resetBill(res.order.id);
     showToast(saveChange && change > 0 ? `${formatTZS(change)} saved as customer credit` : tender === "mobile" && change > 0 ? `Payment saved · give customer ${formatTZS(change)} cash change` : `Payment saved · receipt printed`);
   };
@@ -488,6 +498,9 @@ function POS() {
       </div>
       {creditedWaiter && <p className="text-sm text-muted-foreground -mt-2">Credited to <b>{creditedWaiter}</b></p>}
 
+      {payDialog && <PayDialog total={total} onClose={() => setPayDialog(false)}
+        onCash={(received) => { setPayDialog(false); setTender("cash"); setCashReceived(received); doCashSale(false, received); }}
+        onMobile={(c) => { setPayDialog(false); setChannel(c); setTender("mobile"); setMode("cash"); setPayOpen(true); setCashReceived(total); }} />}
       {payOpen && !roomService && lines.length > 0 && (
         <div className="rounded-2xl border-2 border-success/40 p-3 space-y-3">
           <div className="grid grid-cols-2 gap-1.5 p-1 bg-muted rounded-xl">

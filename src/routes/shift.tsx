@@ -259,7 +259,8 @@ function ShiftReport({ shift, onClose }: { shift: Shift; onClose: () => void }) 
   const total = (list: typeof mine) => list.reduce((n, o) => n + o.total_amount, 0);
   const sold = total(mine.filter((o) => !o.is_reversal)), returned = -total(mine.filter((o) => o.is_reversal));
   const voids = shift.voids ?? [];
-  const summary: [string, number][] = [["Sales", sold], ["Returns and refunds", returned], ["Net sales", sold - returned], ["Voided items value", voids.reduce((n, v) => n + v.price * v.qty, 0)],
+  const summary: [string, number][] = [["Sales", sold], ["Returns and refunds", returned], ["Net sales", sold - returned],
+    ...Object.entries(mine.reduce<Record<string, number>>((m, o) => { const k = o.tender === "mobile" ? o.pay_channel ?? "Mobile money" : "Cash"; if (o.cash_paid) m[k] = (m[k] ?? 0) + o.cash_paid; return m; }, {})).map(([k, v]): [string, number] => [`Paid by ${k}`, v]), ["Voided items value", voids.reduce((n, v) => n + v.price * v.qty, 0)],
     ...voids.map((v): [string, number] => [`Void ${new Date(v.at).toLocaleTimeString()} · ${v.name} × ${v.qty}`, v.price * v.qty])];
   const kitchenOn = storeFeatures(store).kitchen;
   const { t } = useT();

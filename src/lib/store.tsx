@@ -442,6 +442,7 @@ export type Order = {
   vat_mode?: "inclusive" | "exclusive";
   vat_amount?: number;
   staff_debtor_id?: string;
+  pay_channel?: string;
   /** Online order written by the server (online-order.ts). */
   channel?: "online";
   payment_method?: OnlinePayment;
@@ -860,7 +861,7 @@ type Ctx = {
   /** Flat delivery fee for the active canteen (set by staff in Settings). */
   deliveryFee: number;
   posSale: (input: { customerId: string; items: OrderItem[]; cashPortion?: number; tender?: "cash" | "mobile"; reference?: string; table_no?: string; kitchen_note?: string; prepare?: boolean; waiter_id?: string; allowDebt?: boolean }) => SaleResult;
-  posCashSale: (input: { items: OrderItem[]; cashReceived: number; customerName?: string; tender?: "cash" | "mobile"; reference?: string; table_no?: string; kitchen_note?: string; prepare?: boolean; waiter_id?: string; changeCustomer?: { phone: string; name?: string } }) => SaleResult;
+  posCashSale: (input: { channel?: string; items: OrderItem[]; cashReceived: number; customerName?: string; tender?: "cash" | "mobile"; reference?: string; table_no?: string; kitchen_note?: string; prepare?: boolean; waiter_id?: string; changeCustomer?: { phone: string; name?: string } }) => SaleResult;
   returnWalletCredit: (customerId: string, amount: number, pin: string) => Ok | Fail;
   reverseSale: (orderId: string, reason: string) => SaleResult;
   recordVoid: (item: { product_id: string; name: string; price: number; qty: number }) => void;
@@ -2333,8 +2334,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     posSale({ customerId, items, cashPortion = 0, tender = "cash", reference, table_no, kitchen_note, prepare, waiter_id, allowDebt }) {
       return _executePosSale(customerId, items, cashPortion, tender, reference, table_no, kitchen_note, prepare, waiter_id, allowDebt);
     },
-    posCashSale({ items, cashReceived, customerName = "Walk-in", tender = "cash", reference, table_no, kitchen_note, prepare, waiter_id, changeCustomer }) {
-      return _executeCashSale(items, cashReceived, customerName || (tender === "mobile" ? "Mobile Money" : "Walk-in Cash"), tender, reference, table_no, kitchen_note, prepare, waiter_id, changeCustomer);
+    posCashSale({ items, cashReceived, customerName = "Walk-in", tender = "cash", reference, table_no, kitchen_note, prepare, waiter_id, changeCustomer, channel }) {
+      const res = _executeCashSale(items, cashReceived, customerName || (tender === "mobile" ? "Mobile Money" : "Walk-in Cash"), tender, reference, table_no, kitchen_note, prepare, waiter_id, changeCustomer);
+      if (!res.ok || !channel) return res;
+      setOrders((prev) => prev.map((o) => (o.id === res.order.id ? { ...o, pay_channel: channel } : o)));
+      return { ok: true, order: { ...res.order, pay_channel: channel } };
     },
     setKitchenNote(orderId, note) {
       if (!can("pos.sell")) return { ok: false, reason: "Staff only" };
