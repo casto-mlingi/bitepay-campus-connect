@@ -6,10 +6,12 @@
 export type LossDisposition = "spoilage" | "cashier" | "waiter" | "team";
 export type LossBasis = "cost" | "retail";
 export type LossCharge = { staff_id: string; name: string; amount: number };
-export type StaffDebtPayment = { id: string; store_id: string; staff_id: string; amount: number; method: "cash" | "salary"; note?: string; recorded_by?: string; created_at: number };
+export type StaffDebtPayment = { id: string; store_id: string; staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string; recorded_by?: string; created_at: number };
 
 type Line = { product_id: string; name: string; expected: number; counted: number; disposition?: LossDisposition; charges?: LossCharge[]; loss_amount?: number };
-type ShiftLike = { id: string; store_id: string; closed_at?: number; stock_counts?: Line[] };
+type ShiftLike = { id: string; store_id: string; closed_at?: number; stock_counts?: Line[]; cashier_id?: string; cash_variance?: number };
+/** Older shortages were closed before debts existed, so they are not charged. */
+export const CASH_DEBT_FROM = Date.UTC(2026, 11, 22);
 
 export const shortage = (l: { expected: number; counted: number }) => Math.max(0, Math.round(l.expected) - l.counted);
 
@@ -33,6 +35,7 @@ export function staffDebtBalances(shifts: ShiftLike[], payments: StaffDebtPaymen
   const get = (id: string) => { let r = out.get(id); if (!r) { r = { charged: 0, paid: 0, balance: 0, incidents: [] }; out.set(id, r); } return r; };
   for (const s of shifts) {
     if (!s.closed_at) continue;
+    if (s.cashier_id && (s.cash_variance ?? 0) < 0 && s.closed_at >= CASH_DEBT_FROM) { const r = get(s.cashier_id); r.charged += -s.cash_variance!; r.incidents.push({ shift_id: s.id, date: s.closed_at, item: "Cash short in drawer", amount: -s.cash_variance! }); }
     for (const l of s.stock_counts ?? []) for (const c of l.charges ?? []) { const r = get(c.staff_id); r.charged += c.amount; r.incidents.push({ shift_id: s.id, date: s.closed_at, item: `${shortage(l)}× ${l.name}`, amount: c.amount }); }
   }
   const seen = new Set<string>();

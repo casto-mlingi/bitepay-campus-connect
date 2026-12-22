@@ -237,14 +237,14 @@ function StaffDebts({ flash }: { flash: (m: string) => void }) {
   const rows = [...balances.entries()].filter(([, r]) => r.charged > 0);
   const [open, setOpen] = useState<string | null>(null);
   const [amount, setAmount] = useState(0);
-  const [method, setMethod] = useState<"cash" | "salary">("cash");
+  const [method, setMethod] = useState<"cash" | "salary" | "writeoff">("cash");
   const [note, setNote] = useState("");
-  const nameOf = (id: string) => shifts.flatMap((s) => s.stock_counts ?? []).flatMap((l) => l.charges ?? []).find((c) => c.staff_id === id)?.name ?? "Staff";
+  const nameOf = (id: string) => shifts.flatMap((s) => s.stock_counts ?? []).flatMap((l) => l.charges ?? []).find((c) => c.staff_id === id)?.name ?? shifts.find((s) => s.cashier_id === id)?.cashier_name ?? "Staff";
   const canSettle = hasStaffRole("supervisor");
   return (
     <section className="mt-6 bg-surface border rounded-2xl p-4">
-      <h2 className="font-bold text-lg">Staff stock debts</h2>
-      <p className="text-sm text-muted-foreground">Missing stock charged at shift close. Settle by cash or salary deduction.</p>
+      <h2 className="font-bold text-lg">Staff debts</h2>
+      <p className="text-sm text-muted-foreground">Missing stock and cash shortages from shift close. Only the owner can clear a debt or deduct it from salary.</p>
       {rows.length === 0 && <p className="mt-3 rounded-xl bg-muted/40 p-4 text-center text-sm text-muted-foreground">No outstanding staff debts — all shifts balanced.</p>}
       <ul className="mt-3 divide-y">{rows.map(([id, r]) => <li key={id} className="py-3">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
@@ -255,7 +255,7 @@ function StaffDebts({ flash }: { flash: (m: string) => void }) {
         <details className="mt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">History ({r.incidents.length})</summary><ul className="mt-1 space-y-0.5">{r.incidents.map((i, n) => <li key={n}>{new Date(i.date).toLocaleDateString()} · {i.item} · {i.shift_id} · {formatTZS(i.amount)}</li>)}</ul></details>
         {open === id && <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto_1fr_auto]">
           <Input aria-label="Amount" type="number" inputMode="numeric" min={1} max={r.balance} value={amount || ""} onChange={(e) => setAmount(Math.round(Number(e.target.value) || 0))} />
-          <select aria-label="Method" className="min-h-10 rounded-lg border bg-background px-3 text-sm" value={method} onChange={(e) => setMethod(e.target.value as "cash" | "salary")}><option value="cash">Cash paid</option><option value="salary">Salary deduction</option></select>
+          <select aria-label="Method" className="min-h-10 rounded-lg border bg-background px-3 text-sm" value={method} onChange={(e) => setMethod(e.target.value as "cash" | "salary" | "writeoff")}><option value="cash">Cash paid</option>{hasStaffRole("owner") && <><option value="salary">Salary deduction</option><option value="writeoff">Clear debt (write off)</option></>}</select>
           <Input aria-label="Note" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
           <Button onClick={() => { if (amount > r.balance) return flash(`Enter up to ${formatTZS(r.balance)}`); const res = settleStaffDebt({ staff_id: id, amount, method, note }); flash(res.ok ? "Payment recorded" : res.reason); if (res.ok) setOpen(null); }}>Save</Button>
         </div>}

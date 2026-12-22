@@ -934,7 +934,7 @@ type Ctx = {
   saveMembershipPackage: (input: { id?: string; name: string; price: number; validity_days: number; discount_percent: number; perks?: string; active: boolean }) => Ok | Fail;
   sellMembership: (input: { full_name: string; phone: string; id_number?: string; package_id: string; tender: "cash" | "mobile"; reference?: string }) => Ok | Fail;
   recordSafeMovement: (input: { kind: "owner" | "bank"; amount: number; reference?: string; note?: string; owner_id?: string; owner_pin?: string }) => Ok | Fail;
-  settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary"; note?: string }) => Ok | Fail;
+  settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string }) => Ok | Fail;
   closeShift: (input: { counted_cash: number; counted_mobile: number; retained_float: number; cash_drop: number; witness_id: string; witness_pin: string; notes?: string }) => Promise<Shift>;
   enqueueSale: (payload: Omit<PendingSale, "id" | "queued_at" | "store_id">) => void;
 
@@ -3446,6 +3446,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     settleStaffDebt({ staff_id, amount, method, note }) {
       if (!currentStoreId || !currentUser) return { ok: false, reason: "No store selected" };
       if (!hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can settle staff debts" };
+      if (method !== "cash" && !hasStaffRole("owner")) return { ok: false, reason: "Only the owner can clear a debt or deduct it from salary" };
+      if (staff_id === currentUser.id && !hasStaffRole("owner")) return { ok: false, reason: "Someone else must settle your own debt" };
+      if (method === "writeoff" && !note?.trim()) return { ok: false, reason: "Enter why the debt is cleared" };
       const amt = Math.round(amount);
       if (!Number.isSafeInteger(amt) || amt <= 0) return { ok: false, reason: "Enter a valid amount" };
       setStaffDebtPayments((prev) => [{ id: crypto.randomUUID(), store_id: currentStoreId, staff_id, amount: amt, method, note: note?.trim() || undefined, recorded_by: currentUser.full_name, created_at: Date.now() }, ...prev]);
