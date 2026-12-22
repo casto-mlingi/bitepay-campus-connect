@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { nextBarcodes } from "./shelf-label";
 import { STAFF_CREDIT_LIMIT } from "./staff-debts";
 import { staffDebtBalances } from "./staff-debts";
 import { buildReturn, type ReturnLine } from "./returns";
@@ -367,6 +368,7 @@ export type Product = {
   gradient: string;
   image?: string; // data URL or asset URL for a dish photo
   updated_at?: number;
+  label_price?: number; // price on the printed shelf label
   archived_at?: number; // hidden from POS/menu; kept so past sales still resolve
   unit?: TradeUnit;
   pack_unit?: TradeUnit; // wholesale pack bought from suppliers, e.g. crate
@@ -948,6 +950,8 @@ type Ctx = {
   wasteStock: (productId: string, qty: number, reason: string) => Ok | Fail;
   deleteGrnDraft: (grnId: string) => void;
   receiveExchange: (grnId: string, returnId: string) => Ok | Fail;
+  assignBarcodes: () => void;
+  markLabelled: (productIds: string[]) => void;
   paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: PaymentMethod }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string }) => Ok | Fail;
   closeShift: (input: { counted_cash: number; counted_mobile: number; retained_float: number; cash_drop: number; witness_id: string; witness_pin: string; notes?: string }) => Promise<Shift>;
@@ -3508,6 +3512,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setPurchases((prev) => [...back.filter((r) => !prev.some((p) => p.id === r.id)), ...prev]);
       setGoodsReceipts((prev) => prev.map((x) => x.id === grnId ? { ...x, status: "posted", updated_at: now, returns: x.returns?.map((r) => (r.id === returnId ? { ...r, exchanged_at: now } : r)) } : x));
       return { ok: true };
+    },
+    assignBarcodes() {
+      if (!currentStoreId || !can("grn.receive")) return;
+      const need = products.filter((p) => p.store_id === currentStoreId && !p.archived_at && !p.barcode);
+      const codes = nextBarcodes(products.filter((p) => p.store_id === currentStoreId).flatMap((p) => [p.barcode ?? "", p.sku ?? ""]), need.length);
+      const byId = new Map(need.map((p, i) => [p.id, codes[i]]));
+      setProducts((prev) => prev.map((p) => (byId.has(p.id) && !p.barcode ? { ...p, barcode: byId.get(p.id), updated_at: Date.now() } : p)));
+    },
+    markLabelled(productIds) {
+      if (!can("grn.receive")) return;
+      const ids = new Set(productIds);
+      setProducts((prev) => prev.map((p) => (ids.has(p.id) ? { ...p, label_price: p.price, updated_at: Date.now() } : p)));
     },
     paySalary({ staff_id, name, month, gross, deduction, method }) {
       if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can pay salaries" };

@@ -1,4 +1,5 @@
 import { squarePhoto } from "@/components/bulk-photos";
+import { ShelfLabels } from "./shelf-labels";
 import { PriceCalc } from "./price-calc";
 import { GrnDocument } from "./grn-document";
 import { ExpiryPanel } from "./expiry-panel";
@@ -23,14 +24,14 @@ import { grnTotals, grnVariance, lineValue, linePieces, pieceCost, postBlock, ma
  * Drafts save without touching stock or money; posting is final and can only
  * be undone by a return to supplier or a reversal (manager PIN + reason).
  */
-type Section = "receive" | "received" | "prices";
+type Section = "receive" | "received" | "prices" | "labels";
 
 export function GrnPanel() {
   const { can, goodsReceipts } = useStore();
   const [section, setSection] = useState<Section>("receive");
   const [editing, setEditing] = useState<GoodsReceipt | null>(null);
   const pending = goodsReceipts.reduce((n, g) => n + (g.price_requests ?? []).filter((r) => r.status === "pending").length, 0);
-  const sections: [Section, string][] = [["receive", "Receive goods"], ["received", "Received goods"], ...(can("grn.approve") ? [["prices", `Price approvals${pending ? ` (${pending})` : ""}`] as [Section, string]] : [])];
+  const sections: [Section, string][] = [["receive", "Receive goods"], ["received", "Received goods"], ["labels", "Shelf labels"], ...(can("grn.approve") ? [["prices", `Price approvals${pending ? ` (${pending})` : ""}`] as [Section, string]] : [])];
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
@@ -43,6 +44,7 @@ export function GrnPanel() {
       <WastagePanel />
       <GrnList onContinue={(g) => { setEditing(g); setSection("receive"); }} /></>}
       {section === "prices" && <PriceApprovals />}
+      {section === "labels" && <ShelfLabels />}
     </div>
   );
 }
