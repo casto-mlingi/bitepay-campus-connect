@@ -18,9 +18,9 @@ export function SalaryPanel({ flash }: { flash: (m: string) => void }) {
 }
 
 function SalaryRow({ p, flash }: { p: Profile; flash: (m: string) => void }) {
-  const { shifts, staffDebtPayments, expenses, paySalary, hasStaffRole } = useStore();
+  const { shifts, orders, staffDebtPayments, expenses, paySalary, hasStaffRole } = useStore();
   const owner = hasStaffRole("owner");
-  const debt = Math.max(0, staffDebtBalances(shifts, staffDebtPayments).get(p.id)?.balance ?? 0);
+  const debt = Math.max(0, staffDebtBalances(shifts, staffDebtPayments, orders).get(p.id)?.balance ?? 0);
   const history = expenses.filter((e) => e.salary_staff_id === p.id).sort((a, b) => b.date - a.date);
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [gross, setGross] = useState(history[0]?.salary_gross ?? 0);

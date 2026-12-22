@@ -234,14 +234,14 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function StaffDebts({ flash }: { flash: (m: string) => void }) {
-  const { shifts, staffDebtPayments, settleStaffDebt, hasStaffRole } = useStore();
-  const balances = useMemo(() => staffDebtBalances(shifts, staffDebtPayments), [shifts, staffDebtPayments]);
+  const { shifts, orders, profiles, staffDebtPayments, settleStaffDebt, hasStaffRole } = useStore();
+  const balances = useMemo(() => staffDebtBalances(shifts, staffDebtPayments, orders), [shifts, staffDebtPayments, orders]);
   const rows = [...balances.entries()].filter(([, r]) => r.charged > 0);
   const [open, setOpen] = useState<string | null>(null);
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState<"cash" | "salary" | "writeoff">("cash");
   const [note, setNote] = useState("");
-  const nameOf = (id: string) => shifts.flatMap((s) => s.stock_counts ?? []).flatMap((l) => l.charges ?? []).find((c) => c.staff_id === id)?.name ?? shifts.find((s) => s.cashier_id === id)?.cashier_name ?? "Staff";
+  const nameOf = (id: string) => shifts.flatMap((s) => s.stock_counts ?? []).flatMap((l) => l.charges ?? []).find((c) => c.staff_id === id)?.name ?? shifts.find((s) => s.cashier_id === id)?.cashier_name ?? profiles.find((p) => p.id === id)?.full_name ?? "Staff";
   const canSettle = hasStaffRole("supervisor");
   return (
     <section className="mt-6 bg-surface border rounded-2xl p-4">

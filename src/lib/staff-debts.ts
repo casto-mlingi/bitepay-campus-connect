@@ -30,7 +30,7 @@ export function lossCharges(qty: number, unitCost: number, unitPrice: number, di
 export const unresolvedLosses = (lines: Line[]) => lines.filter((l) => shortage(l) > 0 && !l.disposition);
 
 /** Outstanding stock debt per staff member: closed-shift charges minus settlements. */
-export function staffDebtBalances(shifts: ShiftLike[], payments: StaffDebtPayment[]) {
+export function staffDebtBalances(shifts: ShiftLike[], payments: StaffDebtPayment[], orders: { id: string; staff_debtor_id?: string; total_amount: number; created_at: number; receipt_no?: string }[] = []) {
   const out = new Map<string, { charged: number; paid: number; balance: number; incidents: { shift_id: string; date: number; item: string; amount: number }[] }>();
   const get = (id: string) => { let r = out.get(id); if (!r) { r = { charged: 0, paid: 0, balance: 0, incidents: [] }; out.set(id, r); } return r; };
   for (const s of shifts) {
@@ -38,8 +38,12 @@ export function staffDebtBalances(shifts: ShiftLike[], payments: StaffDebtPaymen
     if (s.cashier_id && (s.cash_variance ?? 0) < 0 && s.closed_at >= CASH_DEBT_FROM) { const r = get(s.cashier_id); r.charged += -s.cash_variance!; r.incidents.push({ shift_id: s.id, date: s.closed_at, item: "Cash short in drawer", amount: -s.cash_variance! }); }
     for (const l of s.stock_counts ?? []) for (const c of l.charges ?? []) { const r = get(c.staff_id); r.charged += c.amount; r.incidents.push({ shift_id: s.id, date: s.closed_at, item: `${shortage(l)}× ${l.name}`, amount: c.amount }); }
   }
+  for (const o of orders) if (o.staff_debtor_id) { const r = get(o.staff_debtor_id); r.charged += o.total_amount; r.incidents.push({ shift_id: o.receipt_no ?? o.id, date: o.created_at, item: "Items taken on staff credit", amount: o.total_amount }); }
   const seen = new Set<string>();
   for (const p of payments) { if (seen.has(p.id)) continue; seen.add(p.id); get(p.staff_id).paid += p.amount; }
   for (const r of out.values()) r.balance = r.charged - r.paid;
   return out;
 }
+
+/** Most one person can take on credit in a calendar month (TZS). */
+export const STAFF_CREDIT_LIMIT = 100_000;

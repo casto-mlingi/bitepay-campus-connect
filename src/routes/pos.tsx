@@ -14,6 +14,7 @@ import { BarcodeScannerModal } from "@/components/barcode-scanner-modal";
 import { useHardwareScanner } from "@/lib/use-hardware-scanner";
 import { scanBeep, scanErrorBeep } from "@/lib/scan-feedback";
 import { productDepartment, deptLabel } from "@/lib/pack-units";
+import { StaffCredit } from "@/components/staff-credit";
 import { ReturnDialog } from "@/components/return-dialog";
 import { isRetail, waiterCanTakePayment, waiterWalletOnly } from "@/lib/business-rules";
 import { walletSettlement, wholeAmount } from "@/lib/pos-payments";
@@ -661,6 +662,7 @@ function POS() {
             </div>
             <Button variant="outline" onClick={() => setShowBarcode(true)} aria-label="Scan item barcode" className="h-12 px-4 text-base font-semibold"><ScanBarcode className="w-5 h-5 sm:mr-2" /><span className="hidden sm:inline">Scan</span></Button>
             {retail && ["owner", "supervisor", "cashier"].includes(currentUser?.staff_role ?? "") && <ReturnDialog />}
+            {retail && ["owner", "supervisor"].includes(currentUser?.staff_role ?? "") && <StaffCredit items={lines.map((l) => ({ product_id: l.product.id, name: l.product.name, price: l.product.price, qty: l.qty }))} onDone={(m) => { showToast(m); if (m.endsWith("recorded")) setLines([]); }} />}
             <Button variant="outline" onClick={() => setShowTabs(true)} className="h-12 px-4 text-base font-semibold relative">
               <ListOrdered className="w-5 h-5 sm:mr-2" /><span className="hidden sm:inline">Saved bills</span>
               {openBills.length > 0 && <span className="ml-1.5 min-w-6 h-6 px-1.5 rounded-full bg-primary text-primary-foreground text-xs font-bold grid place-items-center">{openBills.length}</span>}

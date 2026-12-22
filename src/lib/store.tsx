@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { STAFF_CREDIT_LIMIT } from "./staff-debts";
 import { staffDebtBalances } from "./staff-debts";
 import { buildReturn, type ReturnLine } from "./returns";
 import { storeFeatures } from "./store-modules";
@@ -440,6 +441,7 @@ export type Order = {
   /** VAT charged on this sale (vat.ts), fixed at sale time. exclusive: total_amount = items + vat_amount. */
   vat_mode?: "inclusive" | "exclusive";
   vat_amount?: number;
+  staff_debtor_id?: string;
   /** Online order written by the server (online-order.ts). */
   channel?: "online";
   payment_method?: OnlinePayment;
@@ -939,6 +941,7 @@ type Ctx = {
   saveMembershipPackage: (input: { id?: string; name: string; price: number; validity_days: number; discount_percent: number; perks?: string; active: boolean }) => Ok | Fail;
   sellMembership: (input: { full_name: string; phone: string; id_number?: string; package_id: string; tender: "cash" | "mobile"; reference?: string }) => Ok | Fail;
   recordSafeMovement: (input: { kind: "owner" | "bank"; amount: number; reference?: string; note?: string; owner_id?: string; owner_pin?: string }) => Ok | Fail;
+  chargeStaff: (staffId: string, items: OrderItem[]) => SaleResult;
   paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: PaymentMethod }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string }) => Ok | Fail;
   closeShift: (input: { counted_cash: number; counted_mobile: number; retained_float: number; cash_drop: number; witness_id: string; witness_pin: string; notes?: string }) => Promise<Shift>;
@@ -2380,7 +2383,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!currentUser || currentUser.role !== "staff" || !["owner", "supervisor", "cashier"].includes(currentUser.staff_role ?? "")) return { ok: false, reason: "Only a cashier, supervisor or the owner can receive returns" };
       const original = orders.find((o) => o.id === orderId && o.store_id === currentStoreId);
       if (!original || !currentStoreId || !isRetail(store?.business_type) || original.reversed || original.is_reversal || original.payment_status !== "paid") return { ok: false, reason: "This sale cannot be returned" };
-      if ((original.wallet_paid ?? 0) > 0 || (original.change_saved ?? 0) > 0 || (original.debt_added ?? 0) > 0) return { ok: false, reason: "Wallet or credit sale: use the full Refund" };
+      if (original.staff_debtor_id || (original.wallet_paid ?? 0) > 0 || (original.change_saved ?? 0) > 0 || (original.debt_added ?? 0) > 0) return { ok: false, reason: "Wallet or credit sale: use the full Refund" };
       const back = buildReturn(original, orders, lines, damaged);
       if (!back) return { ok: false, reason: "Check the quantities to return" };
       const mobile = original.tender === "mobile";
@@ -3449,10 +3452,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSafeMovements((prev) => [{ id: crypto.randomUUID(), store_id: currentStoreId, kind, amount: amt, reference: reference?.trim() || undefined, note: note?.trim() || undefined, recorded_by: currentUser.full_name, confirmed_by, created_at: Date.now() }, ...prev]);
       return { ok: true };
     },
+    chargeStaff(staffId, items) {
+      if (!currentUser || !currentStoreId || !isRetail(store?.business_type) || !canApproveRefund(currentUser.staff_role)) return { ok: false, reason: "A supervisor or the owner must approve staff credit" };
+      const person = profiles.find((p) => p.id === staffId && p.role === "staff" && !p.disabled);
+      if (!person || staffId === currentUser.id) return { ok: false, reason: "Someone else must approve your own credit" };
+      if (!items.length || items.some((i) => !(i.qty > 0) || !(i.price >= 0))) return { ok: false, reason: "Invalid basket" };
+      const stock = retailStockMap(products.filter((p) => p.store_id === currentStoreId), purchases.filter((p) => p.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId));
+      if (items.some((i) => i.qty > (stock.get(i.product_id) ?? 0))) return { ok: false, reason: "Not enough stock" };
+      const total = Math.round(items.reduce((n, i) => n + i.price * i.qty, 0));
+      const month = new Date().toISOString().slice(0, 7);
+      const taken = orders.reduce((n, o) => o.staff_debtor_id === staffId && new Date(o.created_at).toISOString().slice(0, 7) === month ? n + o.total_amount : n, 0);
+      if (taken + total > STAFF_CREDIT_LIMIT) return { ok: false, reason: `Monthly staff credit limit is TZS ${STAFF_CREDIT_LIMIT.toLocaleString()}; ${taken.toLocaleString()} already used` };
+      const order: Order = {
+        id: nextOrderId(), receipt_no: nextReceiptNo(), store_id: currentStoreId, customer_id: "walkin", customer_name: person.full_name, staff_debtor_id: staffId,
+        items, total_amount: total, ...orderTaxFields(saleTax(items, store, taxCodeOf)),
+        cost_amount: Math.round(items.reduce((n, i) => { const p = products.find((p) => p.id === i.product_id); return n + (p ? retailUnitCost(p, purchases.filter((r) => r.store_id === currentStoreId)) * i.qty : 0); }, 0)),
+        status: "completed", payment_status: "paid", delivery_type: "pickup", created_at: Date.now(), cash_paid: 0, wallet_paid: 0, cash_delta: 0, bank_delta: 0, tender: "cash",
+        shift_id: activeShift?.id, cashier_id: currentUser.id, cashier_name: currentUser.full_name,
+      };
+      setOrders((prev) => [order, ...prev]);
+      return { ok: true, order };
+    },
     paySalary({ staff_id, name, month, gross, deduction, method }) {
       if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can pay salaries" };
       if (staff_id === currentUser.id && !hasStaffRole("owner")) return { ok: false, reason: "The owner must pay your salary" };
-      const debt = staffDebtBalances(shifts, staffDebtPayments).get(staff_id)?.balance ?? 0;
+      const debt = staffDebtBalances(shifts, staffDebtPayments, orders).get(staff_id)?.balance ?? 0;
       if (!Number.isSafeInteger(gross) || gross <= 0 || !Number.isSafeInteger(deduction) || deduction < 0 || deduction > Math.max(0, Math.min(gross, debt))) return { ok: false, reason: "Check the salary and deduction amounts" };
       if (deduction > 0 && !hasStaffRole("owner")) return { ok: false, reason: "Only the owner can deduct a debt" };
       if (expenses.some((e) => e.store_id === currentStoreId && e.salary_staff_id === staff_id && e.salary_month === month)) return { ok: false, reason: "Already paid for this month" };
