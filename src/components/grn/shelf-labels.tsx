@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 type Job = { at: number; total: number; template: Template; copies: Record<string, number> };
+const BATCH = 200;
 type Filter = "pending" | "missing" | "all";
 
 export function ShelfLabels() {
@@ -23,49 +24,85 @@ export function ShelfLabels() {
   const chosen = mine.filter((p) => (copies[p.id] ?? 0) > 0);
   const ready = chosen.filter((p) => p.barcode);
   const total = ready.reduce((n, p) => n + copies[p.id], 0);
+  const [start, setStart] = useState(0);
+  const [focus, setFocus] = useState("");
+  // Browsers stall on very large jobs, so print in batches.
+  const queue = ready.flatMap((p) => Array<typeof p>(copies[p.id]).fill(p));
+  const from = start < queue.length ? start : 0;
+  const batch = queue.slice(from, from + BATCH);
+  const grouped = () => [...new Set(batch)].map((p) => ({ name: p.name, price: p.price, barcode: p.barcode!, copies: batch.filter((x) => x === p).length }));
+  const sample = mine.find((p) => p.id === focus && p.barcode) ?? ready[0] ?? shown.find((p) => p.barcode);
+  const sampleHtml = sample ? labelHtml([{ name: sample.name, price: sample.price, barcode: sample.barcode!, copies: 1 }], size, store?.name ?? "", store?.receipt_logo, template) : "";
   const resize = (next: { width: number; height: number }) => { setSize(next); try { localStorage.setItem("label-size", JSON.stringify(next)); } catch { /* size is only a convenience */ } };
 
   const remember = (job: Job) => { const next = [job, ...history].slice(0, 20); setHistory(next); try { localStorage.setItem(`label-jobs:${store?.id}`, JSON.stringify(next)); } catch { /* history is only a convenience */ } };
-  const print = (preview: boolean) => {
-    const html = labelHtml(ready.map((p) => ({ name: p.name, price: p.price, barcode: p.barcode!, copies: preview ? 1 : copies[p.id] })), size, store?.name ?? "", store?.receipt_logo, template);
-    if (preview) { const w = window.open("", "_blank"); w?.document.write(html); w?.document.close(); return; }
+  const print = () => {
     const frame = document.body.appendChild(document.createElement("iframe"));
-    frame.style.cssText = "position:fixed;width:0;height:0;border:0";
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0";
     const w = frame.contentWindow!;
-    w.document.write(html); w.document.close();
+    w.document.write(labelHtml(grouped(), size, store?.name ?? "", store?.receipt_logo, template)); w.document.close();
     setTimeout(() => {
-      w.print();
-      setTimeout(() => { if (window.confirm(`Did all ${total} labels print correctly?`)) { markLabelled(ready.map((p) => p.id)); remember({ at: Date.now(), total, template, copies: Object.fromEntries(ready.map((p) => [p.id, copies[p.id]])) }); setCopies({}); } frame.remove(); }, 500);
-    }, 300);
+      w.focus(); w.print();
+      setTimeout(() => {
+        if (window.confirm(`Did labels ${from + 1} to ${from + batch.length} print correctly?`)) {
+          const next = from + batch.length;
+          // An item is marked only once its last copy is out.
+          markLabelled([...new Set(batch)].filter((p) => queue.lastIndexOf(p) < next).map((p) => p.id));
+          if (next >= queue.length) { remember({ at: Date.now(), total, template, copies: Object.fromEntries(ready.map((p) => [p.id, copies[p.id]])) }); setCopies({}); setStart(0); }
+          else setStart(next);
+        }
+        frame.remove();
+      }, 500);
+    }, 600);
   };
 
+  const pick = (k: Filter, label: string, n: number) => (
+    <button type="button" onClick={() => setFilter(k)} aria-pressed={filter === k} className={`text-left rounded-xl border p-3 ${filter === k ? "border-primary bg-primary/10" : "bg-background"}`}>
+      <span className="block text-2xl font-bold tabular-nums">{n.toLocaleString()}</span><span className="text-xs text-muted-foreground">{label}</span>
+    </button>
+  );
   return (
-    <div className="bg-surface border rounded-2xl p-4 space-y-3">
-      <h2 className="font-bold text-lg">Shelf labels</h2>
-      <div className="flex flex-wrap gap-2">
-        {([["pending", `Need label (${pending.length})`], ["missing", `No barcode (${missing.length})`], ["all", `All (${mine.length})`]] as const).map(([k, t]) => <Button key={k} variant={filter === k ? "default" : "outline"} onClick={() => setFilter(k)}>{t}</Button>)}
-        {missing.length > 0 && <Button variant="outline" onClick={() => { if (window.confirm(`Create barcodes for ${missing.length} items?\n\n${missing.slice(0, 15).map((p) => p.name).join("\n")}${missing.length > 15 ? "\n…" : ""}`)) assignBarcodes(); }}>Generate missing barcodes</Button>}
+    <div className="space-y-3">
+      <div className="grid grid-cols-3 gap-2">{pick("pending", "Need a new label", pending.length)}{pick("missing", "Without barcode", missing.length)}{pick("all", "All products", mine.length)}</div>
+      <div className="grid gap-3 lg:grid-cols-[1fr_20rem] items-start">
+        <section className="bg-surface border rounded-2xl p-3 space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <Input className="flex-1 min-w-48" placeholder="Search name, barcode, SKU or category" value={q} onChange={(e) => setQ(e.target.value)} />
+            <select aria-label="Price changed" className="h-10 border rounded-md bg-background px-2 text-sm" value={days} onChange={(e) => setDays(Number(e.target.value))}><option value={0}>Price changed: any time</option><option value={1}>Last 24 hours</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option></select>
+            {missing.length > 0 && <Button variant="outline" onClick={() => { if (window.confirm(`Create barcodes for ${missing.length} items?`)) assignBarcodes(); }}>Generate missing barcodes</Button>}
+          </div>
+          <div className="max-h-[60dvh] overflow-auto">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-surface text-xs text-muted-foreground"><tr>
+                <th className="p-2 w-8"><input type="checkbox" aria-label="Select all shown" checked={shown.length > 0 && shown.every((p) => copies[p.id] > 0)} onChange={(e) => { setStart(0); setCopies((c) => ({ ...c, ...Object.fromEntries(shown.map((p) => [p.id, e.target.checked ? c[p.id] || 1 : 0])) })); }} /></th>
+                <th className="p-2 text-left">Product</th><th className="p-2 text-right">Price (TZS)</th><th className="p-2 w-24 text-right">Labels</th></tr></thead>
+              <tbody>{shown.slice(0, 300).map((p) => (
+                <tr key={p.id} onClick={() => setFocus(p.id)} className={`border-t ${focus === p.id ? "bg-primary/5" : ""}`}>
+                  <td className="p-2"><input type="checkbox" aria-label={`Select ${p.name}`} checked={copies[p.id] > 0} onChange={(e) => { setStart(0); setCopies({ ...copies, [p.id]: e.target.checked ? 1 : 0 }); }} /></td>
+                  <td className="p-2"><span className="font-medium">{p.name}</span><span className="block text-xs font-mono text-muted-foreground">{p.barcode ?? "No barcode"}{p.price_log?.length ? ` · price changed by ${p.price_log.at(-1)!.by}` : ""}</span></td>
+                  <td className="p-2 text-right tabular-nums font-semibold">{p.price.toLocaleString()}{p.label_price != null && p.label_price !== p.price && <span className="block text-xs line-through text-muted-foreground">{p.label_price.toLocaleString()}</span>}</td>
+                  <td className="p-2"><Input type="number" min={0} max={500} aria-label={`Labels for ${p.name}`} className="h-9 text-right" value={copies[p.id] || ""} onChange={(e) => { setStart(0); setCopies({ ...copies, [p.id]: Math.min(500, Math.max(0, Math.floor(Number(e.target.value)))) }); }} /></td>
+                </tr>
+              ))}</tbody>
+            </table>
+            {!shown.length && <p className="p-6 text-center text-muted-foreground">No products here.</p>}
+          </div>
+          {shown.length > 300 && <p className="text-xs text-muted-foreground">Showing 300 of {shown.length}. Search to narrow the list.</p>}
+        </section>
+        <aside className="bg-surface border rounded-2xl p-3 space-y-3 lg:sticky lg:top-20">
+          <h2 className="font-bold">Label preview</h2>
+          <div className="bg-white rounded-lg border p-2 grid place-items-center overflow-auto">{sample ? <iframe title="Label preview" srcDoc={sampleHtml} style={{ width: `${size.width}mm`, height: `${size.height}mm`, border: 0 }} /> : <p className="text-sm text-muted-foreground py-6">Choose a product with a barcode</p>}</div>
+          <label className="block text-xs">Template<select className="block h-10 w-full border rounded-md bg-background px-2 text-sm" value={template} onChange={(e) => setTemplate(e.target.value as Template)}>{Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <label>Width (mm)<Input type="number" value={size.width} onChange={(e) => resize({ ...size, width: Number(e.target.value) })} /></label>
+            <label>Height (mm)<Input type="number" value={size.height} onChange={(e) => resize({ ...size, height: Number(e.target.value) })} /></label>
+          </div>
+          <p className="text-sm">{ready.length} products · <b>{total.toLocaleString()} labels</b></p>
+          {chosen.length > ready.length && <p className="text-sm text-destructive">{chosen.length - ready.length} selected have no barcode and will be skipped.</p>}
+          <Button className="w-full h-12" disabled={!batch.length || size.width < 20 || size.height < 15} onClick={print}>{total > BATCH ? `Print ${from + 1}–${from + batch.length} of ${total.toLocaleString()}` : `Print ${total} labels`}</Button>
+          <Button variant="ghost" className="w-full" onClick={() => { setCopies({}); setStart(0); }}>Clear selection</Button>
+        </aside>
       </div>
-      <Input placeholder="Search name, barcode, SKU or category" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="flex flex-wrap items-end gap-2 text-sm">
-        <Button variant="outline" onClick={() => setCopies((c) => ({ ...c, ...Object.fromEntries(shown.map((p) => [p.id, c[p.id] || 1])) }))}>Select all shown</Button>
-        <Button variant="outline" onClick={() => setCopies({})}>Clear</Button>
-        <label>Template<select className="block h-9 border rounded-md bg-background px-2" value={template} onChange={(e) => setTemplate(e.target.value as Template)}>{Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
-        <label>Price changed<select className="block h-9 border rounded-md bg-background px-2" value={days} onChange={(e) => setDays(Number(e.target.value))}><option value={0}>Any time</option><option value={1}>Last 24 hours</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option></select></label>
-        <label>Width mm<Input type="number" className="w-20" value={size.width} onChange={(e) => resize({ ...size, width: Number(e.target.value) })} /></label>
-        <label>Height mm<Input type="number" className="w-20" value={size.height} onChange={(e) => resize({ ...size, height: Number(e.target.value) })} /></label>
-        <Button variant="outline" disabled={!ready.length} onClick={() => print(true)}>Preview</Button>
-        <Button disabled={!total || size.width < 20 || size.height < 15} onClick={() => print(false)}>Print {total} labels</Button>
-      </div>
-      {chosen.length > ready.length && <p className="text-sm text-destructive">{chosen.length - ready.length} selected items have no barcode and will be skipped.</p>}
-      <ul className="divide-y max-h-[50dvh] overflow-y-auto">
-        {shown.slice(0, 300).map((p) => (
-          <li key={p.id} className="flex items-center gap-2 py-2 text-sm">
-            <span className="flex-1">{p.name}<span className="block text-xs text-muted-foreground">{p.barcode ?? "No barcode"} · TZS {p.price.toLocaleString()}{p.label_price != null && p.label_price !== p.price ? ` (label shows ${p.label_price.toLocaleString()})` : ""}{p.price_log?.length ? ` · changed by ${p.price_log.at(-1)!.by}, ${new Date(p.price_log.at(-1)!.at).toLocaleDateString()}` : ""}</span></span>
-            <Input type="number" min={0} max={500} aria-label={`Labels for ${p.name}`} className="w-20" value={copies[p.id] || ""} onChange={(e) => setCopies({ ...copies, [p.id]: Math.min(500, Math.max(0, Math.floor(Number(e.target.value)))) })} />
-          </li>
-        ))}
-      </ul>
       {history.length > 0 && <details className="text-sm"><summary className="font-semibold">Print history on this computer</summary>
         {history.map((j) => <div key={j.at} className="flex items-center justify-between py-1"><span>{new Date(j.at).toLocaleString()} · {j.total} labels</span><Button size="sm" variant="outline" onClick={() => { setCopies(j.copies); setTemplate(j.template); }}>Select again</Button></div>)}
       </details>}
