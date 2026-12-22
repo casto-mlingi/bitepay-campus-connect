@@ -36,7 +36,7 @@ type Mode = "wallet" | "cash";
 type Tender = "cash" | "mobile";
 
 function POS() {
-  const { currentUser, sessionReady, products, profiles, findCustomer, posSale, posCashSale, topUp, reverseSale, sendReceiptMessage,
+  const { currentUser, sessionReady, products, profiles, findCustomer, posSale, posCashSale, topUp, reverseSale, recordVoid, sendReceiptMessage,
     availablePlates, activeShift, isOnline, pendingSales, enqueueSale, syncOutbox, hasStaffRole, verifyWalletPin,
     waiterTablesEnabled, waiterForTable, can, store, scanWalletCustomer, requestRefund, tableAssignments, openBills, saveBill, closeBill, hotelStays, chargeToRoom } = useStore();
   const navigate = useNavigate();
@@ -197,6 +197,8 @@ function POS() {
   const setLineQty = (id: string, qty: number) => {
     const cap = capFor(id);
     if (qty > cap) { showToast(`Only ${cap} left`); qty = cap; }
+    const line = lines.find((l) => l.product.id === id);
+    if (line && qty < line.qty) recordVoid({ product_id: id, name: line.product.name, price: line.product.price, qty: line.qty - Math.max(0, qty) });
     setLines((prev) => qty <= 0 ? prev.filter((l) => l.product.id !== id) : prev.map((l) => l.product.id === id ? { ...l, qty } : l));
   };
 

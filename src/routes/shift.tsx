@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { shiftTotals, transferTotals } from "@/lib/shift-controls";
 import { useEffect, useMemo, useState } from "react";
 import { Boxes, ClipboardCheck, Play, Square, CheckCircle2, ArrowLeftRight, Printer, Zap } from "lucide-react";
 import { useStore, formatTZS, type Shift, type ShiftStockLine } from "@/lib/store";
@@ -21,7 +22,10 @@ export const Route = createFileRoute("/shift")({
 });
 
 function ShiftPage() {
-  const { currentUser, sessionReady, activeShift, openShift, closeShift, profiles, isOnline } = useStore();
+  const { currentUser, sessionReady, activeShift, openShift, closeShift, profiles, isOnline, orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers } = useStore();
+  const expectedCash = activeShift ? shiftTotals(activeShift.id, activeShift.opening_float,
+    [...orders, ...riderHandovers.map((h) => ({ shift_id: h.shift_id, cash_delta: h.amount, bank_delta: 0 }))], transactions,
+    [...purchases.filter((p) => !p.on_credit).map((p) => ({ shift_id: p.shift_id, amount: p.total_cost, method: p.payment_method })), ...expenses.map((p) => ({ shift_id: p.shift_id, amount: p.amount, method: p.payment_method })), ...vendorPayments]).expected_cash + transferTotals(activeShift.id, fundTransfers).cash : 0;
   const navigate = useNavigate();
   const [float, setFloat] = useState<number>(50000);
   const [countedCash, setCountedCash] = useState<number>(0);
@@ -108,6 +112,7 @@ function ShiftPage() {
             <div className="mt-4 space-y-3">
               <label className="block">
                 <span className="text-xs text-muted-foreground">Counted cash in drawer (TZS)</span>
+                <span className="block text-sm font-semibold">System expects: {formatTZS(expectedCash)}</span>
                 <Input type="number" value={countedCash || ""} onChange={(e) => setCountedCash(Number(e.target.value) || 0)} className="mt-1" />
 
               </label>
@@ -249,11 +254,17 @@ function PastShifts({ onSelect }: { onSelect: (shift: Shift) => void }) {
 }
 
 function ShiftReport({ shift, onClose }: { shift: Shift; onClose: () => void }) {
-  const { cookedCommodityBatches, cookedCommodityUsages, store } = useStore();
+  const { cookedCommodityBatches, cookedCommodityUsages, store, orders } = useStore();
+  const mine = orders.filter((o) => o.shift_id === shift.id);
+  const total = (list: typeof mine) => list.reduce((n, o) => n + o.total_amount, 0);
+  const sold = total(mine.filter((o) => !o.is_reversal)), returned = -total(mine.filter((o) => o.is_reversal));
+  const voids = shift.voids ?? [];
+  const summary: [string, number][] = [["Sales", sold], ["Returns and refunds", returned], ["Net sales", sold - returned], ["Voided items value", voids.reduce((n, v) => n + v.price * v.qty, 0)],
+    ...voids.map((v): [string, number] => [`Void ${new Date(v.at).toLocaleTimeString()} · ${v.name} × ${v.qty}`, v.price * v.qty])];
   const kitchenOn = storeFeatures(store).kitchen;
   const { t } = useT();
   const kitchen = disposalSummary(cookedCommodityBatches, cookedCommodityUsages, shift.opened_at, (shift.closed_at ?? Date.now()) + 1);
-  const fields: [string, number][] = [["Starting drawer cash", shift.opening_float], ["Expected cash", shift.expected_cash ?? (shift.counted_cash ?? 0) - (shift.cash_variance ?? 0)], ["Counted cash", shift.counted_cash ?? 0], ["Shortage / surplus", shift.cash_variance ?? 0], ["Float left in drawer", shift.retained_float ?? 0], ["Handed to manager / safe", shift.cash_drop ?? 0], ["Expected mobile", shift.expected_mobile ?? (shift.counted_mobile ?? 0) - (shift.mobile_variance ?? 0)], ["Counted mobile", shift.counted_mobile ?? 0], ["Mobile difference", shift.mobile_variance ?? 0]];
+  const fields: [string, number][] = [...summary, ["Starting drawer cash", shift.opening_float], ["Expected cash", shift.expected_cash ?? (shift.counted_cash ?? 0) - (shift.cash_variance ?? 0)], ["Counted cash", shift.counted_cash ?? 0], ["Shortage / surplus", shift.cash_variance ?? 0], ["Float left in drawer", shift.retained_float ?? 0], ["Handed to manager / safe", shift.cash_drop ?? 0], ["Expected mobile", shift.expected_mobile ?? (shift.counted_mobile ?? 0) - (shift.mobile_variance ?? 0)], ["Counted mobile", shift.counted_mobile ?? 0], ["Mobile difference", shift.mobile_variance ?? 0]];
   const stock = shift.stock_counts ?? [];
   const print = () => { const w = window.open("", "_blank"); if (!w) return; const text = ["BitePay — Shift handover", shift.id, `Cashier: ${shift.cashier_name}`, `Receiver: ${shift.witness_name ?? "Legacy report — no witness"}`, `Closed: ${new Date(shift.closed_at ?? 0).toLocaleString()}`, ...fields.map(([label, value]) => `${label}: ${value.toLocaleString()}`), ...kitchen.map((s) => `${t("Kitchen closure summary")}: ${t("Wastage")} ${s.waste} ${s.unit}; ${t("Safe Carry-Over")} ${s.carry} ${s.unit}`), ...(stock.length ? ["Stock count (counted/system, difference):", ...stock.map((l) => `${l.name}: ${l.counted}/${l.expected} (${l.counted - l.expected})${l.is_autofilled ? " [AUTOFILLED, not counted]" : ""}${l.disposition ? ` — ${lossText(l)}` : ""}`)] : []), shift.notes ?? ""].join("\n"); w.document.title = "BitePay Shift Handover"; const pre = w.document.createElement("pre"); pre.textContent = text; w.document.body.appendChild(pre); w.print(); };
   return <div className="fixed inset-0 z-50 bg-foreground/50 flex items-center justify-center p-4"><section role="dialog" aria-label="Shift handover report" className="bg-background border rounded-lg p-5 w-full max-w-lg max-h-[85dvh] overflow-y-auto"><h2 className="font-bold text-xl">Shift handover report</h2><p className="text-sm text-muted-foreground break-all">{shift.id}</p><p className="mt-3 text-sm">Cashier: {shift.cashier_name}<br />Receiver: {shift.witness_name ?? "Not recorded"}</p><dl className="mt-4 space-y-2">{fields.map(([label, value]) => <div key={label} className="flex justify-between gap-4 text-sm"><dt>{label}</dt><dd className={value < 0 ? "text-destructive font-bold" : "font-semibold"}>{value.toLocaleString()}</dd></div>)}</dl>{shift.notes && <p className="mt-3 text-sm">{shift.notes}</p>}{stock.length > 0 && <div className="mt-4 border-t pt-3"><h3 className="font-semibold text-sm">Stock count</h3><dl className="mt-2 space-y-1">{stock.map((l) => <div key={l.product_id} className="flex flex-wrap justify-between gap-x-4 text-sm"><dt>{l.name} <span className="text-muted-foreground">({l.counted}/{l.expected})</span>{l.is_autofilled && <span className="ml-1 text-xs font-semibold text-amber-700">Autofilled</span>}</dt><dd className={l.counted - l.expected < 0 ? "text-destructive font-bold" : "font-semibold"}>{l.counted - l.expected}</dd>{l.disposition && <p className="basis-full text-xs text-muted-foreground">{lossText(l)}</p>}</div>)}</dl></div>}{kitchenOn && <KitchenDisposalSummary from={shift.opened_at} until={(shift.closed_at ?? Date.now()) + 1} />}<div className="mt-5 flex gap-2"><Button onClick={print}><Printer className="w-4 h-4 mr-2" />Print report</Button><Button variant="outline" onClick={onClose}>Close</Button></div></section></div>;

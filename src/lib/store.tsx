@@ -685,6 +685,7 @@ export type Shift = {
   notes?: string;
   stock_counts?: ShiftStockLine[];
   stock_counted_at?: number;
+  voids?: { product_id: string; name: string; price: number; qty: number; at: number }[];
 };
 export type ShiftStockLine = { product_id: string; name: string; expected: number; counted: number; is_autofilled?: boolean; autofilled_by?: string; autofilled_at?: number; disposition?: LossDisposition; basis?: LossBasis; reason?: string; loss_amount?: number; charges?: LossCharge[]; approved_by?: string };
 
@@ -855,6 +856,7 @@ type Ctx = {
   posCashSale: (input: { items: OrderItem[]; cashReceived: number; customerName?: string; tender?: "cash" | "mobile"; reference?: string; table_no?: string; kitchen_note?: string; prepare?: boolean; waiter_id?: string; changeCustomer?: { phone: string; name?: string } }) => SaleResult;
   returnWalletCredit: (customerId: string, amount: number, pin: string) => Ok | Fail;
   reverseSale: (orderId: string, reason: string) => SaleResult;
+  recordVoid: (item: { product_id: string; name: string; price: number; qty: number }) => void;
   returnItems: (orderId: string, lines: ReturnLine[], reason: string, damaged: boolean) => SaleResult;
   findCustomer: (query: string) => Profile | null;
   addCustomer: (input: { full_name: string; phone: string; initial_balance?: number; default_password?: string }) => Profile | null;
@@ -2390,6 +2392,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (mobile) adjustBank((b) => b - back.amount); else adjustCash((c) => c - back.amount);
       if (currentUser.staff_role === "cashier") for (const manager of scopedProfiles.filter((p) => p.role === "staff" && canApproveRefund(p.staff_role))) pushNotification({ store_id: currentStoreId, user_id: manager.id, kind: "info", title: "Customer return", body: `${currentUser.full_name} refunded TZS ${back.amount.toLocaleString()} on ${original.receipt_no ?? original.id}: ${reason}` });
       return { ok: true, order: credit };
+    },
+    recordVoid(item) {
+      if (!activeShift || item.qty <= 0) return;
+      const now = Date.now();
+      setShifts((prev) => prev.map((s) => s.id === activeShift.id ? { ...s, updated_at: now, voids: [...(s.voids ?? []), { ...item, at: now }] } : s));
     },
     reverseSale(orderId, reason) {
       if (!currentUser || currentUser.role !== "staff" || !canApproveRefund(currentUser.staff_role)) return { ok: false, reason: "Manager approval required" };
