@@ -31,7 +31,7 @@ import { retailStock, retailStockMap, retailUnitCost, type TradeUnit } from "./r
 import { voucherTotal, validPercent } from "./costing-rules";
 import { normalizePack } from "./pack-units";
 import { canAutofillCount } from "./shift-stock";
-import { grnTotals, grnVariance, postBlock, postingRows, returnRows, correctionBlock, reversalWanted, VAT_RATE, type GoodsReceipt, type PriceRequest } from "./grn";
+import { grnTotals, grnVariance, postBlock, postingRows, returnRows, nextGrnNo, correctionBlock, reversalWanted, VAT_RATE, type GoodsReceipt, type PriceRequest } from "./grn";
 export type { GoodsReceipt, GrnLine, PriceRequest, VatMode, PaidFrom } from "./grn";
 import { scalePotRecipe, type CookedPotRecipe, type FrozenIngredient } from "./pot-recipes";
 import { applyRawChanges, rawStock, type RawStockMovement } from "./raw-stock";
@@ -2821,7 +2821,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Any edit after a variance approval needs a fresh approval.
       const changed = existing && (JSON.stringify(existing.lines) !== JSON.stringify(grn.lines) || existing.invoice_total !== grn.invoice_total || existing.vat_mode !== grn.vat_mode);
       const row: GoodsReceipt = {
-        ...grn, store_id: currentStoreId, status: "draft",
+        ...grn, store_id: currentStoreId, status: "draft", grn_no: existing?.grn_no ?? nextGrnNo(goodsReceipts, currentStoreId),
         created_by: existing?.created_by ?? currentUser.id, created_by_name: existing?.created_by_name ?? currentUser.full_name, created_at: existing?.created_at ?? now,
         ...(changed ? { override_by: undefined, override_reason: undefined } : { override_by: existing?.override_by, override_reason: existing?.override_reason }),
         updated_at: now,
@@ -2837,7 +2837,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const existing = goodsReceipts.find((x) => x.id === input.id);
       if (existing && (existing.status !== "draft" || existing.store_id !== currentStoreId)) return { ok: false, reason: "This GRN is already posted" };
       const g: GoodsReceipt = {
-        ...input, store_id: currentStoreId, status: "draft",
+        ...input, store_id: currentStoreId, status: "draft", grn_no: existing?.grn_no ?? nextGrnNo(goodsReceipts, currentStoreId),
         created_by: existing?.created_by ?? input.created_by ?? currentUser.id, created_by_name: existing?.created_by_name ?? input.created_by_name ?? currentUser.full_name,
         created_at: existing?.created_at ?? input.created_at ?? Date.now(), updated_at: Date.now(),
       };

@@ -11,7 +11,7 @@ import { useHardwareScanner } from "@/lib/use-hardware-scanner";
 import { scanBeep, scanErrorBeep } from "@/lib/scan-feedback";
 import { isRetail } from "@/lib/business-rules";
 import { PACK_UNITS } from "@/lib/pack-units";
-import { grnTotals, grnVariance, lineValue, linePieces, pieceCost, postBlock, markupMargin, priceChange, remainingByItem, type PaidFrom, type VatMode } from "@/lib/grn";
+import { grnTotals, grnVariance, lineValue, linePieces, pieceCost, postBlock, markupMargin, priceChange, remainingByItem, grnLabel, nextGrnNo, prefillPackPrice, type PaidFrom, type VatMode } from "@/lib/grn";
 
 /**
  * Suppliers & GRN (Inventory tab): receive supplier goods without a PO.
@@ -117,7 +117,7 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
   const addItem = (item: Item) => {
     const existing = g.lines.find((l) => l.item_id === item.id);
     if (existing) set({ lines: g.lines.map((l) => (l.id === existing.id ? { ...l, packs: l.packs + 1 } : l)) });
-    else { const p = lastPack(item); set({ lines: [...g.lines, { id: newId().slice(0, 8), item_id: item.id, name: item.name, packs: 1, pack_size: p.pack_size, pack_unit: p.pack_unit, pack_price: p.pack_price, discount: 0 }] }); }
+    else { const p = lastPack(item); const last = lastCosts.get(item.id); if (last) p.pack_price = prefillPackPrice(last.cost, p.pack_size, g.vat_mode, !!store?.vrn_number?.trim()); set({ lines: [...g.lines, { id: newId().slice(0, 8), item_id: item.id, name: item.name, packs: 1, pack_size: p.pack_size, pack_unit: p.pack_unit, pack_price: p.pack_price, discount: 0 }] }); }
     setQ("");
   };
   const scan = (raw: string) => {
@@ -164,7 +164,7 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
     <div className="space-y-4">
       {/* 1. Invoice header */}
       <section className={box}>
-        <h2 className="font-bold text-lg">Supplier invoice</h2>
+        <h2 className="font-bold text-lg">Supplier invoice <span className="font-mono text-primary">{grnLabel(initial?.grn_no ? initial : { id: g.id, grn_no: nextGrnNo(goodsReceipts, g.store_id) })}</span></h2>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3">
           <label className="text-sm"><div className={lbl}>Supplier *</div>
             <select aria-label="Supplier" className="h-11 w-full rounded-lg border bg-background px-2" value={g.vendor_id ?? ""} onChange={(e) => chooseSupplier(e.target.value)}>
@@ -202,15 +202,15 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
       <section className={box}>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-bold text-lg flex-1">Items received</h2>
-          <Button type="button" variant="outline" className="h-11" onClick={() => setScanOpen(true)}><ScanLine className="w-4 h-4 mr-2" />Scan</Button>
           <Button type="button" variant="outline" className="h-11" onClick={() => setQuickAdd({ barcode: "" })}><PackagePlus className="w-4 h-4 mr-2" />New item</Button>
         </div>
-        <div className="relative mt-3">
+        <div className="relative mt-3 flex gap-2">
           <Search className="w-4 h-4 absolute left-3 top-3.5 text-muted-foreground" />
           <Input className="pl-9 h-11" placeholder="Find item by name, SKU or barcode" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && q.trim()) { e.preventDefault(); if (byCode.has(q.trim().toLowerCase())) scan(q); else if (matches[0]) addItem(matches[0]); } }} />
+          <Button type="button" variant="outline" className="h-11 shrink-0" onClick={() => setScanOpen(true)}><ScanLine className="w-4 h-4 mr-2" />Scan</Button>
           {matches.length > 0 && (
-            <ul className="absolute z-20 mt-1 w-full bg-background border rounded-xl shadow-lg max-h-72 overflow-y-auto">
-              {matches.map((i) => <li key={i.id}><button type="button" className="w-full text-left px-3 py-2 hover:bg-muted text-sm" onClick={() => addItem(i)}>{i.name}{i.barcode ? <span className="text-muted-foreground"> · {i.barcode}</span> : null}</button></li>)}
+            <ul className="absolute z-20 top-full mt-1 w-full bg-background border rounded-xl shadow-lg max-h-72 overflow-y-auto">
+              {matches.map((i) => <li key={i.id}><button type="button" className="w-full text-left px-3 py-2 hover:bg-muted text-sm" onClick={() => addItem(i)}>{i.name}{i.barcode ? <span className="text-muted-foreground"> · {i.barcode}</span> : null}<span className="float-right font-semibold">In stock: {fmtQty((i.kind === "product" ? availablePlates(i.id) : rawMaterials.find((r) => r.id === i.id)?.stock) ?? 0)}</span></button></li>)}
             </ul>
           )}
         </div>
@@ -412,11 +412,11 @@ function GrnList({ onContinue }: { onContinue: (g: GoodsReceipt) => void }) {
   const [open, setOpen] = useState<GoodsReceipt | null>(null);
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return goodsReceipts.filter((g) => (status === "all" || g.status === status) && (!s || g.supplier.toLowerCase().includes(s) || g.invoice_no.toLowerCase().includes(s) || new Date(g.received_at).toLocaleDateString().includes(s)));
+    return goodsReceipts.filter((g) => (status === "all" || g.status === status) && (!s || grnLabel(g).toLowerCase().includes(s) || g.supplier.toLowerCase().includes(s) || g.invoice_no.toLowerCase().includes(s) || new Date(g.received_at).toLocaleDateString().includes(s)));
   }, [goodsReceipts, q, status]);
   const exportExcel = async () => {
     const XLSX = await import("xlsx");
-    const rows = shown.flatMap((g) => g.lines.map((l) => ({ GRN: g.id.slice(0, 8), Status: STATUS_LABEL[g.status], Supplier: g.supplier, Invoice: g.invoice_no, Received: new Date(g.received_at).toLocaleDateString(), Item: l.name, Packs: l.packs, "Pieces/pack": l.pack_size, "Pack price": l.pack_price, Discount: l.discount, "Line value": lineValue(l), Payment: PAID_LABEL[g.paid_from], "Invoice total": g.invoice_total ?? "" })));
+    const rows = shown.flatMap((g) => g.lines.map((l) => ({ GRN: grnLabel(g), Status: STATUS_LABEL[g.status], Supplier: g.supplier, Invoice: g.invoice_no, Received: new Date(g.received_at).toLocaleDateString(), Item: l.name, Packs: l.packs, "Pieces/pack": l.pack_size, "Pack price": l.pack_price, Discount: l.discount, "Line value": lineValue(l), Payment: PAID_LABEL[g.paid_from], "Invoice total": g.invoice_total ?? "" })));
     const ws = XLSX.utils.json_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "GRN");
     XLSX.writeFile(wb, `grn-${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
@@ -424,7 +424,7 @@ function GrnList({ onContinue }: { onContinue: (g: GoodsReceipt) => void }) {
   return (
     <section className={box}>
       <div className="flex flex-wrap gap-2 items-center">
-        <Input className="h-11 flex-1 min-w-48" placeholder="Search supplier, invoice or date" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input className="h-11 flex-1 min-w-48" placeholder="Search GRN number, supplier, invoice or date" value={q} onChange={(e) => setQ(e.target.value)} />
         <select aria-label="Status" className="h-11 rounded-lg border bg-background px-2" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
           <option value="all">All</option><option value="draft">Draft</option><option value="posted">Posted</option><option value="reversed">Reversed</option>
         </select>
@@ -439,7 +439,7 @@ function GrnList({ onContinue }: { onContinue: (g: GoodsReceipt) => void }) {
                 <li key={g.id}>
                   <button type="button" onClick={() => setOpen(g)} className="w-full text-left py-3 flex flex-wrap items-center gap-x-4 gap-y-1">
                     <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_CLS[g.status]}`}>{STATUS_LABEL[g.status]}</span>
-                    <span className="font-semibold flex-1 min-w-40">{g.supplier} · {g.invoice_no || "—"}</span>
+                    <span className="font-semibold flex-1 min-w-40">{grnLabel(g)} · {g.supplier} · {g.invoice_no || "—"}</span>
                     <span className="text-sm text-muted-foreground">{new Date(g.received_at).toLocaleDateString()} · {g.lines.length} item(s) · {PAID_LABEL[g.paid_from]}</span>
                     <span className="font-mono font-bold">{formatTZS(g.gross_total ?? t.gross)}</span>
                     {g.duplicate_suspect && <span className="text-xs font-semibold text-destructive">Possible duplicate invoice</span>}
@@ -476,7 +476,8 @@ function GrnDetail({ grn, onBack, onContinue }: { grn: GoodsReceipt; onBack: () 
         </>}
         <Button variant="outline" className="h-10" onClick={() => window.print()}><Printer className="w-4 h-4 mr-2" />Print</Button>
       </div>
-      <h2 className="font-bold text-xl mt-3">Goods Received Note</h2>
+      <h2 className="font-bold text-xl mt-3">Goods Received Note {grnLabel(grn)}</h2>
+      <style>{"@media print { body * { visibility: hidden } #grn-print, #grn-print * { visibility: visible } #grn-print { position: absolute; left: 0; top: 0; width: 100% } #grn-print button { display: none } }"}</style>
       <dl className="grid sm:grid-cols-3 gap-2 mt-2 text-sm">
         <div><dt className={lbl}>Supplier</dt><dd className="font-semibold">{grn.supplier}</dd></div>
         <div><dt className={lbl}>Invoice</dt><dd className="font-semibold">{grn.invoice_no}{grn.invoice_date ? ` · ${new Date(grn.invoice_date).toLocaleDateString()}` : ""}</dd></div>
@@ -498,6 +499,7 @@ function GrnDetail({ grn, onBack, onContinue }: { grn: GoodsReceipt; onBack: () 
         <div><dt className={lbl}>Total</dt><dd className="font-mono font-bold">{formatTZS(grn.gross_total ?? t.gross)}</dd></div>
         <div><dt className={lbl}>Invoice total</dt><dd className="font-mono font-bold">{grn.invoice_total == null ? "—" : formatTZS(grn.invoice_total)}</dd></div>
       </dl>
+      <div className="hidden print:grid grid-cols-2 gap-8 mt-12 text-sm"><div className="border-t pt-1">Received by</div><div className="border-t pt-1">Checked by</div></div>
       {grn.override_by && <p className="mt-2 text-sm">Difference approved by {name(grn.override_by)}: {grn.override_reason}</p>}
       {(grn.returns ?? []).map((r) => (
         <div key={r.id} className="mt-3 rounded-xl border p-3 text-sm">
