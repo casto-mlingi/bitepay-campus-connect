@@ -27,6 +27,7 @@ export type GrnLine = {
   pack_unit?: string;
   /** Invoice price of one pack. */
   pack_price: number;
+  expiry_date?: string;
   /** Supplier discount on the whole line, in shillings. */
   discount: number;
   /** Selling price to set (approved roles) or request (others). */

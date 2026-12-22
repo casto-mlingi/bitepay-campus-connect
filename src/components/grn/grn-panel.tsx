@@ -1,4 +1,6 @@
 import { squarePhoto } from "@/components/bulk-photos";
+import { ExpiryPanel } from "./expiry-panel";
+import { defaultExpiry } from "@/lib/expiry";
 import { WastagePanel } from "./wastage-panel";
 import { uploadImage } from "@/lib/images.functions";
 import { useMemo, useState } from "react";
@@ -35,7 +37,8 @@ export function GrnPanel() {
         ))}
       </div>
       {section === "receive" && <GrnForm key={editing?.id ?? "new"} initial={editing} onDone={() => { setEditing(null); setSection("received"); }} />}
-      {section === "received" && <><WastagePanel />
+      {section === "received" && <><ExpiryPanel />
+      <WastagePanel />
       <GrnList onContinue={(g) => { setEditing(g); setSection("receive"); }} /></>}
       {section === "prices" && <PriceApprovals />}
     </div>
@@ -119,7 +122,7 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
   const addItem = (item: Item) => {
     const existing = g.lines.find((l) => l.item_id === item.id);
     if (existing) set({ lines: g.lines.map((l) => (l.id === existing.id ? { ...l, packs: l.packs + 1 } : l)) });
-    else { const p = lastPack(item); const last = lastCosts.get(item.id); if (last) p.pack_price = prefillPackPrice(last.cost, p.pack_size, g.vat_mode, !!store?.vrn_number?.trim()); set({ lines: [...g.lines, { id: newId().slice(0, 8), item_id: item.id, name: item.name, packs: 1, pack_size: p.pack_size, pack_unit: p.pack_unit, pack_price: p.pack_price, discount: 0 }] }); }
+    else { const p = lastPack(item); const last = lastCosts.get(item.id); if (last) p.pack_price = prefillPackPrice(last.cost, p.pack_size, g.vat_mode, !!store?.vrn_number?.trim()); set({ lines: [...g.lines, { id: newId().slice(0, 8), item_id: item.id, expiry_date: defaultExpiry(item.id, products.find((p) => p.id === item.id)?.category ?? "", goodsReceipts), name: item.name, packs: 1, pack_size: p.pack_size, pack_unit: p.pack_unit, pack_price: p.pack_price, discount: 0 }] }); }
     setQ("");
   };
   const [added, setAdded] = useState("");
@@ -247,6 +250,7 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
                   </label>
                   <label className="text-sm"><div className={lbl}>Price per pack</div><DecimalInput value={l.pack_price} onValue={(v) => setLine(l.id, { pack_price: v })} /></label>
                   <label className="text-sm"><div className={lbl}>Discount (TZS)</div><DecimalInput value={l.discount} onValue={(v) => setLine(l.id, { discount: v })} /></label>
+                  <label className="text-sm"><div className={lbl}>Expiry date</div><Input type="date" className="h-11" value={l.expiry_date ?? ""} onChange={(e) => setLine(l.id, { expiry_date: e.target.value })} /></label>
                   <button type="button" aria-label={`Remove ${l.name}`} onClick={() => set({ lines: g.lines.filter((x) => x.id !== l.id) })} className="h-11 w-11 rounded-lg border flex items-center justify-center justify-self-end"><Trash2 className="w-4 h-4" /></button>
                   <div className="md:col-span-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm bg-muted/50 rounded-lg px-3 py-2">
                     <span><b className="font-mono">{fmtQty(linePieces(l))}</b> pcs into stock</span>

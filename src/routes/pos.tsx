@@ -14,6 +14,7 @@ import { BarcodeScannerModal } from "@/components/barcode-scanner-modal";
 import { useHardwareScanner } from "@/lib/use-hardware-scanner";
 import { scanBeep, scanErrorBeep } from "@/lib/scan-feedback";
 import { productDepartment, deptLabel } from "@/lib/pack-units";
+import { useExpiry } from "@/lib/use-expiry";
 import { PayDialog } from "@/components/pay-dialog";
 import { StaffCredit } from "@/components/staff-credit";
 import { ReturnDialog } from "@/components/return-dialog";
@@ -218,6 +219,15 @@ function POS() {
   };
 
   const showToast = (m: string) => { setToast(m); setTimeout(() => setToast(""), 2500); };
+  // Expired stock can never stay in the basket, however it was added.
+  const expiry = useExpiry();
+  useEffect(() => {
+    const bad = lines.find((l) => { const e = expiry.get(l.product.id); return e && e.expired > 0 && l.qty > e.sellable; });
+    if (!bad) return;
+    const left = expiry.get(bad.product.id)!.sellable;
+    setLines((prev) => prev.flatMap((l) => l.product.id !== bad.product.id ? [l] : left > 0 ? [{ ...l, qty: left }] : []));
+    showToast(`${bad.product.name}: expired stock cannot be sold (${left} good left)`);
+  }, [lines, expiry]);
   const [showBarcode, setShowBarcode] = useState(false);
   const scanProduct = (raw: string) => {
     const code = raw.trim().toLowerCase();
