@@ -8,7 +8,7 @@ export function WastagePanel() {
   const [id, setId] = useState(""), [qty, setQty] = useState(""), [reason, setReason] = useState("Expired"), [msg, setMsg] = useState("");
   if (!can("grn.receive")) return null;
   const mine = products.filter((p) => p.store_id === store?.id);
-  const history = purchases.filter((p) => p.store_id === store?.id && p.waste_reason).slice(0, 10);
+  const history = purchases.filter((p) => p.store_id === store?.id && p.waste_reason && p.counted === undefined).slice(0, 10);
   const save = () => {
     const res = wasteStock(id, Number(qty), reason);
     setMsg(res.ok ? "Wastage recorded" : res.reason);

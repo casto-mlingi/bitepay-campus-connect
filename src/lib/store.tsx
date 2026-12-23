@@ -656,6 +656,8 @@ export type Purchase = {
   return_id?: string;
   waste_reason?: string;
   waste_by?: string;
+  counted?: number; // set on stock take adjustments
+  loss_value?: number;
   credit_for?: string;
 };
 
@@ -954,6 +956,7 @@ type Ctx = {
   receiveExchange: (grnId: string, returnId: string) => Ok | Fail;
   assignBarcodes: (productIds?: string[]) => void;
   markLabelled: (productIds: string[]) => void;
+  adjustStock: (lines: { productId: string; counted: number }[], reason: string) => Ok | Fail;
   paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: PaymentMethod }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string }) => Ok | Fail;
   closeShift: (input: { counted_cash: number; counted_mobile: number; retained_float: number; cash_drop: number; witness_id: string; witness_pin: string; notes?: string }) => Promise<Shift>;
@@ -3527,6 +3530,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!can("grn.receive")) return;
       const ids = new Set(productIds);
       setProducts((prev) => prev.map((p) => (ids.has(p.id) ? { ...p, label_price: p.price, updated_at: Date.now() } : p)));
+    },
+    adjustStock(lines, reason) {
+      if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can adjust stock" };
+      const mine = products.filter((p) => p.store_id === currentStoreId);
+      const bought = purchases.filter((p) => p.store_id === currentStoreId);
+      const stock = retailStockMap(mine, bought, orders.filter((o) => o.store_id === currentStoreId));
+      const now = Date.now();
+      const rows = lines.flatMap((l): Purchase[] => {
+        const product = mine.find((p) => p.id === l.productId);
+        if (!product || !Number.isSafeInteger(l.counted) || l.counted < 0) return [];
+        const diff = l.counted - (stock.get(product.id) ?? 0);
+        if (!diff) return [];
+        return [{ id: crypto.randomUUID(), store_id: currentStoreId, product_id: product.id, raw_id: "", raw_name: product.name, qty: diff, total_cost: 0, date: now, supplier: "Stock count", payment_method: "cash", waste_reason: reason, waste_by: currentUser.full_name, counted: l.counted, loss_value: diff < 0 ? Math.round(-diff * retailUnitCost(product, bought)) : 0 }];
+      });
+      if (!rows.length) return { ok: false, reason: "Nothing to change" };
+      setPurchases((prev) => [...rows, ...prev]);
+      const lost = rows.filter((r) => r.qty < 0);
+      if (lost.length && !hasStaffRole("owner")) for (const boss of scopedProfiles.filter((p) => p.role === "staff" && p.staff_role === "owner")) pushNotification({ store_id: currentStoreId, user_id: boss.id, kind: "info", title: "Stock reduced", body: `${currentUser.full_name} reduced ${lost.length} items, TZS ${lost.reduce((n, r) => n + (r.loss_value ?? 0), 0).toLocaleString()} at cost: ${reason}` });
+      return { ok: true };
     },
     paySalary({ staff_id, name, month, gross, deduction, method }) {
       if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can pay salaries" };
