@@ -12,7 +12,7 @@ export function ShelfLabels() {
   const { products, store, assignBarcodes, markLabelled } = useStore();
   const [q, setQ] = useState(""), [filter, setFilter] = useState<Filter>("pending");
   const [copies, setCopies] = useState<Record<string, number>>({});
-  const [size, setSize] = useState(() => { try { return JSON.parse(localStorage.getItem("label-size") ?? "") as { width: number; height: number }; } catch { return { width: 60, height: 40 }; } });
+  const [size, setSize] = useState(() => { try { return JSON.parse(localStorage.getItem("label-size-2x3") ?? "") as { width: number; height: number }; } catch { return { width: 50.8, height: 76.2 }; } });
   const [template, setTemplate] = useState<Template>("standard");
   const [days, setDays] = useState(0);
   const [history, setHistory] = useState<Job[]>(() => { try { return JSON.parse(localStorage.getItem(`label-jobs:${store?.id}`) ?? "[]"); } catch { return []; } });
@@ -35,7 +35,7 @@ export function ShelfLabels() {
   const sample = clicked ? (clicked.barcode ? clicked : undefined) : ready[0] ?? shown.find((p) => p.barcode);
   const [singles, setSingles] = useState(1);
   const sampleHtml = sample ? labelHtml([{ name: sample.name, price: sample.price, barcode: sample.barcode!, copies: 1 }], size, store?.name ?? "", store?.receipt_logo, template) : "";
-  const resize = (next: { width: number; height: number }) => { setSize(next); try { localStorage.setItem("label-size", JSON.stringify(next)); } catch { /* size is only a convenience */ } };
+  const resize = (next: { width: number; height: number }) => { setSize(next); try { localStorage.setItem("label-size-2x3", JSON.stringify(next)); } catch { /* size is only a convenience */ } };
 
   const remember = (job: Job) => { const next = [job, ...history].slice(0, 20); setHistory(next); try { localStorage.setItem(`label-jobs:${store?.id}`, JSON.stringify(next)); } catch { /* history is only a convenience */ } };
   const printFrame = (html: string, done?: () => void) => {
