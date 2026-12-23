@@ -112,6 +112,7 @@ export function ShelfLabels() {
             <Button className="flex-1" onClick={printOne}>Print this label</Button>
           </div>}
           <label className="block text-xs">Template<select className="block h-10 w-full border rounded-md bg-background px-2 text-sm" value={template} onChange={(e) => setTemplate(e.target.value as Template)}>{Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+          <p className="text-xs text-muted-foreground">Printing uses the paper size set in the printer driver. These two boxes only shape the preview.</p>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <label>Width (mm)<Input type="number" value={size.width} onChange={(e) => resize({ ...size, width: Number(e.target.value) })} /></label>
             <label>Height (mm)<Input type="number" value={size.height} onChange={(e) => resize({ ...size, height: Number(e.target.value) })} /></label>
