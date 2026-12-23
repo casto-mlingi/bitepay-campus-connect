@@ -1,4 +1,5 @@
 import { squarePhoto } from "@/components/bulk-photos";
+import { ScanEdit } from "./scan-edit";
 import { StockCount } from "./stock-count";
 import { ShelfLabels } from "./shelf-labels";
 import { PriceCalc } from "./price-calc";
@@ -42,6 +43,7 @@ export function GrnPanel() {
       </div>
       {section === "receive" && <GrnForm key={editing?.id ?? "new"} initial={editing} onDone={() => { setEditing(null); setSection("received"); }} />}
       {section === "received" && <><ExpiryPanel />
+      <ScanEdit />
       <StockCount />
       <WastagePanel />
       <GrnList onContinue={(g) => { setEditing(g); setSection("receive"); }} /></>}
