@@ -1,4 +1,5 @@
 import { VatReportPanel } from "@/components/vat-report";
+import { GrnBills } from "@/components/grn-bills";
 import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { toPieces, packSize } from "@/lib/pack-units";
@@ -115,7 +116,7 @@ function FinancePage() {
       {tab === "vat" && <VatReportPanel />}
       {tab === "procurement" && <Procurement onSubmit={recordPurchase} />}
       {tab === "receivables" && <ReceivablesPanel />}
-      {tab === "payables" && <PayablesPanel />}
+      {tab === "payables" && <><GrnBills /><PayablesPanel /></>}
       {tab === "safe" && <SafeCustodyPanel />}
       {tab === "expenses" && <Expenses onSubmit={recordExpense} />}
       {tab === "journal" && <Journal

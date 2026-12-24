@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { isBill } from "./payables";
 import type { MarginException, MarginPolicy } from "./margin";
 import { repriced } from "./shelf-label";
 import { nextBarcodes } from "./shelf-label";
@@ -960,6 +961,8 @@ type Ctx = {
   assignBarcodes: (productIds?: string[]) => void;
   markLabelled: (productIds: string[]) => void;
   adjustStock: (lines: { productId: string; counted: number }[], reason: string) => Ok | Fail;
+  payGrn: (grnId: string, amount: number, method: PaymentMethod, reference?: string) => Ok | Fail;
+  moveToBills: (grnIds: string[]) => Ok | Fail;
   paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: PaymentMethod }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string }) => Ok | Fail;
   closeShift: (input: { counted_cash: number; counted_mobile: number; retained_float: number; cash_drop: number; witness_id: string; witness_pin: string; notes?: string }) => Promise<Shift>;
@@ -2917,12 +2920,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const claimsVat = !!store?.vrn_number?.trim();
       const totals = grnTotals(g.lines, g.vat_mode);
       const when = Date.now();
-      const onCredit = g.paid_from === "credit";
-      const payment_method: PaymentMethod = g.paid_from === "bank" ? "bank" : "cash";
+      const onCredit: boolean = true;
+      const payment_method: PaymentMethod = "cash";
       const terms = g.terms_days ?? vendors.find((v) => v.id === g.vendor_id)?.terms_days ?? 0;
       const rows: Purchase[] = postingRows(g, claimsVat, (id) => !!productOf(id)).map((d) => ({
         ...d, store_id: currentStoreId, date: when, supplier: g.supplier.trim(), payment_method, voucher_id: g.id, goods_receipt_id: g.id,
-        invoice_no: g.invoice_no.trim(), paid_from: g.paid_from, ...(g.vendor_id ? { vendor_id: g.vendor_id } : {}),
+        invoice_no: g.invoice_no.trim(), paid_from: "credit", ...(g.vendor_id ? { vendor_id: g.vendor_id } : {}),
         ...(g.paid_from === "drawer" && activeShift ? { shift_id: activeShift.id } : {}),
         ...(onCredit ? { on_credit: true, due_date: dueDate(when, terms) } : {}),
       }));
@@ -2951,13 +2954,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         else requests.push({ id: `${g.id}:${l.id}`, item_id: prod.id, name: prod.name, price: l.new_price, old_price: prod.price, requested_by: currentUser.id, requested_by_name: currentUser.full_name, at: when, status: "pending" });
       }
       if (priceNow.size) setProducts((prev) => prev.map((p) => priceNow.has(p.id) ? { ...repriced(p, priceNow.get(p.id)!, currentUser.full_name), updated_at: when } : p));
-      if (!onCredit) {
-        if (payment_method === "bank") adjustBank((b) => b - totals.gross);
-        else adjustCash((c) => c - totals.gross);
-      }
       setPurchases((prev) => [...rows.filter((r) => !prev.some((p) => p.id === r.id)), ...prev]);
       const posted: GoodsReceipt = {
-        ...g, status: "posted", net_total: totals.net, vat_amount: totals.vat, gross_total: totals.gross, variance: grnVariance(g, totals),
+        ...g, paid_from: "credit", status: "posted", net_total: totals.net, vat_amount: totals.vat, gross_total: totals.gross, variance: grnVariance(g, totals),
         posted_at: when, posted_by: currentUser.id, posted_by_name: currentUser.full_name, price_requests: [...(g.price_requests ?? []), ...requests], updated_at: when,
       };
       setGoodsReceipts((prev) => prev.some((x) => x.id === g.id) ? prev.map((x) => (x.id === g.id ? posted : x)) : [posted, ...prev]);
@@ -3552,6 +3551,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setPurchases((prev) => [...rows, ...prev]);
       const lost = rows.filter((r) => r.qty < 0);
       if (lost.length && !hasStaffRole("owner")) for (const boss of scopedProfiles.filter((p) => p.role === "staff" && p.staff_role === "owner")) pushNotification({ store_id: currentStoreId, user_id: boss.id, kind: "info", title: "Stock reduced", body: `${currentUser.full_name} reduced ${lost.length} items, TZS ${lost.reduce((n, r) => n + (r.loss_value ?? 0), 0).toLocaleString()} at cost: ${reason}` });
+      return { ok: true };
+    },
+    payGrn(grnId, amount, method, reference) {
+      if (!currentStoreId || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can pay suppliers" };
+      const mine = vendorPayments.filter((v) => v.store_id === currentStoreId);
+      const own = purchases.filter((p) => p.store_id === currentStoreId);
+      const lines = own.filter((p) => p.goods_receipt_id === grnId && isBill(p)).map((p) => ({ p, owed: billBalance(p, mine, own) })).filter((l) => l.owed > 0);
+      let left = Math.round(amount);
+      if (!(left > 0) || left > lines.reduce((n, l) => n + l.owed, 0)) return { ok: false, reason: "Enter an amount up to what is still owed" };
+      const funds = treasuries[currentStoreId] ?? { cash: 0, bank: 0 };
+      if (left > (method === "bank" ? funds.bank : funds.cash)) return { ok: false, reason: `Not enough money in ${method === "bank" ? "bank / mobile" : "cash"}` };
+      const paid = left, at = Date.now();
+      const rows: VendorPayment[] = [];
+      for (const { p, owed } of lines) {
+        const amt = Math.min(owed, left);
+        if (amt <= 0) break;
+        left -= amt;
+        rows.push({ id: crypto.randomUUID(), store_id: currentStoreId, vendor_id: p.vendor_id ?? "", purchase_id: p.id, amount: amt, method, reference: reference?.trim() || undefined, paid_by_name: currentUser?.full_name, created_at: at, shift_id: activeShift?.id });
+      }
+      setVendorPayments((prev) => [...rows, ...prev]);
+      if (method === "bank") adjustBank((b) => b - paid); else adjustCash((c) => c - paid);
+      return { ok: true };
+    },
+    moveToBills(grnIds) {
+      if (!currentStoreId || !hasStaffRole("owner")) return { ok: false, reason: "Only the owner can do this" };
+      const chosen = goodsReceipts.filter((g) => grnIds.includes(g.id) && g.store_id === currentStoreId && g.status === "posted" && g.paid_from !== "credit" && !g.returns?.length);
+      if (!chosen.length) return { ok: false, reason: "Nothing to move" };
+      const from = new Map(chosen.map((g) => [g.id, g.paid_from]));
+      let toBank = 0, toCash = 0;
+      for (const p of purchases) {
+        if (!p.goods_receipt_id || !from.has(p.goods_receipt_id) || p.on_credit) continue;
+        if (from.get(p.goods_receipt_id) === "bank") toBank += p.total_cost; else toCash += p.total_cost;
+      }
+      setPurchases((prev) => prev.map((p) => (p.goods_receipt_id && from.has(p.goods_receipt_id) && !p.on_credit ? { ...p, on_credit: true, due_date: p.date, paid_from: "credit" } : p)));
+      setGoodsReceipts((prev) => prev.map((g) => (from.has(g.id) ? { ...g, paid_from: "credit", updated_at: Date.now() } : g)));
+      if (toBank) adjustBank((b) => b + toBank);
+      if (toCash) adjustCash((c) => c + toCash);
       return { ok: true };
     },
     paySalary({ staff_id, name, month, gross, deduction, method }) {

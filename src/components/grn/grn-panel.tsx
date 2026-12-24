@@ -96,7 +96,7 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
   const lastCosts = useLastCosts();
   const defaultVat: VatMode = store?.grn_vat_inclusive ? "inclusive" : "exclusive";
   const [g, setG] = useState<GoodsReceipt>(() => initial ?? {
-    id: newId(), store_id: store?.id ?? "", status: "draft", supplier: "", invoice_no: "", received_at: today(), vat_mode: defaultVat, paid_from: "bank",
+    id: newId(), store_id: store?.id ?? "", status: "draft", supplier: "", invoice_no: "", received_at: today(), vat_mode: defaultVat, paid_from: "credit",
     lines: [], created_by: currentUser?.id ?? "", created_by_name: currentUser?.full_name ?? "", created_at: Date.now(), updated_at: Date.now(),
   });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -165,10 +165,10 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
   };
   const post = () => {
     if (block) { setMsg({ ok: false, text: block }); return; }
-    if (!window.confirm(`Post GRN ${g.invoice_no} from ${g.supplier} for ${formatTZS(totals.gross)}? Stock and ${g.paid_from === "credit" ? "the supplier bill" : "money"} will be recorded and the GRN can no longer be edited.`)) return;
+    if (!window.confirm(`Post GRN ${g.invoice_no} from ${g.supplier} for ${formatTZS(totals.gross)}? Stock and the supplier bill will be recorded and the GRN can no longer be edited.`)) return;
     let row = g;
     if (!g.vendor_id && g.supplier.trim()) { const v = saveVendor({ name: g.supplier.trim(), terms_days: g.terms_days ?? 0 }); if (v) row = { ...g, vendor_id: v.id }; }
-    const r = postGoodsReceipt(row);
+    const r = postGoodsReceipt({ ...row, paid_from: "credit" });
     if (!r.ok) { setMsg({ ok: false, text: r.reason ?? "Could not post" }); return; }
     window.alert(`GRN posted.${r.pendingPrices ? ` ${r.pendingPrices} selling price change(s) wait for a supervisor's approval.` : ""}`);
     onDone();
@@ -199,18 +199,10 @@ function GrnForm({ initial, onDone }: { initial: GoodsReceipt | null; onDone: ()
               <option value="none">No VAT on this invoice</option>
             </select>
           </label>
-          <label className="text-sm"><div className={lbl}>Payment</div>
-            <select aria-label="Payment" className="h-11 w-full rounded-lg border bg-background px-2" value={g.paid_from} onChange={(e) => set({ paid_from: e.target.value as PaidFrom })}>
-              <option value="bank">Paid from bank</option>
-              <option value="drawer">Paid from shift cash drawer</option>
-              <option value="safe">Paid from safe</option>
-              <option value="credit">Pay later (supplier bill)</option>
-            </select>
-          </label>
-          {g.paid_from === "credit" && <label className="text-sm"><div className={lbl}>Pay within (days)</div><Input type="number" min={0} className="h-11" value={g.terms_days ?? 0} onChange={(e) => set({ terms_days: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></label>}
+          
+          <label className="text-sm"><div className={lbl}>Pay within (days)</div><Input type="number" min={0} className="h-11" value={g.terms_days ?? 0} onChange={(e) => set({ terms_days: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></label>
           <label className="text-sm"><div className={lbl}>Invoice total (as printed) *</div><Input inputMode="numeric" className="h-11 font-mono" value={g.invoice_total ?? ""} onChange={(e) => { const v = e.target.value.replace(/[^\d]/g, ""); set({ invoice_total: v === "" ? undefined : Number(v) }); }} placeholder="TZS" /></label>
         </div>
-        {g.paid_from === "drawer" && !activeShift && <p className="text-xs text-destructive mt-2">Open a shift to pay from the cash drawer, or choose bank or safe.</p>}
         {!claimsVat && g.vat_mode !== "none" && <p className="text-xs text-muted-foreground mt-2">This store has no VRN, so VAT paid is counted as part of the stock cost.</p>}
       </section>
 
