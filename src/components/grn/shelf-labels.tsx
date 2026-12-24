@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ZebraDirect } from "./zebra-direct";
 import { useStore } from "@/lib/store";
 import { labelHtml, TEMPLATES, type Template } from "@/lib/shelf-label";
 import { Button } from "@/components/ui/button";
@@ -121,6 +122,8 @@ export function ShelfLabels() {
           {chosen.length > ready.length && <p className="text-sm text-destructive">{chosen.length - ready.length} selected have no barcode and will be skipped.</p>}
           <Button className="w-full h-12" disabled={!batch.length || size.width < 20 || size.height < 15} onClick={print}>{total === 0 ? "Tick products to print" : total > BATCH ? `Print ${from + 1}–${from + batch.length} of ${total.toLocaleString()}` : `Print selected (${total} labels)`}</Button>
           <Button variant="ghost" className="w-full" onClick={() => { setCopies({}); setStart(0); }}>Clear selection</Button>
+          <ZebraDirect one={sample && { shop: store?.name ?? "", name: sample.name, price: sample.price, barcode: sample.barcode!, copies: singles }}
+            selected={ready.map((p) => ({ id: p.id, shop: store?.name ?? "", name: p.name, price: p.price, barcode: p.barcode!, copies: copies[p.id] }))} onPrinted={markLabelled} />
         </aside>
       </div>
       {history.length > 0 && <details className="text-sm"><summary className="font-semibold">Print history on this computer</summary>
