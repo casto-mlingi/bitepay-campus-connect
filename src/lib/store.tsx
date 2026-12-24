@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import type { MarginException, MarginPolicy } from "./margin";
 import { repriced } from "./shelf-label";
 import { nextBarcodes } from "./shelf-label";
 import { STAFF_CREDIT_LIMIT } from "./staff-debts";
@@ -95,6 +96,7 @@ export type Subscription = {
 };
 
 export type Store = {
+  margin_policy?: MarginPolicy;
   id: string;
   owner_user_id?: string; // billing owner — groups stores under one account
   name: string;
@@ -370,6 +372,7 @@ export type Product = {
   image?: string; // data URL or asset URL for a dish photo
   updated_at?: number;
   label_price?: number; // price on the printed shelf label
+  margin_exception?: MarginException;
   price_log?: { old: number; price: number; by: string; at: number }[];
   archived_at?: number; // hidden from POS/menu; kept so past sales still resolve
   unit?: TradeUnit;

@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { MarginReport } from "@/components/margin-report";
 import { storeFeatures } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, TrendingUp, TrendingDown, Trash2, DollarSign, AlertTriangle } from "lucide-react";
@@ -154,6 +155,7 @@ function AnalyticsPage() {
           </form>
         </div>
       )}
+      <MarginReport />
     </StaffShell>
   );
 }
