@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useFinanceBooks } from "@/lib/use-finance-books";
 import { FileBarChart } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
 import { financeMetrics, metricsCsv, pctChange, presetPeriod, previousPeriod, type MetricsInput, type PeriodKey } from "@/lib/finance-metrics";
@@ -16,12 +17,13 @@ export function IncomeStatement({ costEntries, wasteEntries }: { costEntries: Da
   const period = useMemo(() => presetPeriod(key), [key]);
   const prev = useMemo(() => previousPeriod(period), [period]);
 
+  const { staffCosts } = useFinanceBooks();
   const input = useMemo(() => ({
     orders, costEntries, wasteEntries, ledger: [],
-    expenses: expenses.map((e) => ({ id: e.id, date: e.date, category: e.category, amount: e.amount })),
+    expenses: [...expenses, ...staffCosts].map((e) => ({ id: e.id, date: e.date, category: e.category, amount: e.amount })),
     purchases: purchases.map((p) => ({ date: p.date, total_cost: p.total_cost, vat_line: p.vat_line })),
     products: products.map((p) => ({ id: p.id, category: p.category })),
-  }) as MetricsInput, [orders, costEntries, wasteEntries, expenses, purchases, products]);
+  }) as MetricsInput, [orders, costEntries, wasteEntries, staffCosts, expenses, purchases, products]);
   const m = useMemo(() => financeMetrics(input, period), [input, period]);
   const pm = useMemo(() => prev ? financeMetrics(input, prev, "month") : null, [input, prev]);
 

@@ -4,7 +4,7 @@
  */
 
 export type AccountCode =
-  | "1000" | "1010" | "1100" | "1200" | "1300"
+  | "1000" | "1010" | "1100" | "1110" | "1200" | "1300"
   | "2000" | "2100" | "2200" | "3000" | "3100"
   | "4000" | "5000" | "6000";
 
@@ -12,6 +12,7 @@ export const ACCOUNTS: Record<AccountCode, { name: string; kind: "asset" | "liab
   "1000": { name: "Cash on hand", kind: "asset" },
   "1010": { name: "Bank & mobile money", kind: "asset" },
   "1100": { name: "Customer receivables", kind: "asset" },
+  "1110": { name: "Staff debts", kind: "asset" },
   "1200": { name: "Inventory (stock)", kind: "asset" },
   "1300": { name: "Input VAT (claimable)", kind: "asset" },
   "2000": { name: "Customer wallet deposits", kind: "liability" },
@@ -27,7 +28,7 @@ export const ACCOUNTS: Record<AccountCode, { name: string; kind: "asset" | "liab
 export type LedgerLine = { account: AccountCode; debit: number; credit: number };
 export type LedgerEntry = { id: string; date: number; memo: string; source: "sale" | "purchase" | "expense" | "payment" | "adjustment"; lines: LedgerLine[] };
 
-type OrderLike = { id: string; created_at: number; total_amount: number; vat_amount?: number; receipt_no?: string; cash_paid?: number; wallet_paid?: number; cash_delta?: number; bank_delta?: number; change_saved?: number; change_debt_settled?: number; loyalty_earned?: number; tender?: "cash" | "mobile"; payment_status: "paid" | "unpaid"; amount_paid?: number; payments?: { amount: number; tender: "cash" | "mobile" }[]; customer_name?: string };
+type OrderLike = { staff_debtor_id?: string; id: string; created_at: number; total_amount: number; vat_amount?: number; receipt_no?: string; cash_paid?: number; wallet_paid?: number; cash_delta?: number; bank_delta?: number; change_saved?: number; change_debt_settled?: number; loyalty_earned?: number; tender?: "cash" | "mobile"; payment_status: "paid" | "unpaid"; amount_paid?: number; payments?: { amount: number; tender: "cash" | "mobile" }[]; customer_name?: string };
 type PurchaseLike = { id: string; date: number; supplier: string; raw_name: string; total_cost: number; payment_method: "cash" | "bank"; on_credit?: boolean; vat_line?: boolean; return_id?: string };
 type VendorPaymentLike = { id: string; created_at: number; amount: number; method: "cash" | "bank"; purchase_id: string; reference?: string };
 type ExpenseLike = { id: string; date: number; category: string; description: string; amount: number; payment_method: "cash" | "bank" };
@@ -56,7 +57,7 @@ export function saleEntry(o: OrderLike): LedgerEntry {
   cashIn = o.cash_delta == null ? cashIn : tzs(o.cash_delta);
   bankIn = o.bank_delta == null ? bankIn : tzs(o.bank_delta);
   const debtSettled = o.change_debt_settled ?? 0;
-  const lines = [dr("1000", cashIn), dr("1010", bankIn), dr("2000", wallet), cr("2000", (o.change_saved ?? 0) - debtSettled), cr("1100", debtSettled), dr("1100", receivable), cr("4000", total - vat), cr("2200", vat), dr("6000", o.loyalty_earned ?? 0), cr("2000", o.loyalty_earned ?? 0)]
+  const lines = [dr("1000", cashIn), dr("1010", bankIn), dr("2000", wallet), cr("2000", (o.change_saved ?? 0) - debtSettled), cr("1100", debtSettled), dr(o.staff_debtor_id ? "1110" : "1100", receivable), cr("4000", total - vat), cr("2200", vat), dr("6000", o.loyalty_earned ?? 0), cr("2000", o.loyalty_earned ?? 0)]
     .filter((l) => l.debit || l.credit);
   return { id: `sale-${o.id}`, date: o.created_at, memo: `Sale ${o.receipt_no ?? o.id.slice(0, 8)}${o.customer_name ? ` · ${o.customer_name}` : ""}`, source: "sale", lines };
 }
@@ -69,6 +70,7 @@ export function buildLedger(input: {
   cogs: number; cash: number; bank: number; walletLiabilities: number; inventoryValue: number; walletReceivables?: number;
   costEntries?: { id: string; date: number; amount: number }[];
   wasteEntries?: { id: string; date: number; amount: number }[];
+  debtMoves?: { id: string; date: number; memo: string; debit: AccountCode; credit: AccountCode; amount: number }[];
 }): LedgerEntry[] {
   const entries: LedgerEntry[] = [];
   for (const t of input.fundTransfers ?? []) entries.push({ id: `transfer-${t.id}`, date: t.created_at, memo: "Cash / bank transfer", source: "payment", lines: [dr(t.from === "cash" ? "1010" : "1000", t.amount), cr(t.from === "cash" ? "1000" : "1010", t.amount)] });
@@ -93,7 +95,8 @@ export function buildLedger(input: {
     const acct = x.payment_method === "bank" ? "1010" : "1000";
     entries.push({ id: `exp-${x.id}`, date: x.date, memo: `${x.category}${x.description ? ` · ${x.description}` : ""}`, source: "expense", lines: [dr("6000", x.amount), cr(acct, x.amount)] });
   }
-  for (const waste of input.wasteEntries ?? []) if (tzs(waste.amount)) entries.push({ id: `waste-${waste.id}`, date: waste.date, memo: "Cooked food wastage", source: "adjustment", lines: [dr("6000", waste.amount), cr("1200", waste.amount)] });
+  for (const waste of input.wasteEntries ?? []) if (tzs(waste.amount)) entries.push({ id: `waste-${waste.id}`, date: waste.date, memo: "Wastage and stock losses", source: "adjustment", lines: [dr("6000", waste.amount), cr("1200", waste.amount)] });
+  for (const m of input.debtMoves ?? []) if (tzs(m.amount)) entries.push({ id: m.id, date: m.date, memo: m.memo, source: "adjustment", lines: [dr(m.debit, m.amount), cr(m.credit, m.amount)] });
   if (input.costEntries) {
     for (const cost of input.costEntries) if (tzs(cost.amount)) entries.push({ id: `cogs-${cost.id}`, date: cost.date, memo: `Cost of goods sold · ${cost.id}`, source: "sale", lines: [dr("5000", cost.amount), cr("1200", cost.amount)] });
   } else if (tzs(input.cogs)) entries.push({ id: "cogs", date: Date.now(), memo: "Cost of goods sold", source: "adjustment", lines: [dr("5000", input.cogs), cr("1200", input.cogs)] });

@@ -331,7 +331,7 @@ export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarg
   const calc = useMemo(() => {
     const inputs: MetricsInput[] = parts.length ? parts.map((p) => ({
       orders: p.d.orders, costEntries: p.books.costEntries, wasteEntries: p.books.wasteEntries, ledger: p.ledger,
-      expenses: p.d.expenses.map((e) => ({ id: e.id, date: e.date, category: e.category, amount: e.amount })),
+      expenses: [...p.d.expenses, ...p.books.staffCosts].map((e) => ({ id: e.id, date: e.date, category: e.category, amount: e.amount })),
       purchases: p.d.purchases.map((x) => ({ date: x.date, total_cost: x.total_cost, vat_line: x.vat_line })),
       products: p.d.products.map((x) => ({ id: x.id, category: x.category })),
     }) as unknown as MetricsInput) : [EMPTY_INPUT];

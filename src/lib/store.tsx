@@ -1857,6 +1857,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       fundTransfers: branchMemo(k("xfer"), [fundTransfers], () => fundTransfers.filter((x) => x.store_id === storeId)),
       transactions: branchMemo(k("tx"), [transactions], () => transactions.filter((x) => x.store_id === storeId)),
       shifts: branchMemo(k("shifts"), [shifts], () => shifts.filter((x) => x.store_id === storeId)),
+      staffDebtPayments: branchMemo(k("debtpay"), [staffDebtPayments], () => staffDebtPayments.filter((x) => x.store_id === storeId)),
       cash: treasury.cash, bank: treasury.bank,
       customers: branchMemo(k("customers"), [profiles, transactions, stores], () => profiles
         .filter((p) => p.role === "customer" && (siblings.has(p.store_id ?? "") || p.store_id === orgId))
@@ -1870,7 +1871,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Same object while nothing in it changed, so results cached on it stay valid.
     return branchMemo(k("obj"), Object.values(out), () => out);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, profiles, openBills, payLaterRequests]);
+  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, staffDebtPayments, profiles, openBills, payLaterRequests]);
 
   const value: Ctx = useMemo(() => ({
     currentUser, sessionReady, profiles: scopedProfiles.map((p) => p.role === "customer" ? { ...p, wallet_balance: walletFor(p, currentStoreId) } : p), allProfiles: profiles, products: scopedProducts, archivedProducts,
@@ -3542,7 +3543,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!product || !Number.isSafeInteger(l.counted) || l.counted < 0) return [];
         const diff = l.counted - (stock.get(product.id) ?? 0);
         if (!diff) return [];
-        return [{ id: crypto.randomUUID(), store_id: currentStoreId, product_id: product.id, raw_id: "", raw_name: product.name, qty: diff, total_cost: 0, date: now, supplier: "Stock count", payment_method: "cash", waste_reason: reason, waste_by: currentUser.full_name, counted: l.counted, loss_value: diff < 0 ? Math.round(-diff * retailUnitCost(product, bought)) : 0 }];
+        return [{ id: crypto.randomUUID(), store_id: currentStoreId, product_id: product.id, raw_id: "", raw_name: product.name, qty: diff, total_cost: 0, date: now, supplier: "Stock count", payment_method: "cash", waste_reason: reason, waste_by: currentUser.full_name, counted: l.counted, loss_value: Math.round(-diff * retailUnitCost(product, bought)) }];
       });
       if (!rows.length) return { ok: false, reason: "Nothing to change" };
       setPurchases((prev) => [...rows, ...prev]);

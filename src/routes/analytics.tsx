@@ -42,11 +42,11 @@ function AnalyticsPage() {
   const today = useMemo(() => {
     const m = financeMetrics({
       orders, costEntries: books.costEntries, wasteEntries: books.wasteEntries, ledger: [],
-      expenses: expenses.map((e) => ({ id: e.id, date: e.date, category: e.category, amount: e.amount })),
+      expenses: [...expenses, ...books.staffCosts].map((e) => ({ id: e.id, date: e.date, category: e.category, amount: e.amount })),
       purchases: [], products: [],
     } as never, presetPeriod("today"), "day");
     return { revenue: m.revenue, cogs: m.cogs, wastage: m.opexParts.find((p) => p.name === "Wastage")?.amount ?? 0, net: m.netProfit, margin: m.marginPct ?? 0 };
-  }, [orders, books.costEntries, books.wasteEntries, expenses]);
+  }, [orders, books.costEntries, books.wasteEntries, books.staffCosts, expenses]);
   const todaysBatches = batches.filter((b) => b.created_at >= startOfDay);
   const todaysWastage = wastage.filter((w) => w.created_at >= startOfDay);
 

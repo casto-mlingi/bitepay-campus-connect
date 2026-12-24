@@ -756,7 +756,7 @@ function Books(props: Parameters<typeof buildLedger>[0]) {
   const bal = useMemo(() => balances(entries), [entries]);
   const [account, setAccount] = useState<AccountCode>("1000");
   const b = (c: AccountCode) => bal[c] ?? 0;
-  const assets = b("1000") + b("1010") + b("1100") + b("1200") + b("1300");
+  const assets = b("1000") + b("1010") + b("1100") + b("1110") + b("1200") + b("1300");
   const liabilities = -b("2000") - b("2100") - b("2200");
   const profit = -(b("4000") + b("5000") + b("6000"));
   const equity = -b("3000") - b("3100") + profit;
@@ -778,6 +778,7 @@ function Books(props: Parameters<typeof buildLedger>[0]) {
           <BsRow label="Cash in the drawer" value={b("1000")} />
           <BsRow label="Bank & mobile money" value={b("1010")} />
           <BsRow label="Unpaid bills customers owe you" value={b("1100")} />
+          <BsRow label="Staff debts owed to you" value={b("1110")} />
           <BsRow label="Stock available to sell" value={b("1200")} />
           {b("1300") !== 0 && <BsRow label="Input VAT to claim (TRA)" value={b("1300")} />}
           <BsRow label="Total you have" value={assets} bold />

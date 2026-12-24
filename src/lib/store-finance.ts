@@ -9,6 +9,8 @@
  * Customer wallets belong to the whole store GROUP (one wallet across its stores), so wallet figures are the same
  * for every store of a group; the Dashboard counts them once per group when it adds stores together.
  */
+import { stockLosses, debtCosts, debtMoves } from "./staff-books";
+import type { StaffDebtPayment } from "./staff-debts";
 import { buildLedger, type LedgerEntry } from "./accounting";
 import { hospitalityCosting } from "./hospitality-costing";
 import { isRetail } from "./business-rules";
@@ -41,6 +43,7 @@ export type BranchData = {
   fundTransfers: FundTransfer[];
   transactions: Transaction[];
   shifts: Shift[];
+  staffDebtPayments?: StaffDebtPayment[];
   cash: number;
   bank: number;
   /** Customers of the store group, each with the live group wallet balance. */
@@ -80,18 +83,19 @@ export function storeBooks(d: BranchData) {
   const walletReceivables = customers.reduce((s, p) => s + Math.max(0, -p.wallet_balance), 0);
 
   const grossRevenue = d.orders.reduce((s, o) => s + o.total_amount - (o.vat_amount ?? 0), 0);
-  const wasteEntries: Dated[] = retail ? NO_WASTE : hospitality.wasteEntries;
+  const wasteEntries: Dated[] = [...(retail ? NO_WASTE : hospitality.wasteEntries), ...stockLosses(d.purchases)];
   const costEntries: Dated[] = retail
     ? d.orders.map((o) => ({ id: o.id, date: o.created_at, amount: o.cost_amount ?? Math.round(o.items.reduce((sum, i) => sum + (retailBook.cost.get(i.product_id) ?? 0) * i.qty, 0)) }))
     : hospitality.entries;
   const cogs = retail ? costEntries.reduce((sum, e) => sum + e.amount, 0) : hospitality.cogs;
   const grossProfit = grossRevenue - cogs;
-  const opex = d.expenses.reduce((s, e) => s + e.amount, 0) + wasteEntries.reduce((s, e) => s + e.amount, 0) + d.orders.reduce((s, o) => s + (o.loyalty_earned ?? 0), 0);
+  const staffCosts = debtCosts(d.staffDebtPayments ?? []);
+  const opex = [...d.expenses, ...staffCosts].reduce((s, e) => s + e.amount, 0) + wasteEntries.reduce((s, e) => s + e.amount, 0) + d.orders.reduce((s, o) => s + (o.loyalty_earned ?? 0), 0);
   const netProfit = grossProfit - opex;
 
   return {
     hospitality, retail, features, retailBook, rawInventoryValue, finishedGoodsValue, totalInventoryValue, walletLiabilities, walletReceivables,
-    grossRevenue, wasteEntries, costEntries, cogs, grossProfit, opex, netProfit,
+    grossRevenue, wasteEntries, staffCosts, costEntries, cogs, grossProfit, opex, netProfit,
   };
 }
 export type StoreBooks = ReturnType<typeof storeBooks>;
@@ -100,7 +104,7 @@ export type StoreBooks = ReturnType<typeof storeBooks>;
 export function storeLedger(d: BranchData, b: StoreBooks): LedgerEntry[] {
   return buildLedger({
     orders: d.orders, purchases: d.purchases, vendorPayments: d.vendorPayments, expenses: d.expenses,
-    cogs: b.cogs, costEntries: b.costEntries, wasteEntries: b.wasteEntries, cash: d.cash, bank: d.bank,
+    cogs: b.cogs, debtMoves: debtMoves(d.shifts, d.staffDebtPayments ?? []), costEntries: b.costEntries, wasteEntries: b.wasteEntries, cash: d.cash, bank: d.bank,
     walletLiabilities: b.walletLiabilities, inventoryValue: b.totalInventoryValue, walletReceivables: b.walletReceivables,
     walletPayouts: d.transactions.filter((t) => t.wallet_payout),
     walletTopups: d.transactions.filter((t) => t.type === "topup"),
