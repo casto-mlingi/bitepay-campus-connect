@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { forgetLogin, offlineLogin, rememberLogin } from "./offline-login";
 import { isBill } from "./payables";
 import type { MarginException, MarginPolicy } from "./margin";
 import { repriced } from "./shelf-label";
@@ -2224,9 +2225,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     },
     async login(phone, password) {
-      const result = await loginUser({ data: { phone, password } });
-      if (!result.ok) return null;
+      let result: Awaited<ReturnType<typeof loginUser>>;
+      try {
+        result = await loginUser({ data: { phone, password } });
+      } catch (error) {
+        // No connection: allow someone who signed in on this device recently.
+        const id = await offlineLogin(phone, password);
+        const known = profiles.find((p) => p.id === id && !p.disabled);
+        if (!known) throw error;
+        setCurrentUserId(known.id);
+        return known;
+      }
+      if (!result.ok) { forgetLogin(phone); return null; }
       saveSessionToken(result.token);
+      void rememberLogin(phone, password, result.user.id);
       let u = profiles.find((p) => p.id === result.user.id);
       if (!u) {
         // Created on another device: fetch the latest records, then continue.
