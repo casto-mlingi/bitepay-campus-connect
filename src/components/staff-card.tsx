@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { staffPerformance } from "@/lib/staff-performance";
 import { useStore, type Profile } from "@/lib/store";
 import { uploadImage } from "@/lib/images.functions";
 import { nextStaffCode } from "@/lib/staff-code";
@@ -14,7 +15,8 @@ async function squarePhoto(file: File) {
 }
 
 export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) {
-  const { profiles, store, updateStaff, can } = useStore();
+  const { profiles, store, updateStaff, can, orders, shifts, goodsReceipts, purchases } = useStore();
+  const [period, setPeriod] = useState("month");
   const [msg, setMsg] = useState("");
   const p: Profile | undefined = profiles.find((x) => x.id === id);
   if (!p || !store) return null;
@@ -25,6 +27,10 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
     try { save({ photo_url: (await uploadImage({ data: { dataUrl: await squarePhoto(file) } })).url }); }
     catch { setMsg("The photo could not be uploaded. Check the connection."); }
   };
+  const now = new Date();
+  const from = period === "month" ? new Date(now.getFullYear(), now.getMonth(), 1).getTime() : new Date(now.getFullYear(), now.getMonth(), now.getDate() - (period === "week" ? 6 : 89)).getTime();
+  const mine = <T extends { store_id?: string }>(list: T[]) => list.filter((x) => x.store_id === store.id);
+  const performance = staffPerformance({ id: p.id, name: p.full_name, role }, from, Date.now() + 1, { orders: mine(orders), shifts: mine(shifts), grns: mine(goodsReceipts), purchases: mine(purchases) });
   const facts: [string, string][] = [
     ["Role", role.replace("_", " ")], ["Branch", store.name], ["Phone", p.phone],
     ["Started", p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"],
@@ -42,6 +48,13 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
           </div>
         </div>
         <dl className="grid grid-cols-2 gap-3 text-sm">{facts.map(([k, v]) => <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-medium capitalize break-words">{v}</dd></div>)}</dl>
+        <section className="border-t pt-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-semibold">Performance</h3>
+            <select aria-label="Period" className="h-9 border rounded-md bg-background px-2 text-sm" value={period} onChange={(e) => setPeriod(e.target.value)}><option value="week">Last 7 days</option><option value="month">This month</option><option value="quarter">Last 90 days</option></select>
+          </div>
+          <dl className="grid grid-cols-2 gap-2">{performance.map(([k, v]) => <div key={k} className="rounded-xl border p-2"><dd className="text-lg font-bold tabular-nums">{v}</dd><dt className="text-xs text-muted-foreground">{k}</dt></div>)}</dl>
+        </section>
         {can("team.view") && <label className="block text-sm">Photo<input type="file" accept="image/*" className="block mt-1" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); }} /></label>}
         {!p.staff_code && <Button variant="outline" className="w-full" onClick={() => save({ staff_code: nextStaffCode(store.name, role, profiles.map((x) => x.staff_code)) })}>Give staff code</Button>}
         {msg && <p role="status" className="text-sm">{msg}</p>}
