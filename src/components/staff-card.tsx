@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { StaffRecords } from "@/components/staff-records";
 import { accountability } from "@/lib/staff-accountability";
 import { staffDebtBalances, STAFF_CREDIT_LIMIT } from "@/lib/staff-debts";
 import { staffPerformance, progress } from "@/lib/staff-performance";
@@ -88,6 +89,7 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
           <p className="text-xs text-muted-foreground">Cash, voids and returns follow the period chosen under Performance.</p>
           <dl className="text-sm">{checks.map(([k, v]) => <div key={k} className="flex justify-between gap-3 border-t py-1"><dt className="text-muted-foreground">{k}</dt><dd className="text-right font-medium tabular-nums">{v}</dd></div>)}</dl>
         </section>
+        <StaffRecords key={p.id} person={p} role={role} />
         {can("team.view") && <label className="block text-sm">Photo<input type="file" accept="image/*" className="block mt-1" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); }} /></label>}
         {!p.staff_code && <Button variant="outline" className="w-full" onClick={() => save({ staff_code: nextStaffCode(store.name, role, profiles.map((x) => x.staff_code)) })}>Give staff code</Button>}
         {msg && <p role="status" className="text-sm">{msg}</p>}

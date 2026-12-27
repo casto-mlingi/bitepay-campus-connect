@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { recordBlock, type StaffRecord } from "./staff-records";
 import { forgetLogin, offlineLogin, rememberLogin } from "./offline-login";
 import { isBill } from "./payables";
 import type { MarginException, MarginPolicy } from "./margin";
@@ -74,6 +75,7 @@ export type Profile = {
   /** Commission already paid out to this staff member (running total). */
   commission_balance?: number;
   photo_url?: string;
+  records?: StaffRecord[]; // incidents and praise; never deleted
   staff_code?: string; // never changed or reused once given
   last_login?: number;
   created_at?: number;
@@ -849,6 +851,8 @@ type Ctx = {
   addStaff: (input: AddStaffInput) => Ok | Fail;
   updateStaff: (id: string, patch: Partial<Pick<Profile, "full_name" | "phone" | "staff_role" | "photo_url" | "staff_code">>) => Ok | Fail;
   disableStaff: (id: string, disabled: boolean) => Ok | Fail;
+  addStaffRecord: (staffId: string, input: Pick<StaffRecord, "kind" | "type" | "text" | "happened">) => Ok | Fail;
+  updateStaffRecord: (staffId: string, recordId: string, patch: Pick<StaffRecord, "reply" | "outcome" | "withdrawn">) => Ok | Fail;
   resetStaffCredential: (id: string, kind: "password" | "pin", value: string) => Ok | Fail;
   addToCart: (p: Product) => void;
   setQty: (id: string, qty: number) => void;
@@ -2046,6 +2050,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       };
 
       setProfiles((prev) => [...prev, p]);
+      return { ok: true };
+    },
+    addStaffRecord(staffId, input) {
+      const target = profiles.find((p) => p.id === staffId && p.role === "staff");
+      if (!currentUser || !currentStoreId || !target) return { ok: false, reason: "Staff not found" };
+      const block = recordBlock({ id: currentUser.id, isSupervisor: hasStaffRole("supervisor"), isOwner: hasStaffRole("owner") }, { id: staffId, role: roleAt(target, currentStoreId) ?? target.staff_role ?? "cashier" });
+      if (block) return { ok: false, reason: block };
+      const text = input.text.trim();
+      if (!text || text.length > 500 || !/^\d{4}-\d{2}-\d{2}$/.test(input.happened)) return { ok: false, reason: "Write what happened and its date" };
+      const record: StaffRecord = { ...input, text, id: crypto.randomUUID(), store_id: currentStoreId, by_id: currentUser.id, by: currentUser.full_name, at: Date.now() };
+      setProfiles((prev) => prev.map((p) => (p.id === staffId ? { ...p, records: [record, ...(p.records ?? [])], updated_at: Date.now() } : p)));
+      return { ok: true };
+    },
+    updateStaffRecord(staffId, recordId, patch) {
+      const target = profiles.find((p) => p.id === staffId);
+      const record = target?.records?.find((r) => r.id === recordId && r.store_id === currentStoreId);
+      if (!currentUser || !target || !record || record.closed_at || record.withdrawn) return { ok: false, reason: "This record can no longer be changed" };
+      const block = recordBlock({ id: currentUser.id, isSupervisor: hasStaffRole("supervisor"), isOwner: hasStaffRole("owner") }, { id: staffId, role: roleAt(target, currentStoreId) ?? target.staff_role ?? "cashier" });
+      if (block) return { ok: false, reason: block };
+      if ((patch.outcome !== undefined || patch.withdrawn) && !hasStaffRole("owner")) return { ok: false, reason: "Only the owner can close or withdraw a record" };
+      const change = { ...patch, ...(patch.outcome !== undefined ? { closed_at: Date.now() } : {}) };
+      setProfiles((prev) => prev.map((p) => (p.id === staffId ? { ...p, records: p.records?.map((r) => (r.id === recordId ? { ...r, ...change } : r)), updated_at: Date.now() } : p)));
       return { ok: true };
     },
     updateStaff(id, patch) {
