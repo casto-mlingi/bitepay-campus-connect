@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { staffPerformance } from "@/lib/staff-performance";
+import { staffPerformance, progress } from "@/lib/staff-performance";
 import { useStore, type Profile } from "@/lib/store";
 import { uploadImage } from "@/lib/images.functions";
 import { nextStaffCode } from "@/lib/staff-code";
@@ -31,6 +31,8 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
   const from = period === "month" ? new Date(now.getFullYear(), now.getMonth(), 1).getTime() : new Date(now.getFullYear(), now.getMonth(), now.getDate() - (period === "week" ? 6 : 89)).getTime();
   const mine = <T extends { store_id?: string }>(list: T[]) => list.filter((x) => x.store_id === store.id);
   const performance = staffPerformance({ id: p.id, name: p.full_name, role }, from, Date.now() + 1, { orders: mine(orders), shifts: mine(shifts), grns: mine(goodsReceipts), purchases: mine(purchases) });
+  const trend = progress({ id: p.id, name: p.full_name, role }, { orders: mine(orders), shifts: mine(shifts), grns: mine(goodsReceipts), purchases: mine(purchases) }, p.created_at);
+  const short = (n: number | null) => (n === null ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: 1 }));
   const facts: [string, string][] = [
     ["Role", role.replace("_", " ")], ["Branch", store.name], ["Phone", p.phone],
     ["Started", p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"],
@@ -54,6 +56,15 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
             <select aria-label="Period" className="h-9 border rounded-md bg-background px-2 text-sm" value={period} onChange={(e) => setPeriod(e.target.value)}><option value="week">Last 7 days</option><option value="month">This month</option><option value="quarter">Last 90 days</option></select>
           </div>
           <dl className="grid grid-cols-2 gap-2">{performance.map(([k, v]) => <div key={k} className="rounded-xl border p-2"><dd className="text-lg font-bold tabular-nums">{v}</dd><dt className="text-xs text-muted-foreground">{k}</dt></div>)}</dl>
+        </section>
+        <section className="border-t pt-3 space-y-2">
+          <h3 className="font-semibold">Progress</h3>
+          <p className="text-xs text-muted-foreground">This month so far against the same days of the last 3 months.</p>
+          <table className="w-full text-xs">
+            <thead className="text-muted-foreground"><tr><th className="text-left font-normal">Measure</th><th className="text-right font-normal">Now</th><th className="text-right font-normal">Before</th><th className="text-right font-normal">Change</th></tr></thead>
+            <tbody>{trend.map((t) => <tr key={t.label} className="border-t"><td className="py-1">{t.label}</td><td className="text-right tabular-nums font-semibold">{short(t.value)}</td><td className="text-right tabular-nums">{short(t.average)}</td>
+              <td className="text-right tabular-nums whitespace-nowrap">{t.change === null ? "—" : `${t.change >= 0 ? "▲" : "▼"} ${Math.abs(t.change).toFixed(0)}%`}</td></tr>)}</tbody>
+          </table>
         </section>
         {can("team.view") && <label className="block text-sm">Photo<input type="file" accept="image/*" className="block mt-1" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); }} /></label>}
         {!p.staff_code && <Button variant="outline" className="w-full" onClick={() => save({ staff_code: nextStaffCode(store.name, role, profiles.map((x) => x.staff_code)) })}>Give staff code</Button>}

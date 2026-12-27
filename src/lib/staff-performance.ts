@@ -26,3 +26,26 @@ export function staffPerformance(
   return [["Shifts received in handover", num(data.shifts.filter((s) => s.witness_id === who.id && inside(s.closed_at ?? s.opened_at)).length)],
     ["Stock take changes", num(stock.filter((p) => p.counted !== undefined).length)], ...selling];
 }
+
+/** The same days of this month and of each of the three months before, newest first. */
+export function monthWindows(now = Date.now()): [number, number][] {
+  const d = new Date(now);
+  return [0, 1, 2, 3].map((back) => {
+    const y = d.getFullYear(), m = d.getMonth() - back;
+    const days = new Date(y, m + 1, 0).getDate();
+    const end = back ? new Date(y, m, Math.min(d.getDate(), days), d.getHours(), d.getMinutes()).getTime() : now + 1;
+    return [new Date(y, m, 1).getTime(), end];
+  });
+}
+
+/** This month against the average of earlier months. Months before the person joined are left out. */
+export function progress(who: Parameters<typeof staffPerformance>[0], data: Parameters<typeof staffPerformance>[3], joined = 0, now = Date.now()) {
+  const [current, ...earlier] = monthWindows(now);
+  const figures = ([from, to]: [number, number]) => staffPerformance(who, from, to, data, to).map(([label, v]): [string, number | null] => [label, v === "—" ? null : Number(v.replace(/,/g, ""))]);
+  const past = earlier.filter(([, to]) => to > joined).map(figures);
+  return figures(current).map(([label, value], i) => {
+    const values = past.map((p) => p[i][1]).filter((v): v is number => v !== null);
+    const average = values.length && values.some((v) => v > 0) ? values.reduce((a, b) => a + b, 0) / values.length : null;
+    return { label, value, average, change: value !== null && average ? ((value - average) / average) * 100 : null };
+  });
+}
