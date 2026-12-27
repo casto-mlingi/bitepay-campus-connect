@@ -1,4 +1,5 @@
 import { validateCommercial, validateBillingRecord, mergeBillingRecord, type BillingRecord } from "./commercial";
+import { keepRecords, type StaffRecord } from "./staff-records";
 import { ownerPackage, storeCreationReason, type PlanStore } from "./subscription-rules";
 import { validatePotSnapshot } from "./pot-snapshot-safety";
 import { mergeIncomingSecrets } from "./secret-hash";
@@ -104,6 +105,10 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
             : { ...row }; // own copy: incoming rows may be the stored objects themselves (change-only uploads, memory cache)
           // Devices hold only hash markers; a missing or hashed secret keeps the stored one, a new value is stored hashed.
           const next = field === "profiles" ? mergeIncomingSecrets(existing, base) : base;
+          if (field === "profiles" && (existing?.records || row.records)) {
+            const actor = (previous.profiles as Record<string, unknown>[] | undefined)?.find((p) => p.id === userId);
+            next.records = keepRecords((existing?.records ?? []) as StaffRecord[], (row.records ?? []) as StaffRecord[], actor, userId, existing ?? row);
+          }
           if (field === "profiles" && existing?.wallet_anchors) next.wallet_anchors = { ...(row.wallet_anchors ?? {}), ...existing.wallet_anchors };
           // A customer's own upload never sets wallet money; only the server and staff do.
           if (field === "profiles" && role === "customer") {

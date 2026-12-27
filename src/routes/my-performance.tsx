@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { StaffCard } from "@/components/staff-card";
 import { useEffect, useMemo, useState } from "react";
 import { BadgePercent, Receipt, Users, Wallet, Banknote, Clock, Activity } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
@@ -40,6 +41,7 @@ function PerformancePage() {
     else if (currentUser && currentUser.role !== "staff") navigate({ to: "/dashboard" });
   }, [currentUser, navigate]);
 
+  const [myCard, setMyCard] = useState(false);
   const targetId = id || currentUser?.id || "";
   const member = profiles.find((x) => x.id === targetId) ?? currentUser;
   const from = useMemo(() => (PERIODS.find((x) => x.key === p) ?? PERIODS[2]).from(), [p]);
@@ -131,6 +133,8 @@ function PerformancePage() {
           </div>
         </div>
       </div>
+      {currentUser && <button type="button" className="mt-4 w-full h-12 border rounded-xl font-semibold" onClick={() => setMyCard(true)}>My profile and records</button>}
+      {myCard && currentUser && <StaffCard id={currentUser.id} onClose={() => setMyCard(false)} />}
     </StaffShell>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { printBadge } from "@/lib/staff-badge";
 import { StaffRecords } from "@/components/staff-records";
 import { accountability } from "@/lib/staff-accountability";
 import { staffDebtBalances, STAFF_CREDIT_LIMIT } from "@/lib/staff-debts";
@@ -91,7 +92,8 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
         </section>
         <StaffRecords key={p.id} person={p} role={role} />
         {can("team.view") && <label className="block text-sm">Photo<input type="file" accept="image/*" className="block mt-1" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); }} /></label>}
-        {!p.staff_code && <Button variant="outline" className="w-full" onClick={() => save({ staff_code: nextStaffCode(store.name, role, profiles.map((x) => x.staff_code)) })}>Give staff code</Button>}
+        {can("team.view") && !p.staff_code && <Button variant="outline" className="w-full" onClick={() => save({ staff_code: nextStaffCode(store.name, role, profiles.map((x) => x.staff_code)) })}>Give staff code</Button>}
+        {can("team.view") && p.staff_code && <Button variant="outline" className="w-full" onClick={() => printBadge(p.full_name, p.staff_code!, store.name, role.replace("_", " "), p.photo_url)}>Print badge</Button>}
         {msg && <p role="status" className="text-sm">{msg}</p>}
         <Button className="w-full" onClick={onClose}>Close</Button>
       </div>

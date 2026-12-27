@@ -9,6 +9,7 @@
  * by a hash marker (see secret-hash). Uploads remain authorized separately by
  * scopedSnapshotUpdate, so a smaller download can never delete server records.
  */
+import { visibleRecords, type StaffRecord } from "./staff-records";
 import { redactProfileSecrets } from "./secret-hash";
 
 export type SnapshotData = Record<string, unknown>;
@@ -83,7 +84,9 @@ export function clientView(snapshot: SnapshotData, viewer: Viewer): SnapshotData
     if (!Array.isArray(value)) { out[field] = value; continue; }
     if (PUBLIC_FIELDS.has(field)) { out[field] = value; continue; }
     if (field === "profiles") {
-      out.profiles = (value as Row[]).filter((p) => profileVisible(p, viewer, storeIds, orgIds)).map(redactProfileSecrets);
+      const me = (value as Row[]).find((p) => p.id === viewer.uid);
+      out.profiles = (value as Row[]).filter((p) => profileVisible(p, viewer, storeIds, orgIds)).map(redactProfileSecrets)
+        .map((p) => (p.records ? { ...p, records: visibleRecords(p.records as StaffRecord[], me, viewer.uid, p) } : p));
       continue;
     }
     if (field === "stores") { out.stores = (value as Row[]).filter((s) => storeIds.has(String(s.id))); continue; }
