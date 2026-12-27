@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { StaffCard } from "@/components/staff-card";
 import { SalaryPanel } from "@/components/salary-panel";
 import { rolesFor } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
@@ -30,6 +31,7 @@ function TeamPage() {
   const navigate = useNavigate();
   const [showAdd, setShowAdd] = useState(false);
   const [edit, setEdit] = useState<Profile | null>(null);
+  const [card, setCard] = useState("");
   const [reset, setReset] = useState<{ p: Profile; kind: "password" | "pin" } | null>(null);
   const [toast, setToast] = useState("");
 
@@ -68,7 +70,9 @@ function TeamPage() {
           <div key={p.id} className="grid grid-cols-2 gap-2 md:grid-cols-[1.5fr_1fr_1fr_1fr_auto] items-center px-4 py-3 border-b last:border-0 text-sm">
             <div className="col-span-2 md:col-span-1 min-w-0">
               <div className="font-semibold flex flex-wrap items-center gap-2 break-words">
-                {p.full_name}
+                <button type="button" className="flex items-center gap-2 hover:underline text-left" onClick={() => setCard(p.id)}>
+                  {p.photo_url && <img src={p.photo_url} alt="" className="w-8 h-8 rounded-full object-cover" />}{p.full_name}
+                </button>
                 {p.id === currentUser.id && <span className="text-[10px] uppercase tracking-wider bg-primary/10 text-primary px-1.5 py-0.5 rounded">You</span>}
               </div>
               <div className="text-xs text-muted-foreground">Since {p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}{p.last_login ? ` · last sign-in ${new Date(p.last_login).toLocaleDateString()}` : ""}</div>
@@ -110,6 +114,7 @@ function TeamPage() {
       }} />}
 
       {toast && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-foreground text-background text-sm px-4 py-2 rounded-lg shadow-lg">{toast}</div>}
+      {card && <StaffCard id={card} onClose={() => setCard("")} />}
     </StaffShell>
   );
 }

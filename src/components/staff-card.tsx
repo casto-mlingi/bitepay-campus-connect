@@ -1,0 +1,52 @@
+import { useState } from "react";
+import { useStore, type Profile } from "@/lib/store";
+import { uploadImage } from "@/lib/images.functions";
+import { nextStaffCode } from "@/lib/staff-code";
+import { Button } from "@/components/ui/button";
+
+/** Shrinks a picked photo to a small square before it is uploaded. */
+async function squarePhoto(file: File) {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 320 });
+  canvas.getContext("2d")!.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 320, 320);
+  return canvas.toDataURL("image/jpeg", 0.8);
+}
+
+export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) {
+  const { profiles, store, updateStaff, can } = useStore();
+  const [msg, setMsg] = useState("");
+  const p: Profile | undefined = profiles.find((x) => x.id === id);
+  if (!p || !store) return null;
+  const role = p.memberships?.find((m) => m.store_id === store.id)?.staff_role ?? p.staff_role ?? "cashier";
+  const save = (patch: { photo_url?: string; staff_code?: string }) => { const r = updateStaff(p.id, patch); setMsg(r.ok ? "Saved" : r.reason); };
+  const pick = async (file: File) => {
+    setMsg("Uploading…");
+    try { save({ photo_url: (await uploadImage({ data: { dataUrl: await squarePhoto(file) } })).url }); }
+    catch { setMsg("The photo could not be uploaded. Check the connection."); }
+  };
+  const facts: [string, string][] = [
+    ["Role", role.replace("_", " ")], ["Branch", store.name], ["Phone", p.phone],
+    ["Started", p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"],
+    ["Last sign-in", p.last_login ? new Date(p.last_login).toLocaleString() : "—"], ["Status", p.disabled ? "Suspended" : "Active"],
+  ];
+  return (
+    <div role="dialog" aria-modal="true" aria-label={p.full_name} className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-surface border rounded-2xl p-5 w-full max-w-sm max-h-[85dvh] overflow-y-auto space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-4">
+          {p.photo_url ? <img src={p.photo_url} alt={p.full_name} className="w-24 h-24 rounded-2xl object-cover" />
+            : <div aria-hidden className="w-24 h-24 rounded-2xl bg-muted grid place-items-center text-3xl font-bold">{p.full_name.slice(0, 1).toUpperCase()}</div>}
+          <div className="min-w-0">
+            <h2 className="font-bold text-lg break-words">{p.full_name}</h2>
+            <p className="font-mono text-sm">{p.staff_code ?? "No staff code yet"}</p>
+          </div>
+        </div>
+        <dl className="grid grid-cols-2 gap-3 text-sm">{facts.map(([k, v]) => <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-medium capitalize break-words">{v}</dd></div>)}</dl>
+        {can("team.view") && <label className="block text-sm">Photo<input type="file" accept="image/*" className="block mt-1" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); }} /></label>}
+        {!p.staff_code && <Button variant="outline" className="w-full" onClick={() => save({ staff_code: nextStaffCode(store.name, role, profiles.map((x) => x.staff_code)) })}>Give staff code</Button>}
+        {msg && <p role="status" className="text-sm">{msg}</p>}
+        <Button className="w-full" onClick={onClose}>Close</Button>
+      </div>
+    </div>
+  );
+}

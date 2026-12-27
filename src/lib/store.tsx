@@ -73,6 +73,8 @@ export type Profile = {
   commission_rate?: number;
   /** Commission already paid out to this staff member (running total). */
   commission_balance?: number;
+  photo_url?: string;
+  staff_code?: string; // never changed or reused once given
   last_login?: number;
   created_at?: number;
   store_id?: string; // home canteen (customer signup) / ACTIVE tenant (staff)
@@ -845,7 +847,7 @@ type Ctx = {
   completeSetup: (input: { store: Omit<Store, "id" | "created_at" | "subscription">; owner: Omit<AddStaffInput, "role">; opening_cash?: number; opening_bank?: number; canonicalIds?: { storeId: string; ownerId: string }; starter?: { raw: Omit<RawMaterial, "id" | "store_id">[]; products: Omit<Product, "id" | "store_id">[] } }) => Ok | Fail;
   updateStore: (patch: Partial<Omit<Store, "id" | "created_at">>) => void;
   addStaff: (input: AddStaffInput) => Ok | Fail;
-  updateStaff: (id: string, patch: Partial<Pick<Profile, "full_name" | "phone" | "staff_role">>) => Ok | Fail;
+  updateStaff: (id: string, patch: Partial<Pick<Profile, "full_name" | "phone" | "staff_role" | "photo_url" | "staff_code">>) => Ok | Fail;
   disableStaff: (id: string, disabled: boolean) => Ok | Fail;
   resetStaffCredential: (id: string, kind: "password" | "pin", value: string) => Ok | Fail;
   addToCart: (p: Product) => void;
@@ -2063,6 +2065,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           phone: patch.phone?.trim() || p.phone,
           staff_role: p.store_id === currentStoreId ? (nextRole ?? p.staff_role) : p.staff_role,
           memberships,
+          photo_url: patch.photo_url ?? p.photo_url,
+          staff_code: p.staff_code ?? patch.staff_code,
+          updated_at: Date.now(),
           staff_pin: nextRole === "waiter" ? undefined : p.staff_pin,
         };
       }));
