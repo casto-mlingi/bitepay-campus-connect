@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { accountability } from "@/lib/staff-accountability";
+import { staffDebtBalances, STAFF_CREDIT_LIMIT } from "@/lib/staff-debts";
 import { staffPerformance, progress } from "@/lib/staff-performance";
 import { useStore, type Profile } from "@/lib/store";
 import { uploadImage } from "@/lib/images.functions";
@@ -15,7 +17,7 @@ async function squarePhoto(file: File) {
 }
 
 export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) {
-  const { profiles, store, updateStaff, can, orders, shifts, goodsReceipts, purchases } = useStore();
+  const { profiles, store, updateStaff, can, orders, shifts, goodsReceipts, purchases, staffDebtPayments } = useStore();
   const [period, setPeriod] = useState("month");
   const [msg, setMsg] = useState("");
   const p: Profile | undefined = profiles.find((x) => x.id === id);
@@ -33,6 +35,21 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
   const performance = staffPerformance({ id: p.id, name: p.full_name, role }, from, Date.now() + 1, { orders: mine(orders), shifts: mine(shifts), grns: mine(goodsReceipts), purchases: mine(purchases) });
   const trend = progress({ id: p.id, name: p.full_name, role }, { orders: mine(orders), shifts: mine(shifts), grns: mine(goodsReceipts), purchases: mine(purchases) }, p.created_at);
   const short = (n: number | null) => (n === null ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: 1 }));
+  const a = accountability(p.id, from, Date.now() + 1, mine(orders), mine(shifts));
+  const debt = staffDebtBalances(mine(shifts), mine(staffDebtPayments), mine(orders)).get(p.id)?.balance ?? 0;
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const credit = mine(orders).filter((o) => o.staff_debtor_id === p.id && new Date(o.created_at).toISOString().slice(0, 7) === thisMonth).reduce((n, o) => n + o.total_amount, 0);
+  const tzs = (n: number) => `TZS ${Math.round(n).toLocaleString("en-US")}`;
+  const rate = (n: number | null) => (n === null ? "" : ` · ${n.toFixed(1)}% of sales`);
+  const checks: [string, string][] = [
+    ["Shifts closed", String(a.closedShifts)],
+    ["Cash short", `${a.shortCount} times · ${tzs(a.shortValue)}`],
+    ["Cash over", `${a.overCount} times · ${tzs(a.overValue)}`],
+    ["Voided items", `${a.voidCount} · ${tzs(a.voidValue)}${rate(a.voidRate)}`],
+    ["Returns handled", `${a.returnCount} · ${tzs(a.returnValue)}${rate(a.returnRate)}`],
+    ["Owes now (all time)", tzs(Math.max(0, debt))],
+    ["Staff credit this month", `${tzs(credit)} of ${tzs(STAFF_CREDIT_LIMIT)}`],
+  ];
   const facts: [string, string][] = [
     ["Role", role.replace("_", " ")], ["Branch", store.name], ["Phone", p.phone],
     ["Started", p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"],
@@ -65,6 +82,11 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
             <tbody>{trend.map((t) => <tr key={t.label} className="border-t"><td className="py-1">{t.label}</td><td className="text-right tabular-nums font-semibold">{short(t.value)}</td><td className="text-right tabular-nums">{short(t.average)}</td>
               <td className="text-right tabular-nums whitespace-nowrap">{t.change === null ? "—" : `${t.change >= 0 ? "▲" : "▼"} ${Math.abs(t.change).toFixed(0)}%`}</td></tr>)}</tbody>
           </table>
+        </section>
+        <section className="border-t pt-3 space-y-2">
+          <h3 className="font-semibold">Accountability</h3>
+          <p className="text-xs text-muted-foreground">Cash, voids and returns follow the period chosen under Performance.</p>
+          <dl className="text-sm">{checks.map(([k, v]) => <div key={k} className="flex justify-between gap-3 border-t py-1"><dt className="text-muted-foreground">{k}</dt><dd className="text-right font-medium tabular-nums">{v}</dd></div>)}</dl>
         </section>
         {can("team.view") && <label className="block text-sm">Photo<input type="file" accept="image/*" className="block mt-1" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); }} /></label>}
         {!p.staff_code && <Button variant="outline" className="w-full" onClick={() => save({ staff_code: nextStaffCode(store.name, role, profiles.map((x) => x.staff_code)) })}>Give staff code</Button>}
