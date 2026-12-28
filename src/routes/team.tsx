@@ -1,4 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { StaffGrid } from "@/components/staff-grid";
+import { StaffFields, type StaffExtras } from "@/components/staff-fields";
 import { StaffCard } from "@/components/staff-card";
 import { SalaryPanel } from "@/components/salary-panel";
 import { rolesFor } from "@/lib/store-modules";
@@ -58,29 +60,7 @@ function TeamPage() {
         <Button onClick={() => setShowAdd(true)} className="rounded-xl"><UserPlus className="w-4 h-4 mr-2" /> Add member</Button>
       </div>
 
-      <div className="bg-surface border rounded-2xl overflow-hidden">
-        <div className="hidden md:grid grid-cols-[1.5fr_1fr_1fr_1fr_auto] px-4 py-3 text-[11px] uppercase tracking-wider font-bold text-muted-foreground border-b bg-muted/30">
-          <div>Member</div>
-          <div>Phone</div>
-          <div>Role</div>
-          <div>Status</div>
-          <div className="text-right">Actions</div>
-        </div>
-        {staff.map((p) => (
-          <div key={p.id} className="grid grid-cols-2 gap-2 md:grid-cols-[1.5fr_1fr_1fr_1fr_auto] items-center px-4 py-3 border-b last:border-0 text-sm">
-            <div className="col-span-2 md:col-span-1 min-w-0">
-              <div className="font-semibold flex flex-wrap items-center gap-2 break-words">
-                <button type="button" className="flex items-center gap-2 hover:underline text-left" onClick={() => setCard(p.id)}>
-                  {p.photo_url && <img src={p.photo_url} alt="" className="w-8 h-8 rounded-full object-cover" />}{p.full_name}
-                </button>
-                {p.id === currentUser.id && <span className="text-[10px] uppercase tracking-wider bg-primary/10 text-primary px-1.5 py-0.5 rounded">You</span>}
-              </div>
-              <div className="text-xs text-muted-foreground">Since {p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}{p.last_login ? ` · last sign-in ${new Date(p.last_login).toLocaleDateString()}` : ""}</div>
-            </div>
-            <div className="col-span-2 md:col-span-1 text-muted-foreground md:text-foreground">{p.phone}</div>
-            <div><RoleBadge role={p.staff_role ?? "cashier"} /></div>
-            <div>{p.disabled ? <span className="text-xs font-semibold text-red-700 bg-red-100 px-2 py-0.5 rounded-full">Disabled</span> : <span className="text-xs font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Active</span>}</div>
-            <div className="col-span-2 md:col-span-1 flex flex-wrap items-center justify-start md:justify-end gap-1 border-t pt-2 md:border-0 md:pt-0">
+      <StaffGrid staff={staff} onOpen={setCard} actions={(p) => <>
               <button title="Performance & commission" onClick={() => navigate({ to: "/my-performance", search: { id: p.id, period: "month" } })} className="p-2 rounded-lg hover:bg-muted text-primary"><Activity className="w-4 h-4" /></button>
               <button title="Edit" onClick={() => setEdit(p)} className="p-2 rounded-lg hover:bg-muted"><Pencil className="w-4 h-4" /></button>
               <button title="Reset password" onClick={() => setReset({ p, kind: "password" })} className="p-2 rounded-lg hover:bg-muted"><KeyRound className="w-4 h-4" /></button>
@@ -92,11 +72,7 @@ function TeamPage() {
               >
                 {p.disabled ? <CheckCircle2 className="w-4 h-4" /> : <Ban className="w-4 h-4" />}
               </button>
-            </div>
-          </div>
-        ))}
-        {staff.length === 0 && <div className="p-8 text-center text-sm text-muted-foreground">No staff yet — click Add member.</div>}
-      </div>
+      </>} />
 
       {showAdd && <AddStaffModal onClose={() => setShowAdd(false)} onSubmit={(input) => {
         const r = addStaff(input); if (r.ok) { flash("Member added"); setShowAdd(false); } return r;
@@ -139,12 +115,14 @@ function AddStaffModal({ onClose, onSubmit, canManageAll }: { onClose: () => voi
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [pin, setPin] = useState("");
+  const [extras, setExtras] = useState<StaffExtras>(() => ({ hired_at: new Date().toLocaleDateString("en-CA") }));
   const [role, setRole] = useState<StaffRole>("cashier");
   const [error, setError] = useState("");
 
   return (
     <Modal title="Add team member" onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); setError(""); const result = onSubmit({ full_name: name, phone, password, role, staff_pin: requiresStaffPin(role) ? pin : undefined }); if (!result.ok) setError(result.reason); }} className="space-y-3">
+      <form onSubmit={(e) => { e.preventDefault(); setError(""); const result = onSubmit({ full_name: name, phone, password, role, staff_pin: requiresStaffPin(role) ? pin : undefined, ...extras }); if (!result.ok) setError(result.reason); }} className="space-y-3">
+        <StaffFields name={name} value={extras} onChange={setExtras} />
         <Field label="Full name"><Input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Jane Doe" /></Field>
         <Field label="Phone"><Input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 000 000" /></Field>
         <Field label="Temporary password"><Input required minLength={4} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 4 characters" /></Field>
@@ -178,9 +156,11 @@ function EditStaffModal({ p, onClose, onSubmit, canManageAll }: { p: Profile; on
   const [phone, setPhone] = useState(p.phone);
   const [role, setRole] = useState<StaffRole>(p.staff_role ?? "cashier");
 
+  const [extras, setExtras] = useState<StaffExtras>({ photo_url: p.photo_url, section: p.section, shift_pattern: p.shift_pattern, hired_at: p.hired_at, emergency_contact: p.emergency_contact });
   return (
     <Modal title={`Edit ${p.full_name}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); onSubmit({ full_name: name, phone, staff_role: role }); }} className="space-y-3">
+      <form onSubmit={(e) => { e.preventDefault(); onSubmit({ full_name: name, phone, staff_role: role, ...extras }); }} className="space-y-3">
+        <StaffFields name={name} value={extras} onChange={setExtras} />
         <Field label="Full name"><Input required value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Phone"><Input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
         <Field label="Role">

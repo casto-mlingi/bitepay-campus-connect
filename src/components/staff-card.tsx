@@ -53,8 +53,9 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
     ["Staff credit this month", `${tzs(credit)} of ${tzs(STAFF_CREDIT_LIMIT)}`],
   ];
   const facts: [string, string][] = [
+    ["Section", p.section || "—"], ["Usual shift", p.shift_pattern || "—"], ["Emergency contact", p.emergency_contact || "—"],
     ["Role", role.replace("_", " ")], ["Branch", store.name], ["Phone", p.phone],
-    ["Started", p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"],
+    ["Started", p.hired_at ?? (p.created_at ? new Date(p.created_at).toLocaleDateString() : "—")],
     ["Last sign-in", p.last_login ? new Date(p.last_login).toLocaleString() : "—"], ["Status", p.disabled ? "Suspended" : "Active"],
   ];
   return (

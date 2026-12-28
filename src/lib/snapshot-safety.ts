@@ -105,6 +105,7 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
             : { ...row }; // own copy: incoming rows may be the stored objects themselves (change-only uploads, memory cache)
           // Devices hold only hash markers; a missing or hashed secret keeps the stored one, a new value is stored hashed.
           const next = field === "profiles" ? mergeIncomingSecrets(existing, base) : base;
+          if (field === "profiles" && existing?.emergency_contact && row.emergency_contact === undefined) next.emergency_contact = existing.emergency_contact;
           if (field === "profiles" && (existing?.records || row.records)) {
             const actor = (previous.profiles as Record<string, unknown>[] | undefined)?.find((p) => p.id === userId);
             next.records = keepRecords((existing?.records ?? []) as StaffRecord[], (row.records ?? []) as StaffRecord[], actor, userId, existing ?? row);

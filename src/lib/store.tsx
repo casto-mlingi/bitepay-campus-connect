@@ -1,4 +1,5 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
+import { nextStaffCode } from "./staff-code";
 import { recordBlock, type StaffRecord } from "./staff-records";
 import { forgetLogin, offlineLogin, rememberLogin } from "./offline-login";
 import { isBill } from "./payables";
@@ -76,6 +77,10 @@ export type Profile = {
   commission_balance?: number;
   photo_url?: string;
   records?: StaffRecord[]; // incidents and praise; never deleted
+  section?: string;
+  shift_pattern?: string;
+  hired_at?: string;
+  emergency_contact?: string;
   staff_code?: string; // never changed or reused once given
   last_login?: number;
   created_at?: number;
@@ -761,6 +766,7 @@ type Fail = { ok: false; reason: string };
 
 export type AddStaffInput = {
   full_name: string; phone: string; password: string; role: StaffRole; staff_pin?: string;
+  photo_url?: string; section?: string; shift_pattern?: string; hired_at?: string; emergency_contact?: string;
 };
 
 type Treasury = { cash: number; bank: number };
@@ -849,7 +855,7 @@ type Ctx = {
   completeSetup: (input: { store: Omit<Store, "id" | "created_at" | "subscription">; owner: Omit<AddStaffInput, "role">; opening_cash?: number; opening_bank?: number; canonicalIds?: { storeId: string; ownerId: string }; starter?: { raw: Omit<RawMaterial, "id" | "store_id">[]; products: Omit<Product, "id" | "store_id">[] } }) => Ok | Fail;
   updateStore: (patch: Partial<Omit<Store, "id" | "created_at">>) => void;
   addStaff: (input: AddStaffInput) => Ok | Fail;
-  updateStaff: (id: string, patch: Partial<Pick<Profile, "full_name" | "phone" | "staff_role" | "photo_url" | "staff_code">>) => Ok | Fail;
+  updateStaff: (id: string, patch: Partial<Pick<Profile, "full_name" | "phone" | "staff_role" | "photo_url" | "staff_code" | "section" | "shift_pattern" | "hired_at" | "emergency_contact">>) => Ok | Fail;
   disableStaff: (id: string, disabled: boolean) => Ok | Fail;
   addStaffRecord: (staffId: string, input: Pick<StaffRecord, "kind" | "type" | "text" | "happened">) => Ok | Fail;
   updateStaffRecord: (staffId: string, recordId: string, patch: Pick<StaffRecord, "reply" | "outcome" | "withdrawn">) => Ok | Fail;
@@ -2034,7 +2040,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (patch.customer_debt_limit != null && (!Number.isSafeInteger(patch.customer_debt_limit) || patch.customer_debt_limit < 0)) return;
       setStores((prev) => prev.map((s) => s.id === currentStoreId ? { ...s, ...patch, updated_at: Date.now(), name: (patch.name ?? s.name).trim() || s.name } : s));
     },
-    addStaff({ full_name, phone, password, role, staff_pin }) {
+    addStaff({ full_name, phone, password, role, staff_pin, photo_url, section, shift_pattern, hired_at, emergency_contact }) {
       if (!can("team.view")) return { ok: false, reason: "Not allowed" };
       if (!currentStoreId) return { ok: false, reason: "No store context" };
       if (!businessFeatures(store?.business_type, store?.subscription.plan).staffPermissions) return { ok: false, reason: "Staff permissions require Growth. Upgrade in Settings; existing staff stay saved." };
@@ -2044,7 +2050,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (profiles.some((p) => p.phone === phone.trim())) return { ok: false, reason: "Phone already in use" };
       const p: Profile = {
         id: uid("u"), full_name: full_name.trim(), phone: phone.trim(), password,
-        wallet_balance: 0, role: "staff", staff_role: role, staff_pin: requiresStaffPin(role) ? staff_pin : undefined, created_at: Date.now(),
+        wallet_balance: 0, role: "staff", staff_role: role, photo_url, section, shift_pattern, hired_at, emergency_contact, staff_code: nextStaffCode(store?.name ?? "", role, profiles.map((x) => x.staff_code)), staff_pin: requiresStaffPin(role) ? staff_pin : undefined, created_at: Date.now(),
         store_id: currentStoreId,
         memberships: [{ store_id: currentStoreId, staff_role: role }],
       };
@@ -2092,6 +2098,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           staff_role: p.store_id === currentStoreId ? (nextRole ?? p.staff_role) : p.staff_role,
           memberships,
           photo_url: patch.photo_url ?? p.photo_url,
+          section: patch.section ?? p.section,
+          shift_pattern: patch.shift_pattern ?? p.shift_pattern,
+          hired_at: patch.hired_at ?? p.hired_at,
+          emergency_contact: patch.emergency_contact ?? p.emergency_contact,
           staff_code: p.staff_code ?? patch.staff_code,
           updated_at: Date.now(),
           staff_pin: nextRole === "waiter" ? undefined : p.staff_pin,

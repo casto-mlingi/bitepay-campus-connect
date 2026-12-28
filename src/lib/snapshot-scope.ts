@@ -86,7 +86,8 @@ export function clientView(snapshot: SnapshotData, viewer: Viewer): SnapshotData
     if (field === "profiles") {
       const me = (value as Row[]).find((p) => p.id === viewer.uid);
       out.profiles = (value as Row[]).filter((p) => profileVisible(p, viewer, storeIds, orgIds)).map(redactProfileSecrets)
-        .map((p) => (p.records ? { ...p, records: visibleRecords(p.records as StaffRecord[], me, viewer.uid, p) } : p));
+        .map((p) => (p.records ? { ...p, records: visibleRecords(p.records as StaffRecord[], me, viewer.uid, p) } : p))
+        .map((p) => (p.emergency_contact && p.id !== viewer.uid && !["owner", "supervisor"].includes(String(me?.staff_role)) ? { ...p, emergency_contact: undefined } : p));
       continue;
     }
     if (field === "stores") { out.stores = (value as Row[]).filter((s) => storeIds.has(String(s.id))); continue; }
