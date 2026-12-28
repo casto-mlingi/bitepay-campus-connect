@@ -111,6 +111,8 @@ export type Store = {
   grn_vat_inclusive?: boolean;
   /** Thermal paper width: 80mm desktop (default) or 58mm handheld/Bluetooth. */
   receipt_paper?: "80" | "58";
+  /** false = the till does not open the print window after a payment (the receipt stays under "Last receipt" for Reprint). Unset = opens it, as before. */
+  auto_print_receipt?: boolean;
   admin_email?: string; // billing/admin contact — must be unique across stores
   currency: string;
 

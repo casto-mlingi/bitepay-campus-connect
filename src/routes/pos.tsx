@@ -2,7 +2,7 @@ import { maxLineQty, remainingStock } from "@/lib/pos-stock";
 import { storeFeatures } from "@/lib/store-modules";
 import { LipaNumbersList } from "@/components/lipa-numbers";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Search, User, Wallet, Plus, Minus, Trash2, Printer, ArrowUpCircle, CheckCircle2, X, Banknote, Download, Receipt, QrCode, Smartphone, RotateCcw, MessageSquare, WifiOff, CloudUpload, ClipboardCheck, Save, ListOrdered, ScanBarcode, Camera, BedDouble } from "lucide-react";
 import { useStore, formatTZS, type Product, type Profile, type Order } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
@@ -238,6 +238,8 @@ function POS() {
     return true;
   };
 
+  /** Owner can switch the print window off (Settings → Receipts); Reprint under "Last receipt" still works. */
+  const autoPrint = store?.auto_print_receipt !== false;
   const doWalletSale = () => {
     if (!canTakePayment) { showToast("Payments are taken by the cashier — save the bill instead"); return; }
     if (walletOnly && walletShort > 0) { showToast("Wallet balance is not enough — save the bill for the cashier"); return; }
@@ -257,10 +259,10 @@ function POS() {
     if (!res.ok) { showToast(res.reason); return; }
     const extras: ReceiptExtras = { paymentMode: cashPortion > 0 ? "cash" : "wallet", cashierName: currentUser?.full_name, cashReceived: cashPortion || undefined, change: 0 };
     setLastReceipt({ order: res.order, extras });
-    printReceipt(res.order, { ...extras, store });
+    if (autoPrint) printReceipt(res.order, { ...extras, store });
     setLines([]); setSplitCash(0); setMobileRef(""); setKitchenNote(""); resetBill(res.order.id);
     if (qrOnly) { setCustomer(null); setWalletUnlocked([]); }
-    showToast(`Sale ${res.order.receipt_no ?? res.order.id} — receipt printed`);
+    showToast(`Sale ${res.order.receipt_no ?? res.order.id}${autoPrint ? " — receipt printed" : " saved"}`);
   };
 
   const doCashSale = (saveChange: boolean) => {
@@ -283,9 +285,9 @@ function POS() {
     if (!res.ok) { showToast(res.reason); return; }
     const extras: ReceiptExtras = { paymentMode: "cash", cashReceived: effectiveReceived, change, cashierName: currentUser?.full_name };
     setLastReceipt({ order: res.order, extras });
-    printReceipt(res.order, { ...extras, store });
+    if (autoPrint) printReceipt(res.order, { ...extras, store });
     setLines([]); setCashReceived(0); setCashName(""); setMobileRef(""); setKitchenNote(""); setChangePhone(""); resetBill(res.order.id);
-    showToast(saveChange && change > 0 ? `${formatTZS(change)} saved as customer credit` : tender === "mobile" && change > 0 ? `Payment saved · give customer ${formatTZS(change)} cash change` : `Payment saved · receipt printed`);
+    showToast(saveChange && change > 0 ? `${formatTZS(change)} saved as customer credit` : tender === "mobile" && change > 0 ? `Payment saved · give customer ${formatTZS(change)} cash change` : `Payment saved${autoPrint ? " · receipt printed" : ""}`);
   };
 
   const doTopUp = () => {
@@ -302,7 +304,7 @@ function POS() {
     if (!reason) return;
     const res = reverseSale(lastReceipt.order.id, reason);
     if (!res.ok) { showToast(res.reason); return; }
-    printReceipt(res.order, { paymentMode: lastReceipt.extras.paymentMode, cashierName: currentUser?.full_name, store });
+    if (autoPrint) printReceipt(res.order, { paymentMode: lastReceipt.extras.paymentMode, cashierName: currentUser?.full_name, store });
     setLastReceipt({ order: res.order, extras: { paymentMode: lastReceipt.extras.paymentMode, cashierName: currentUser?.full_name } });
     showToast(`Credit note ${res.order.receipt_no ?? res.order.id} issued`);
   };
@@ -327,6 +329,22 @@ function POS() {
     showToast(`Synced ${r.synced} sale${r.synced === 1 ? "" : "s"}${r.failed ? ` · ${r.failed} failed` : ""}`);
   };
 
+  // F1 finishes the sale: first press opens payment, next press confirms it (see f1Ref below).
+  const f1Ref = useRef<() => void>(() => {});
+  const f1Busy = useRef(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "F1") return;
+      e.preventDefault(); // otherwise the browser opens its help page
+      if (e.repeat || f1Busy.current) return; // a held key must never sell twice
+      f1Busy.current = true;
+      setTimeout(() => { f1Busy.current = false; }, 800);
+      f1Ref.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   if (!currentUser || currentUser.role !== "staff") return null;
 
   const debtLimit = Math.max(0, store?.customer_debt_limit ?? 0);
@@ -334,6 +352,15 @@ function POS() {
   const canWallet = !!walletPreview?.ok && lines.length > 0 && total > 0;
   const canCash = lines.length > 0 && total > 0 && Number.isFinite(cashReceived) && cashReceived >= total;
   const canSaveCredit = change <= 0 || (can("customers.topup") && changePhone.replace(/\D/g, "").length >= 9);
+  f1Ref.current = () => {
+    if (roomService) return;
+    if (!lines.length) { showToast("Add an item first"); return; }
+    if (!canTakePayment) { showToast("Payments are taken at the cashier counter"); return; }
+    if (!payOpen) { setPayOpen(true); showToast("Enter the amount, then press F1 again to finish the sale"); return; }
+    if (mode === "wallet") { if (!canWallet) { showToast("Choose the customer first"); return; } doWalletSale(); return; }
+    if (!canCash) { showToast("Enter the amount received first"); return; }
+    doCashSale(false); // never turns the change into customer credit by accident
+  };
   const creditedWaiter = waiterId ? servers.find((s) => s.id === waiterId)?.full_name : (tableNo.trim() ? waiterForTable(tableNo)?.waiter_name : undefined);
 
   const billPanel = (
@@ -465,7 +492,7 @@ function POS() {
           </>
         ) : canTakePayment ? (
           <Button disabled={!lines.length} onClick={() => setPayOpen((v) => !v)} className="h-14 text-base font-bold col-span-2 bg-success hover:bg-success/90 text-success-foreground">
-            <Banknote className="w-5 h-5 mr-2" /> {payOpen ? "Hide payment" : `Take payment · ${formatTZS(total)}`}
+            <Banknote className="w-5 h-5 mr-2" /> {payOpen ? "Hide payment" : `Take payment · ${formatTZS(total)}`}<kbd className="ml-3 hidden sm:inline rounded border border-current/40 px-1.5 py-0.5 text-[11px] font-semibold opacity-80">F1</kbd>
           </Button>
         ) : (
           <p className="col-span-2 rounded-xl bg-muted px-3 py-2.5 text-sm text-muted-foreground">Payments are taken at the cashier counter — save the bill and the cashier will collect it.</p>
@@ -540,7 +567,7 @@ function POS() {
                 </div>
               )}
               <Button disabled={!canWallet || !activeShift} onClick={doWalletSale} className="w-full h-14 text-base font-bold bg-success hover:bg-success/90 text-success-foreground">
-                <CheckCircle2 className="w-5 h-5 mr-2" /> Pay from wallet & print
+                <CheckCircle2 className="w-5 h-5 mr-2" /> {autoPrint ? "Pay from wallet & print" : "Pay from wallet"}<kbd className="ml-3 hidden sm:inline rounded border border-current/40 px-1.5 py-0.5 text-[11px] font-semibold opacity-80">F1</kbd>
               </Button>
             </>
           ) : (
@@ -571,9 +598,9 @@ function POS() {
                 </div>
               )}
               <div className={`grid gap-2 ${change > 0 ? "grid-cols-2" : "grid-cols-1"}`}>
-                {change > 0 && <Button variant="outline" disabled={!canCash || !activeShift} onClick={() => doCashSale(false)} className="w-full min-h-14 h-auto py-3 whitespace-normal text-sm font-bold"><Banknote className="w-5 h-5 mr-1 shrink-0" />Return cash change</Button>}
+                {change > 0 && <Button variant="outline" disabled={!canCash || !activeShift} onClick={() => doCashSale(false)} className="w-full min-h-14 h-auto py-3 whitespace-normal text-sm font-bold"><Banknote className="w-5 h-5 mr-1 shrink-0" />Return cash change<kbd className="ml-2 hidden sm:inline rounded border border-current/40 px-1.5 py-0.5 text-[11px] font-semibold opacity-80">F1</kbd></Button>}
                 <Button disabled={!canCash || !canSaveCredit || !activeShift} onClick={() => doCashSale(change > 0)} className="w-full min-h-14 h-auto py-3 whitespace-normal text-sm font-bold bg-success hover:bg-success/90 text-success-foreground">
-                  <CheckCircle2 className="w-5 h-5 mr-2 shrink-0" />{change > 0 ? "Save as credit" : "Confirm"}
+                  <CheckCircle2 className="w-5 h-5 mr-2 shrink-0" />{change > 0 ? "Save as credit" : "Confirm"}{change <= 0 && <kbd className="ml-2 hidden sm:inline rounded border border-current/40 px-1.5 py-0.5 text-[11px] font-semibold opacity-80">F1</kbd>}
                 </Button>
               </div>
             </>

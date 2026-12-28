@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { grnTotals, lineStockCosts, allocate, pieceCost, postBlock, postingRows, duplicateInvoice, returnRows, correctionBlock, reversalWanted, markupMargin, priceChange, normInvoice, grnVariance, type GoodsReceipt, type GrnLine } from "./grn";
+import { lineExact, lineValue, grnTotals, lineStockCosts, allocate, pieceCost, postBlock, postingRows, duplicateInvoice, returnRows, correctionBlock, reversalWanted, markupMargin, priceChange, normInvoice, grnVariance, type GoodsReceipt, type GrnLine } from "./grn";
 import { retailStock, retailUnitCost } from "./retail-stock";
 
 const line = (o: Partial<GrnLine> = {}): GrnLine => ({ id: "l1", item_id: "soda", name: "Soda 300ml", packs: 10, pack_size: 24, pack_price: 13200, discount: 1200, ...o });
@@ -11,6 +11,24 @@ test("pack math: piece cost is never rounded; line values are whole shillings", 
   const l = line();
   assert.equal(pieceCost(l), (10 * 13200 - 1200) / 240);
   assert.equal(pieceCost(line({ packs: 3, pack_size: 7, pack_price: 1000, discount: 0 })), 3000 / 21);
+});
+
+test("cents: a pack price like 783.33 keeps its cents in the piece cost, and the invoice total rounds once", () => {
+  const l = line({ packs: 1, pack_size: 1, pack_price: 783.33, discount: 0 });
+  assert.equal(lineExact(l), 783.33);
+  assert.equal(pieceCost(l), 783.33, "one piece costs what was typed, not a rounded shilling");
+  assert.equal(lineValue(l), 783);
+  const two = [line({ id: "a", packs: 1, pack_price: 100.5, discount: 0 }), line({ id: "b", packs: 1, pack_price: 100.5, discount: 0 })];
+  assert.equal(grnTotals(two, "none").linesTotal, 201, "two lines of 100.50 are 201 on the invoice, not 202");
+  const r = lineStockCosts(two, grnTotals(two, "none"), true);
+  assert.equal(r.reduce((a, b) => a + b), 201);
+  assert.equal(pieceCost(line({ packs: 12, pack_size: 1, pack_price: 1250.5, discount: 0.5 })), (12 * 1250.5 - 0.5) / 12);
+});
+
+test("whole-shilling prices still give exactly the old numbers", () => {
+  const l = line();
+  assert.equal(lineExact(l), 10 * 13200 - 1200);
+  assert.equal(lineValue(l), 130800);
 });
 
 test("VAT: exclusive adds on top, inclusive takes it out, none leaves it", () => {

@@ -79,14 +79,18 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
 export function linePieces(l: Pick<GrnLine, "packs" | "pack_size">): number {
   return round3(l.packs * l.pack_size);
 }
-/** Line value on the invoice: packs × pack price − discount (whole shillings). */
-export function lineValue(l: Pick<GrnLine, "packs" | "pack_price" | "discount">): number {
-  return Math.round(l.packs * l.pack_price - (l.discount || 0));
+/** Line value to the cent: packs × pack price − discount. Prices may carry cents (1,250.50). */
+export function lineExact(l: Pick<GrnLine, "packs" | "pack_price" | "discount">): number {
+  return Math.round((l.packs * l.pack_price - (l.discount || 0)) * 100) / 100;
 }
-/** Cost of one piece, unrounded, from the line value. */
+/** Line value in whole shillings, as shown on the line. The invoice total rounds once, not line by line. */
+export function lineValue(l: Pick<GrnLine, "packs" | "pack_price" | "discount">): number {
+  return Math.round(lineExact(l));
+}
+/** Cost of one piece, unrounded, from the exact line value (keeps the cents). */
 export function pieceCost(l: Pick<GrnLine, "packs" | "pack_size" | "pack_price" | "discount">): number {
   const pieces = linePieces(l);
-  return pieces > 0 ? lineValue(l) / pieces : 0;
+  return pieces > 0 ? lineExact(l) / pieces : 0;
 }
 
 export function lineError(l: GrnLine): string | null {
@@ -103,7 +107,7 @@ export type GrnTotals = { linesTotal: number; net: number; vat: number; gross: n
 
 /** Invoice totals: exclusive adds VAT on top, inclusive takes it out of the line values. */
 export function grnTotals(lines: GrnLine[], mode: VatMode, rate = VAT_RATE): GrnTotals {
-  const linesTotal = lines.reduce((n, l) => n + lineValue(l), 0);
+  const linesTotal = Math.round(lines.reduce((n, l) => n + lineExact(l), 0));
   if (mode === "exclusive") { const vat = Math.round(linesTotal * rate); return { linesTotal, net: linesTotal, vat, gross: linesTotal + vat }; }
   if (mode === "inclusive") { const net = Math.round(linesTotal / (1 + rate)); return { linesTotal, net, vat: linesTotal - net, gross: linesTotal }; }
   return { linesTotal, net: linesTotal, vat: 0, gross: linesTotal };
@@ -128,7 +132,7 @@ export function allocate(total: number, weights: number[]): number[] {
  */
 export function lineStockCosts(lines: GrnLine[], totals: GrnTotals, claimsVat: boolean): number[] {
   const base = claimsVat ? totals.net : totals.gross;
-  return allocate(base, lines.map(lineValue));
+  return allocate(base, lines.map(lineExact));
 }
 
 export const normInvoice = (s: string) => s.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
