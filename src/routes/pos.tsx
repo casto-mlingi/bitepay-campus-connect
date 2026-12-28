@@ -19,6 +19,8 @@ import { walletSettlement, wholeAmount } from "@/lib/pos-payments";
 import { saleTax } from "@/lib/vat";
 import { WalletPinDialog } from "@/components/wallet-pin-dialog";
 import { ReceiptScannerModal } from "@/components/receipt-scanner-modal";
+import { FiscalTillLine, FiscalLastReceipt } from "@/components/fiscal-pos";
+import { useFiscalTill } from "@/hooks/use-fiscal";
 import { IncomingLipa, type LipaCheck } from "@/components/incoming-lipa";
 import { Switch } from "@/components/ui/switch";
 import { PosRoomBoard } from "@/components/hotel/pos-room-board";
@@ -259,6 +261,7 @@ function POS() {
     if (!res.ok) { showToast(res.reason); return; }
     const extras: ReceiptExtras = { paymentMode: cashPortion > 0 ? "cash" : "wallet", cashierName: currentUser?.full_name, cashReceived: cashPortion || undefined, change: 0 };
     setLastReceipt({ order: res.order, extras });
+    void fiscal.send(res.order);
     if (autoPrint) printReceipt(res.order, { ...extras, store });
     setLines([]); setSplitCash(0); setMobileRef(""); setKitchenNote(""); resetBill(res.order.id);
     if (qrOnly) { setCustomer(null); setWalletUnlocked([]); }
@@ -285,6 +288,7 @@ function POS() {
     if (!res.ok) { showToast(res.reason); return; }
     const extras: ReceiptExtras = { paymentMode: "cash", cashReceived: effectiveReceived, change, cashierName: currentUser?.full_name };
     setLastReceipt({ order: res.order, extras });
+    void fiscal.send(res.order);
     if (autoPrint) printReceipt(res.order, { ...extras, store });
     setLines([]); setCashReceived(0); setCashName(""); setMobileRef(""); setKitchenNote(""); setChangePhone(""); resetBill(res.order.id);
     showToast(saveChange && change > 0 ? `${formatTZS(change)} saved as customer credit` : tender === "mobile" && change > 0 ? `Payment saved · give customer ${formatTZS(change)} cash change` : `Payment saved${autoPrint ? " · receipt printed" : ""}`);
@@ -304,6 +308,7 @@ function POS() {
     if (!reason) return;
     const res = reverseSale(lastReceipt.order.id, reason);
     if (!res.ok) { showToast(res.reason); return; }
+    void fiscal.send(res.order);
     if (autoPrint) printReceipt(res.order, { paymentMode: lastReceipt.extras.paymentMode, cashierName: currentUser?.full_name, store });
     setLastReceipt({ order: res.order, extras: { paymentMode: lastReceipt.extras.paymentMode, cashierName: currentUser?.full_name } });
     showToast(`Credit note ${res.order.receipt_no ?? res.order.id} issued`);
@@ -328,6 +333,9 @@ function POS() {
     const r = syncOutbox();
     showToast(`Synced ${r.synced} sale${r.synced === 1 ? "" : "s"}${r.failed ? ` · ${r.failed} failed` : ""}`);
   };
+
+  // Fiscal machine (EFD) of this till: nothing happens unless the owner added one in Settings → Fiscal machines.
+  const fiscal = useFiscalTill(store?.id, can("pos.sell"));
 
   // F1 finishes the sale: first press opens payment, next press confirms it (see f1Ref below).
   const f1Ref = useRef<() => void>(() => {});
@@ -502,6 +510,7 @@ function POS() {
 
       {payOpen && !roomService && lines.length > 0 && (
         <div className="rounded-2xl border-2 border-success/40 p-3 space-y-3">
+          <FiscalTillLine fiscal={fiscal} />
           <div className="grid grid-cols-2 gap-1.5 p-1 bg-muted rounded-xl">
             {walletAllowed && <button onClick={() => setMode("wallet")}
               className={`flex items-center justify-center gap-1.5 h-11 rounded-lg text-sm font-semibold ${mode === "wallet" ? "bg-background shadow-sm" : "text-muted-foreground"} ${walletOnly ? "col-span-2" : ""}`}>
@@ -637,6 +646,7 @@ function POS() {
                 : <Button size="sm" variant="outline" onClick={doRequestRefund}><RotateCcw className="w-3.5 h-3.5 mr-1" />Request refund</Button>
             )}
           </div>
+          {store && <FiscalLastReceipt fiscal={fiscal} order={lastReceipt.order} storeId={store.id} canSkip={can("team.manage_cashier")} />}
         </div>
       )}
 

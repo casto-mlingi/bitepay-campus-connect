@@ -45,6 +45,8 @@ import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]w
 import { Route as SShopRouteImport } from './routes/s.$shop'
 import { Route as ApiPublicTrackingRouteImport } from './routes/api/public/tracking'
 import { Route as ApiPublicAzampayWebhookRouteImport } from './routes/api/public/azampay/webhook'
+import { Route as ApiPublicFiscalPullRouteImport } from './routes/api/public/fiscal/pull'
+import { Route as ApiPublicFiscalResultRouteImport } from './routes/api/public/fiscal/result'
 import { Route as ApiPublicGatewayPendingRouteImport } from './routes/api/public/gateway/pending'
 import { Route as ApiPublicGatewaySmsRouteImport } from './routes/api/public/gateway/sms'
 import { Route as ApiPublicHealthDbRouteImport } from './routes/api/public/health/db'
@@ -233,6 +235,16 @@ const ApiPublicAzampayWebhookRoute = ApiPublicAzampayWebhookRouteImport.update({
   path: '/api/public/azampay/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicFiscalPullRoute = ApiPublicFiscalPullRouteImport.update({
+  id: '/api/public/fiscal/pull',
+  path: '/api/public/fiscal/pull',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicFiscalResultRoute = ApiPublicFiscalResultRouteImport.update({
+  id: '/api/public/fiscal/result',
+  path: '/api/public/fiscal/result',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicGatewayPendingRoute = ApiPublicGatewayPendingRouteImport.update({
   id: '/api/public/gateway/pending',
   path: '/api/public/gateway/pending',
@@ -302,6 +314,8 @@ export interface FileRoutesByFullPath {
   '/s/$shop': typeof SShopRoute
   '/api/public/tracking': typeof ApiPublicTrackingRoute
   '/api/public/azampay/webhook': typeof ApiPublicAzampayWebhookRoute
+  '/api/public/fiscal/pull': typeof ApiPublicFiscalPullRoute
+  '/api/public/fiscal/result': typeof ApiPublicFiscalResultRoute
   '/api/public/gateway/pending': typeof ApiPublicGatewayPendingRoute
   '/api/public/gateway/sms': typeof ApiPublicGatewaySmsRoute
   '/api/public/health/db': typeof ApiPublicHealthDbRoute
@@ -346,6 +360,8 @@ export interface FileRoutesByTo {
   '/s/$shop': typeof SShopRoute
   '/api/public/tracking': typeof ApiPublicTrackingRoute
   '/api/public/azampay/webhook': typeof ApiPublicAzampayWebhookRoute
+  '/api/public/fiscal/pull': typeof ApiPublicFiscalPullRoute
+  '/api/public/fiscal/result': typeof ApiPublicFiscalResultRoute
   '/api/public/gateway/pending': typeof ApiPublicGatewayPendingRoute
   '/api/public/gateway/sms': typeof ApiPublicGatewaySmsRoute
   '/api/public/health/db': typeof ApiPublicHealthDbRoute
@@ -391,6 +407,8 @@ export interface FileRoutesById {
   '/s/$shop': typeof SShopRoute
   '/api/public/tracking': typeof ApiPublicTrackingRoute
   '/api/public/azampay/webhook': typeof ApiPublicAzampayWebhookRoute
+  '/api/public/fiscal/pull': typeof ApiPublicFiscalPullRoute
+  '/api/public/fiscal/result': typeof ApiPublicFiscalResultRoute
   '/api/public/gateway/pending': typeof ApiPublicGatewayPendingRoute
   '/api/public/gateway/sms': typeof ApiPublicGatewaySmsRoute
   '/api/public/health/db': typeof ApiPublicHealthDbRoute
@@ -437,6 +455,8 @@ export interface FileRouteTypes {
     | '/s/$shop'
     | '/api/public/tracking'
     | '/api/public/azampay/webhook'
+    | '/api/public/fiscal/pull'
+    | '/api/public/fiscal/result'
     | '/api/public/gateway/pending'
     | '/api/public/gateway/sms'
     | '/api/public/health/db'
@@ -481,6 +501,8 @@ export interface FileRouteTypes {
     | '/s/$shop'
     | '/api/public/tracking'
     | '/api/public/azampay/webhook'
+    | '/api/public/fiscal/pull'
+    | '/api/public/fiscal/result'
     | '/api/public/gateway/pending'
     | '/api/public/gateway/sms'
     | '/api/public/health/db'
@@ -525,6 +547,8 @@ export interface FileRouteTypes {
     | '/s/$shop'
     | '/api/public/tracking'
     | '/api/public/azampay/webhook'
+    | '/api/public/fiscal/pull'
+    | '/api/public/fiscal/result'
     | '/api/public/gateway/pending'
     | '/api/public/gateway/sms'
     | '/api/public/health/db'
@@ -570,6 +594,8 @@ export interface RootRouteChildren {
   SShopRoute: typeof SShopRoute
   ApiPublicTrackingRoute: typeof ApiPublicTrackingRoute
   ApiPublicAzampayWebhookRoute: typeof ApiPublicAzampayWebhookRoute
+  ApiPublicFiscalPullRoute: typeof ApiPublicFiscalPullRoute
+  ApiPublicFiscalResultRoute: typeof ApiPublicFiscalResultRoute
   ApiPublicGatewayPendingRoute: typeof ApiPublicGatewayPendingRoute
   ApiPublicGatewaySmsRoute: typeof ApiPublicGatewaySmsRoute
   ApiPublicHealthDbRoute: typeof ApiPublicHealthDbRoute
@@ -832,6 +858,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicAzampayWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/fiscal/pull': {
+      id: '/api/public/fiscal/pull'
+      path: '/api/public/fiscal/pull'
+      fullPath: '/api/public/fiscal/pull'
+      preLoaderRoute: typeof ApiPublicFiscalPullRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/fiscal/result': {
+      id: '/api/public/fiscal/result'
+      path: '/api/public/fiscal/result'
+      fullPath: '/api/public/fiscal/result'
+      preLoaderRoute: typeof ApiPublicFiscalResultRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/gateway/pending': {
       id: '/api/public/gateway/pending'
       path: '/api/public/gateway/pending'
@@ -914,6 +954,8 @@ const rootRouteChildren: RootRouteChildren = {
   SShopRoute: SShopRoute,
   ApiPublicTrackingRoute: ApiPublicTrackingRoute,
   ApiPublicAzampayWebhookRoute: ApiPublicAzampayWebhookRoute,
+  ApiPublicFiscalPullRoute: ApiPublicFiscalPullRoute,
+  ApiPublicFiscalResultRoute: ApiPublicFiscalResultRoute,
   ApiPublicGatewayPendingRoute: ApiPublicGatewayPendingRoute,
   ApiPublicGatewaySmsRoute: ApiPublicGatewaySmsRoute,
   ApiPublicHealthDbRoute: ApiPublicHealthDbRoute,

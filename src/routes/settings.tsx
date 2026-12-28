@@ -1,5 +1,6 @@
 import { TaxPaymentNote } from "@/components/tax-payment-note";
 import { FiscalStatus } from "@/components/fiscal-status";
+import { FiscalDevicesCard } from "@/components/fiscal-devices-card";
 import { TAX_CODES, type TaxCode } from "@/lib/vat";
 import { DeliverySettingsCard } from "@/components/delivery-settings-card";
 import { BuffetRatesCard } from "@/components/hotel/buffet-rates-card";
@@ -17,7 +18,7 @@ import { getCardBilling, changeCardPlan, openCardPortal } from "@/lib/payments.f
 import { getPaddleEnvironment, cardPaymentsConfigured, openCardCheckout } from "@/lib/paddle";
 import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, Save, Store as StoreIcon, Sparkles, ArrowUpRight, Clock, Smartphone, X, CheckCircle2, ReceiptText, Users, Bike, Tag, UserCog, ChefHat, Percent } from "lucide-react";
+import { Settings as SettingsIcon, Save, Store as StoreIcon, Sparkles, ArrowUpRight, Clock, Smartphone, X, CheckCircle2, ReceiptText, Users, Bike, Tag, UserCog, ChefHat, Percent, Cpu } from "lucide-react";
 import { useStore, PLAN_LABEL, PLAN_PRICE, PLAN_FEATURES, BILLING_LIPA, formatTZS, type SubscriptionPlan } from "@/lib/store";
 import { ownerPackage, STORE_LIMIT, PAID_PLANS, businessFeatures } from "@/lib/subscription-rules";
 import { StaffShell } from "@/components/staff-shell";
@@ -212,6 +213,7 @@ function SettingsPage() {
     { key: "profile", label: "Store profile", icon: StoreIcon },
     { key: "receipts", label: "Receipts", icon: ReceiptText },
     { key: "tax", label: "Tax (VAT)", icon: Percent },
+    { key: "fiscal", label: "Fiscal machines", icon: Cpu },
     { key: "payments", label: "Payments", icon: Smartphone },
     { key: "customers", label: "Customers & wallets", icon: Users },
     { key: "delivery", label: "Online orders", icon: Bike },
@@ -455,6 +457,10 @@ function SettingsPage() {
                 </Section>
                 <SaveBar />
               </form>
+            )}
+
+            {group === "fiscal" && store && (
+              <div className="[&>section]:max-w-none"><FiscalDevicesCard key={store.id} store={store} /></div>
             )}
 
             {group === "pricing" && (

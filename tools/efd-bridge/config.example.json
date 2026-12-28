@@ -1,0 +1,5 @@
+{
+  "server": "https://your-bitepay-address.example",
+  "key": "XXXX-XXXX-XXXX-XXXX-XXXX",
+  "state_file": "bridge-state.json"
+}

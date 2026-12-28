@@ -23,7 +23,7 @@ export function FiscalStatus({ tin, vrn, mode = "inclusive" }: { tin: string; vr
         ))}
         <li className="flex items-start gap-2">
           <PlugZap className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground" />
-          <span><b>Fiscal device link:</b> Not connected yet. BitePay does not send receipts to TRA yet, so keep issuing fiscal receipts on your EFD or VFD.</span>
+          <span><b>Fiscal device link:</b> Add your EFD in <b>Settings → Fiscal machines</b>. Until a machine answers with a receipt number, BitePay does not call a sale fiscal, so keep issuing fiscal receipts on your EFD or VFD.</span>
         </li>
       </ul>
       <p className="text-xs text-muted-foreground">Set the TRA tax code of each item in <Link to="/inventory" search={{ tab: "menu", production: "recipes", pots: "active" }} className="underline">Inventory</Link> (A = standard 18%). See the monthly <Link to="/finance" hash="vat" className="underline">VAT report</Link> in Finance → Reports.</p>
