@@ -671,8 +671,8 @@ function POS() {
   return (
     <StaffShell active="pos">
       {!activeShift && (
-        <div className="mb-3 rounded-2xl border border-amber-400/60 bg-amber-50 p-3 flex items-center justify-between gap-3 text-amber-900">
-          <span className="flex items-center gap-2 text-sm"><ClipboardCheck className="w-4 h-4 shrink-0" /> No shift open. You can save bills; payments need a shift.</span>
+        <div className="mb-2 sm:mb-3 rounded-xl sm:rounded-2xl border border-amber-400/60 bg-amber-50 px-3 py-1.5 sm:p-3 flex items-center justify-between gap-3 text-amber-900">
+          <span className="flex items-center gap-2 text-xs sm:text-sm"><ClipboardCheck className="w-4 h-4 shrink-0" /> <span className="sm:hidden">No shift open · payments need a shift</span><span className="hidden sm:inline">No shift open. You can save bills; payments need a shift.</span></span>
           <Link to="/shift" className="text-sm font-bold underline shrink-0">Open shift</Link>
         </div>
       )}
@@ -690,19 +690,17 @@ function POS() {
 
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_400px] gap-4 lg:gap-6 pb-28 md:pb-0">
         <section className="min-w-0">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-2">
-            <div className="relative order-1 sm:order-none">
+          <div className="flex items-center gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+            <div className="relative flex-1 min-w-0 sm:flex-none">
               <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input value={itemSearch} onChange={(e) => setItemSearch(e.target.value)} aria-label="Find product" onKeyDown={(e) => { if (e.key === "Enter" && itemSearch.trim()) { const code = itemSearch.trim().toLowerCase(); if (codeIndex.has(code)) { e.preventDefault(); if (scanProduct(itemSearch)) scanBeep(); setItemSearch(""); } } }} placeholder={retail ? "Find product, SKU or barcode" : "Find item or scan barcode"} className="pl-10 h-12 text-base" />
+              <Input value={itemSearch} onChange={(e) => setItemSearch(e.target.value)} aria-label="Find product" onKeyDown={(e) => { if (e.key === "Enter" && itemSearch.trim()) { const code = itemSearch.trim().toLowerCase(); if (codeIndex.has(code)) { e.preventDefault(); if (scanProduct(itemSearch)) scanBeep(); setItemSearch(""); } } }} placeholder={retail ? "Find product or barcode" : "Find item or scan"} className="pl-10 h-12 text-base" />
             </div>
-            <Button variant="outline" onClick={() => setShowBarcode(true)} aria-label="Scan item barcode" className="order-2 sm:order-none h-12 px-4 text-base font-semibold"><ScanBarcode className="w-5 h-5 sm:mr-2" /><span className="hidden sm:inline">Scan</span></Button>
-            <div className="order-4 sm:order-none col-span-3 sm:contents flex flex-wrap items-center gap-2 empty:hidden">
+            <Button variant="outline" onClick={() => setShowBarcode(true)} aria-label="Scan item barcode" className="h-12 w-12 px-0 shrink-0 sm:w-auto sm:px-4 text-base font-semibold"><ScanBarcode className="w-5 h-5 sm:mr-2" /><span className="hidden sm:inline">Scan</span></Button>
             {retail && ["owner", "supervisor", "cashier"].includes(currentUser?.staff_role ?? "") && <ReturnDialog />}
             {retail && ["owner", "supervisor"].includes(currentUser?.staff_role ?? "") && <StaffCredit items={lines.map((l) => ({ product_id: l.product.id, name: l.product.name, price: l.product.price, qty: l.qty }))} onDone={(m) => { showToast(m); if (m.endsWith("recorded")) setLines([]); }} />}
-            </div>
-            <Button variant="outline" onClick={() => setShowTabs(true)} className="order-3 sm:order-none h-12 px-4 text-base font-semibold relative">
+            <Button variant="outline" onClick={() => setShowTabs(true)} aria-label="Saved bills" className="h-12 w-12 px-0 shrink-0 sm:w-auto sm:px-4 text-base font-semibold relative">
               <ListOrdered className="w-5 h-5 sm:mr-2" /><span className="hidden sm:inline">Saved bills</span>
-              {openBills.length > 0 && <span className="ml-1.5 min-w-6 h-6 px-1.5 rounded-full bg-primary text-primary-foreground text-xs font-bold grid place-items-center">{openBills.length}</span>}
+              {openBills.length > 0 && <span className="absolute -top-1.5 -right-1.5 sm:static sm:ml-1.5 min-w-6 h-6 px-1.5 rounded-full bg-primary text-primary-foreground text-xs font-bold grid place-items-center">{openBills.length}</span>}
             </Button>
           </div>
 

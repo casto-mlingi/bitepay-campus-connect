@@ -3,6 +3,7 @@ import { useStore } from "@/lib/store";
 import { returnable } from "@/lib/returns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Undo2 } from "lucide-react";
 
 const REASONS = ["Damaged or faulty", "Expired", "Wrong item", "Customer changed mind", "Overcharged"];
 
@@ -27,7 +28,7 @@ export function ReturnDialog() {
     setMsg(`${res.order.receipt_no}: give back TZS ${(-res.order.total_amount).toLocaleString()} (${res.order.tender === "mobile" ? "mobile money" : "cash"})`);
   };
 
-  if (!open) return <Button variant="outline" className="h-11" onClick={() => setOpen(true)}>Customer return</Button>;
+  if (!open) return <Button variant="outline" aria-label="Customer return" title="Customer return" className="h-12 w-12 px-0 shrink-0 sm:h-11 sm:w-auto sm:px-4" onClick={() => setOpen(true)}><Undo2 className="w-5 h-5 sm:hidden" /><span className="hidden sm:inline">Customer return</span></Button>;
   return (
     <div role="dialog" aria-modal="true" aria-label="Customer return" className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
       <div className="bg-surface border rounded-2xl p-4 w-full max-w-md max-h-[85dvh] overflow-y-auto space-y-3">

@@ -16,6 +16,14 @@ import { UpdateBanner } from "@/components/update-banner";
 
 export type StaffTab = "deliveries" | "kitchen" | "orders" | "me" | "pos" | "inventory" | "analytics" | "finance" | "customers" | "shift" | "team" | "settings" | "stores" | "credit" | "tables" | "hotel";
 
+type SectionGroup = "daily" | "money" | "admin";
+const GROUP_OF: Record<string, SectionGroup> = {
+  "/staff": "daily", "/kitchen": "daily", "/deliveries": "daily", "/pos": "daily", "/shift": "daily", "/customers": "daily", "/topups": "daily", "/tables": "daily", "/hotel": "daily", "/my-performance": "daily",
+  "/inventory": "money", "/finance": "money", "/analytics": "money", "/credit": "money",
+  "/team": "admin", "/settings": "admin", "/stores": "admin",
+};
+const GROUP_LABEL: Record<SectionGroup, string> = { daily: "Every day", money: "Stock and money", admin: "Manage" };
+
 export function StaffShell({ children, active }: { children: ReactNode; active?: StaffTab }) {
   const { currentUser, logout, activeShift, isOnline, pendingSales, hasStaffRole, can, store, orders, subscriptionDaysLeft, isSubscriptionBlocked, topUpRequests, myStores, currentStoreId, switchStore, waiterTablesEnabled } = useStore();
 
@@ -76,18 +84,19 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
   add(can("team.view"), "/team", <Users2 className="w-4 h-4" />, t("Team"), active === "team");
   add(can("settings.manage") || can("settings.credit"), "/settings", <Settings className="w-4 h-4" />, t("Settings"), active === "settings");
   add(myStores.length > 1 || can("settings.manage"), "/stores", <Building2 className="w-4 h-4" />, t("Stores"), active === "stores");
+  const phoneSections = [...sections, { to: "/my-performance", icon: <Activity className="w-4 h-4" />, label: t("My stats"), active: active === "me", badge: 0 }];
   const moreBadge = sections.reduce((n, x) => n + (x.badge && x.badge > 0 ? x.badge : 0), 0);
 
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-40 bg-surface border-b">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 min-h-16 py-2 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 min-h-12 py-1 md:min-h-16 md:py-2 flex items-center justify-between gap-1 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <Link to="/staff" className="flex items-center gap-2 min-w-0">
               <BrandLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
               <div className="min-w-0">
-                <div className="font-bold leading-tight truncate">{store?.name ?? "BitePay"}</div>
-                <div className="text-[10px] uppercase tracking-wider text-muted-foreground truncate">{t("Staff Console")}</div>
+                <div className="font-bold leading-tight truncate text-sm md:text-base">{store?.name ?? "BitePay"}</div>
+                <div className="hidden md:block text-[10px] uppercase tracking-wider text-muted-foreground truncate">{t("Staff Console")}</div>
               </div>
             </Link>
             {myStores.length > 1 && (
@@ -113,8 +122,19 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
                 {t("Open shift")}
               </Link>
             )}
-            <LanguageSwitcher />
+            {can("shift.manage") && (
+              <Link to="/shift" aria-label={activeShift ? t("Shift open") : t("Open shift")} title={activeShift ? t("Shift open") : t("Open shift")} className="lg:hidden relative h-9 w-9 grid place-items-center rounded-lg hover:bg-muted">
+                <ClipboardCheck className={`w-5 h-5 ${activeShift ? "text-success" : "text-muted-foreground"}`} />
+                {activeShift && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-success ring-2 ring-surface motion-safe:animate-pulse" />}
+              </Link>
+            )}
+            <span role="status" aria-label={isOnline ? t("Online") : `${t("Offline")} · ${pendingSales.length} ${t("queued")}`} title={isOnline ? t("Online") : `${t("Offline")} · ${pendingSales.length} ${t("queued")}`} className={`lg:hidden inline-flex items-center justify-center gap-0.5 h-9 min-w-9 px-1.5 rounded-lg text-[11px] font-bold ${isOnline ? "text-success" : "bg-destructive/10 text-destructive"}`}>
+              {isOnline ? <Wifi className="w-5 h-5" /> : <WifiOff className="w-5 h-5" />}
+              {!isOnline && pendingSales.length > 0 && pendingSales.length}
+            </span>
             <div className="hidden lg:block"><SyncPill /></div>
+            <div className="lg:hidden"><SyncPill compact /></div>
+            <div className="hidden md:block"><LanguageSwitcher /></div>
             <NotificationBell />
             <span className={`hidden lg:inline-flex items-center gap-1 text-[10px] uppercase tracking-wider font-bold px-2 py-1 rounded-full ${isOnline ? "bg-success/15 text-foreground" : "bg-destructive/10 text-destructive"}`}>
               {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
@@ -135,27 +155,28 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
               <div className="font-semibold leading-tight truncate">{currentUser?.full_name}</div>
               <div className={`text-[10px] uppercase tracking-wider font-bold inline-block px-1.5 py-0.5 rounded ${roleTone}`}>{role}</div>
             </div>
-            <Button variant="ghost" size="icon" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut className="w-4 h-4" /></Button>
+            <div className="hidden md:block"><Button variant="ghost" size="icon" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut className="w-4 h-4" /></Button></div>
+            <button type="button" onClick={() => setMoreOpen(true)} aria-label={t("Menu")} aria-haspopup="dialog" aria-expanded={moreOpen} className="md:hidden relative h-9 w-9 grid place-items-center rounded-lg hover:bg-muted">
+              <Menu className="w-5 h-5" />
+              {moreBadge > 0 && <span className="absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">{moreBadge}</span>}
+            </button>
           </div>
         </div>
-            <div className="lg:hidden max-w-7xl mx-auto px-3 pb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5" aria-label="Status">
-              <Link to="/shift" className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 h-8 rounded-full ${activeShift ? "bg-success/15 text-foreground" : "bg-muted text-muted-foreground"}`}>
-                {activeShift && <span className="w-1.5 h-1.5 rounded-full bg-success motion-safe:animate-pulse" />}
-                {activeShift ? t("Shift open") : t("Open shift")}
-              </Link>
-              <span className={`inline-flex items-center gap-1 text-[10px] uppercase tracking-wider font-bold px-2 h-8 rounded-full ${isOnline ? "bg-success/15 text-foreground" : "bg-destructive/10 text-destructive"}`}>
-                {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                {isOnline ? t("Online") : `${t("Offline")} · ${pendingSales.length} ${t("queued")}`}
-              </span>
-              <SyncPill />
-            </div>
             <nav className="hidden md:flex items-center gap-1 overflow-x-auto min-w-0 max-w-7xl mx-auto px-3 lg:px-8 pb-2 [scrollbar-width:thin]">
               {sections.map((x) => <TopLink key={x.to} to={x.to} icon={x.icon} label={x.label} active={x.active} badge={x.badge} />)}
             </nav>
       </header>
-      <nav className="md:hidden bg-surface border-b flex items-center gap-1 overflow-x-auto min-w-0 px-3 py-1 [scrollbar-width:thin]">
-        {sections.map((x) => <TopLink key={x.to} to={x.to} icon={x.icon} label={x.label} active={x.active} badge={x.badge} />)}
-      </nav>
+      {active === "pos" && (
+        <nav aria-label={t("Daily")} className="md:hidden bg-surface border-b flex items-center gap-1 px-2 py-1 overflow-x-auto [scrollbar-width:none]">
+          {phoneSections.filter((x) => GROUP_OF[x.to] === "daily").map((x) => (
+            <Link key={x.to} to={x.to} search={x.to === "/my-performance" ? ({ id: "", period: "month" } as never) : undefined} aria-label={x.label} title={x.label}
+              className={`relative h-10 rounded-lg flex items-center justify-center gap-1.5 text-xs font-semibold [&>span>svg]:w-5 [&>span>svg]:h-5 ${x.active ? "shrink-0 px-3 bg-primary/10 text-primary" : "flex-1 min-w-10 text-muted-foreground"}`}>
+              <span className="grid place-items-center">{x.icon}</span>{x.active && x.label}
+              {!x.active && x.badge && x.badge > 0 ? <span className="absolute top-0.5 right-0.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">{x.badge}</span> : null}
+            </Link>
+          ))}
+        </nav>
+      )}
       <UpdateBanner />
       <SubscriptionBanner daysLeft={subscriptionDaysLeft()} blocked={isSubscriptionBlocked()} status={store?.subscription.status} />
       <main className="max-w-7xl mx-auto min-w-0 px-3 sm:px-4 lg:px-8 py-4 md:py-6 pb-28 md:pb-6">{noSales && active === "orders" ? <Navigate to="/inventory" search={{ tab: "receive", production: "recipes", pots: "active" } as never} /> : children}</main>
@@ -182,9 +203,10 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
               <button type="button" aria-label="Close" onClick={() => setMoreOpen(false)} className="h-10 w-10 grid place-items-center rounded-lg hover:bg-muted"><X className="w-5 h-5" /></button>
             </div>
             <div className="mb-3 flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm">
-              <span className="font-semibold truncate">{currentUser?.full_name}</span>
+              <span className="font-semibold truncate min-w-0">{currentUser?.full_name}</span>
               <span className={`text-[10px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded shrink-0 ${roleTone}`}>{role.replace("_", " ")}</span>
-              <button type="button" onClick={() => { setMoreOpen(false); signOut(); }} className="ml-auto inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-muted"><LogOut className="w-4 h-4" />{t("Sign out")}</button>
+              <span className="ml-auto shrink-0"><LanguageSwitcher /></span>
+              <button type="button" aria-label={t("Sign out")} title={t("Sign out")} onClick={() => { setMoreOpen(false); signOut(); }} className="inline-flex items-center justify-center h-9 w-9 rounded-lg text-muted-foreground hover:bg-muted"><LogOut className="w-4 h-4" /></button>
             </div>
             {myStores.length > 1 && (
               <label className="mb-3 flex items-center gap-2 text-sm">
@@ -194,15 +216,24 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
                 </select>
               </label>
             )}
-            <div className="grid grid-cols-3 gap-2">
-              {sections.map((x) => (
-                <Link key={x.to} to={x.to} onClick={() => setMoreOpen(false)} className={`relative flex flex-col items-center justify-center gap-1.5 rounded-xl border min-h-20 px-2 py-3 text-xs font-semibold text-center ${x.active ? "border-primary bg-primary/10 text-primary" : "bg-card text-foreground"}`}>
-                  <span className="[&>svg]:w-6 [&>svg]:h-6">{x.icon}</span>
-                  <span className="leading-tight">{x.label}</span>
-                  {x.badge && x.badge > 0 ? <span className="absolute top-1.5 right-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">{x.badge}</span> : null}
-                </Link>
-              ))}
-            </div>
+            {(["daily", "money", "admin"] as const).map((g) => {
+              const items = phoneSections.filter((x) => GROUP_OF[x.to] === g);
+              if (!items.length) return null;
+              return (
+                <section key={g} className="mb-3 last:mb-0">
+                  <h3 className="mb-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{t(GROUP_LABEL[g])}</h3>
+                  <div className="grid grid-cols-4 gap-2">
+                    {items.map((x) => (
+                      <Link key={x.to} to={x.to} search={x.to === "/my-performance" ? ({ id: "", period: "month" } as never) : undefined} onClick={() => setMoreOpen(false)} className={`relative flex flex-col items-center justify-center gap-1 rounded-xl border min-h-[4.5rem] px-1 py-2 text-[11px] font-semibold text-center ${x.active ? "border-primary bg-primary/10 text-primary" : "bg-card text-foreground"}`}>
+                        <span className="[&>svg]:w-6 [&>svg]:h-6">{x.icon}</span>
+                        <span className="leading-tight">{x.label}</span>
+                        {x.badge && x.badge > 0 ? <span className="absolute top-1 right-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">{x.badge}</span> : null}
+                      </Link>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
           </div>
         </div>
       )}

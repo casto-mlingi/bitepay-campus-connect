@@ -6,7 +6,7 @@ import { useStore } from "@/lib/store";
  * Compact live-sync indicator: shows whether the local view matches the
  * Contabo Postgres snapshot, and lets the user force a refresh.
  */
-export function SyncPill({ className = "" }: { className?: string }) {
+export function SyncPill({ className = "", compact = false }: { className?: string; compact?: boolean }) {
   const { sync, logout } = useStore();
   const needsSignIn = sync.status === "error" && /sign in again|account is unavailable/i.test(sync.error ?? "");
   const merging = sync.status === "merging";
@@ -47,11 +47,12 @@ export function SyncPill({ className = "" }: { className?: string }) {
         if (!sync.pendingPush) void sync.pullNow();
       }}
       title={needsSignIn ? "Your sign-in expired. Your work is safe on this phone — sign in to upload it." : sync.error ?? "Refresh data from the database"}
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 h-8 text-[11px] font-semibold ${tone} ${className}`}
+      aria-label={label}
+      className={`inline-flex items-center gap-1.5 rounded-full h-8 text-[11px] font-semibold ${compact && !hasProblem ? "w-8 justify-center" : "px-2.5"} ${tone} ${className}`}
     >
-      <Icon className="w-3.5 h-3.5" />
-      <span className="max-[360px]:hidden">{label}</span>
-      <RefreshCw className={`w-3 h-3 ${busy ? "animate-spin" : ""}`} />
+      <Icon className={compact && !hasProblem ? "w-4 h-4" : "w-3.5 h-3.5"} />
+      {(!compact || hasProblem) && <span className="max-[360px]:hidden">{label}</span>}
+      {(!compact || hasProblem) && <RefreshCw className={`w-3 h-3 ${busy ? "animate-spin" : ""}`} />}
     </button>
     {open && hasProblem && (
       <div role="status" className="absolute right-0 top-10 z-50 w-72 rounded-xl border bg-background p-3 text-left text-xs shadow-lg">
