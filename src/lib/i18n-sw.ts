@@ -677,4 +677,10 @@ export const SW_APP: Record<string, string> = {
   "Shift open": "Zamu imefunguliwa",
   "Update now": "Sasisha sasa",
   "A new version of the app is ready.": "Toleo jipya la programu liko tayari.",
+  "Menu": "Menyu",
+  "Daily": "Kila siku",
+  "Every day": "Kila siku",
+  "Stock and money": "Bidhaa na pesa",
+  "Manage": "Usimamizi",
+  "My stats": "Takwimu zangu",
 };
