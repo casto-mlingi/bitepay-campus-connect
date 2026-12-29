@@ -118,6 +118,8 @@ export type Store = {
   contact_phone: string;
   /** Receipt header details set by the owner. */
   receipt_logo?: string;
+  /** Colour of the printed staff badge (#rrggbb). Unset: the main colour of the logo. */
+  badge_color?: string;
   receipt_email?: string;
   tin_number?: string;
   vrn_number?: string;
