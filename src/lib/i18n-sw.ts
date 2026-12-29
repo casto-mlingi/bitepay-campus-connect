@@ -674,4 +674,7 @@ export const SW_APP: Record<string, string> = {
   "Use the logo's colour": "Tumia rangi ya nembo",
   "Used for the corners, photo frame and role label on printed staff badges (Team → a person → Print badge).": "Inatumika kwenye pembe, fremu ya picha na lebo ya cheo kwenye beji zilizochapishwa (Timu → mtu → Chapisha beji).",
   "Print badge": "Chapisha beji",
+  "Shift open": "Zamu imefunguliwa",
+  "Update now": "Sasisha sasa",
+  "A new version of the app is ready.": "Toleo jipya la programu liko tayari.",
 };

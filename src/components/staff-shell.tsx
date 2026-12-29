@@ -1,7 +1,7 @@
 import { BrandLogo } from "@/components/brand-logo";
 import { storeFeatures } from "@/lib/store-modules";
 import { Link, useNavigate, Navigate } from "@tanstack/react-router";
-import { ChefHat, LogOut, LayoutDashboard, Store, Package, BarChart3, Maximize2, Minimize2, Wallet, Users, ClipboardCheck, WifiOff, Wifi, Users2, Settings, Building2, Activity, HandCoins, Grid2X2, ReceiptText, BedDouble, Bike } from "lucide-react";
+import { ChefHat, LogOut, LayoutDashboard, Store, Package, BarChart3, Maximize2, Minimize2, Wallet, Users, ClipboardCheck, WifiOff, Wifi, Users2, Settings, Building2, Activity, HandCoins, Grid2X2, ReceiptText, BedDouble, Bike, Menu, X } from "lucide-react";
 import { isRetail } from "@/lib/business-rules";
 import { hasRooms, canCheckOut } from "@/lib/hotel";
 import { useStore } from "@/lib/store";
@@ -12,6 +12,7 @@ import { useT } from "@/lib/i18n";
 import { NotificationBell } from "@/components/notification-bell";
 import { useAlertNotifications } from "@/lib/use-alert-notifications";
 import { Button } from "@/components/ui/button";
+import { UpdateBanner } from "@/components/update-banner";
 
 export type StaffTab = "deliveries" | "kitchen" | "orders" | "me" | "pos" | "inventory" | "analytics" | "finance" | "customers" | "shift" | "team" | "settings" | "stores" | "credit" | "tables" | "hotel";
 
@@ -29,7 +30,15 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
   const { t } = useT();
   const navigate = useNavigate();
   const [isFull, setIsFull] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   useAlertNotifications();
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMoreOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [moreOpen]);
 
   useEffect(() => {
     const onChange = () => setIsFull(!!document.fullscreenElement);
@@ -48,6 +57,26 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
 
   const role = currentUser?.staff_role ?? "cashier";
   const roleTone = role === "owner" ? "bg-primary/10 text-primary" : role === "supervisor" ? "bg-success/10 text-foreground" : "bg-muted text-muted-foreground";
+
+  const sections: { to: string; icon: ReactNode; label: string; active?: boolean; badge?: number }[] = [];
+  const add = (show: unknown, to: string, icon: ReactNode, label: string, active?: boolean, badge?: number) => { if (show) sections.push({ to, icon, label, active, badge }); };
+  add(!riderOnly && !noSales, "/staff", <LayoutDashboard className="w-4 h-4" />, t(retail ? "Sales" : "Live Orders"), active === "orders");
+  add(features.kitchen && can("kitchen.produce"), "/kitchen", <ChefHat className="w-4 h-4" />, t("Kitchen"), active === "kitchen");
+  add(deliveryOn, "/deliveries", <Bike className="w-4 h-4" />, t(can("delivery.manage") ? "Online orders" : "My deliveries"), active === "deliveries", newOnline);
+  add(can("pos.sell"), "/pos", <Store className="w-4 h-4" />, t("POS"), active === "pos");
+  add(can("shift.manage"), "/shift", <ClipboardCheck className="w-4 h-4" />, t("Shift"), active === "shift");
+  add(can("customers.view"), "/customers", <Users className="w-4 h-4" />, t("Customers"), active === "customers");
+  add(features.prepaidWallet && can("customers.topup"), "/topups", <ReceiptText className="w-4 h-4" />, t("Top-ups"), false, pendingTopUps);
+  add(hasStaffRole("supervisor") || can("grn.receive"), "/inventory", <Package className="w-4 h-4" />, t("Inventory"), active === "inventory");
+  add(hasStaffRole("supervisor"), "/finance", <Wallet className="w-4 h-4" />, t("Finance"), active === "finance");
+  add(hasStaffRole("supervisor"), "/analytics", <BarChart3 className="w-4 h-4" />, t("Analytics"), active === "analytics");
+  add(can("customers.topup"), "/credit", <HandCoins className="w-4 h-4" />, t("Credit"), active === "credit");
+  add(waiterTablesEnabled && can("pos.sell"), "/tables", <Grid2X2 className="w-4 h-4" />, t("Tables"), active === "tables");
+  add(hasRooms(store?.business_type) && canCheckOut(currentUser?.staff_role), "/hotel", <BedDouble className="w-4 h-4" />, t("Rooms"), active === "hotel");
+  add(can("team.view"), "/team", <Users2 className="w-4 h-4" />, t("Team"), active === "team");
+  add(can("settings.manage") || can("settings.credit"), "/settings", <Settings className="w-4 h-4" />, t("Settings"), active === "settings");
+  add(myStores.length > 1 || can("settings.manage"), "/stores", <Building2 className="w-4 h-4" />, t("Stores"), active === "stores");
+  const moreBadge = sections.reduce((n, x) => n + (x.badge && x.badge > 0 ? x.badge : 0), 0);
 
   return (
     <div className="min-h-screen bg-background">
@@ -109,30 +138,29 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
             <Button variant="ghost" size="icon" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut className="w-4 h-4" /></Button>
           </div>
         </div>
-            <nav className="flex items-center gap-1 overflow-x-auto min-w-0 max-w-7xl mx-auto px-3 lg:px-8 pb-2 [scrollbar-width:thin]">
-              {!riderOnly && !noSales && <TopLink to="/staff" icon={<LayoutDashboard className="w-4 h-4" />} label={t(retail ? "Sales" : "Live Orders")} active={active === "orders"} />}
-              {features.kitchen && can("kitchen.produce") && <TopLink to="/kitchen" icon={<ChefHat className="w-4 h-4" />} label={t("Kitchen")} active={active === "kitchen"} />}
-              {deliveryOn && <TopLink to="/deliveries" icon={<Bike className="w-4 h-4" />} label={t(can("delivery.manage") ? "Online orders" : "My deliveries")} active={active === "deliveries"} badge={newOnline} />}
-              {can("pos.sell") && <TopLink to="/pos" icon={<Store className="w-4 h-4" />} label={t("POS")} active={active === "pos"} />}
-              {can("shift.manage") && <TopLink to="/shift" icon={<ClipboardCheck className="w-4 h-4" />} label={t("Shift")} active={active === "shift"} />}
-              {can("customers.view") && <TopLink to="/customers" icon={<Users className="w-4 h-4" />} label={t("Customers")} active={active === "customers"} />}
-              {features.prepaidWallet && can("customers.topup") && <TopLink to="/topups" icon={<ReceiptText className="w-4 h-4" />} label={t("Top-ups")} active={false} badge={pendingTopUps} />}
-              {(hasStaffRole("supervisor") || can("grn.receive")) && <TopLink to="/inventory" icon={<Package className="w-4 h-4" />} label={t("Inventory")} active={active === "inventory"} />}
-              {hasStaffRole("supervisor") && <TopLink to="/finance" icon={<Wallet className="w-4 h-4" />} label={t("Finance")} active={active === "finance"} />}
-              {hasStaffRole("supervisor") && <TopLink to="/analytics" icon={<BarChart3 className="w-4 h-4" />} label={t("Analytics")} active={active === "analytics"} />}
-              {can("customers.topup") && <TopLink to="/credit" icon={<HandCoins className="w-4 h-4" />} label={t("Credit")} active={active === "credit"} />}
-              {waiterTablesEnabled && can("pos.sell") && <TopLink to="/tables" icon={<Grid2X2 className="w-4 h-4" />} label={t("Tables")} active={active === "tables"} />}
-              {hasRooms(store?.business_type) && canCheckOut(currentUser?.staff_role) && <TopLink to="/hotel" icon={<BedDouble className="w-4 h-4" />} label={t("Rooms")} active={active === "hotel"} />}
-          {can("team.view") && <TopLink to="/team" icon={<Users2 className="w-4 h-4" />} label={t("Team")} active={active === "team"} />}
-              {(can("settings.manage") || can("settings.credit")) && <TopLink to="/settings" icon={<Settings className="w-4 h-4" />} label={t("Settings")} active={active === "settings"} />}
-              {(myStores.length > 1 || can("settings.manage")) && <TopLink to="/stores" icon={<Building2 className="w-4 h-4" />} label={t("Stores")} active={active === "stores"} />}
-
+            <div className="lg:hidden max-w-7xl mx-auto px-3 pb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5" aria-label="Status">
+              <Link to="/shift" className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 h-8 rounded-full ${activeShift ? "bg-success/15 text-foreground" : "bg-muted text-muted-foreground"}`}>
+                {activeShift && <span className="w-1.5 h-1.5 rounded-full bg-success motion-safe:animate-pulse" />}
+                {activeShift ? t("Shift open") : t("Open shift")}
+              </Link>
+              <span className={`inline-flex items-center gap-1 text-[10px] uppercase tracking-wider font-bold px-2 h-8 rounded-full ${isOnline ? "bg-success/15 text-foreground" : "bg-destructive/10 text-destructive"}`}>
+                {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+                {isOnline ? t("Online") : `${t("Offline")} · ${pendingSales.length} ${t("queued")}`}
+              </span>
+              <SyncPill />
+            </div>
+            <nav className="hidden md:flex items-center gap-1 overflow-x-auto min-w-0 max-w-7xl mx-auto px-3 lg:px-8 pb-2 [scrollbar-width:thin]">
+              {sections.map((x) => <TopLink key={x.to} to={x.to} icon={x.icon} label={x.label} active={x.active} badge={x.badge} />)}
             </nav>
       </header>
+      <nav className="md:hidden bg-surface border-b flex items-center gap-1 overflow-x-auto min-w-0 px-3 py-1 [scrollbar-width:thin]">
+        {sections.map((x) => <TopLink key={x.to} to={x.to} icon={x.icon} label={x.label} active={x.active} badge={x.badge} />)}
+      </nav>
+      <UpdateBanner />
       <SubscriptionBanner daysLeft={subscriptionDaysLeft()} blocked={isSubscriptionBlocked()} status={store?.subscription.status} />
       <main className="max-w-7xl mx-auto min-w-0 px-3 sm:px-4 lg:px-8 py-4 md:py-6 pb-28 md:pb-6">{noSales && active === "orders" ? <Navigate to="/inventory" search={{ tab: "receive", production: "recipes", pots: "active" } as never} /> : children}</main>
       {active !== "pos" && (
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t flex pb-[env(safe-area-inset-bottom)]">
           {!riderOnly && !noSales && <BottomLink to="/staff" icon={<LayoutDashboard className="w-5 h-5" />} label={t(retail ? "Sales" : "Orders")} active={active === "orders"} />}
           {can("pos.sell") ? <BottomLink to="/pos" icon={<Store className="w-5 h-5" />} label={t("POS")} active={false} />
             : deliveryOn && can("delivery.ride") ? <BottomLink to="/deliveries" icon={<Bike className="w-5 h-5" />} label={t("My deliveries")} active={active === "deliveries"} />
@@ -140,7 +168,43 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
             : features.kitchen ? <BottomLink to="/kitchen" icon={<ChefHat className="w-5 h-5" />} label={t("Kitchen")} active={active === "kitchen"} /> : null}
           <BottomLink to="/my-performance" icon={<Activity className="w-5 h-5" />} label="My stats" active={active === "me"} />
           {can("shift.manage") ? <BottomLink to="/shift" icon={<ClipboardCheck className="w-5 h-5" />} label={t("Shift")} active={active === "shift"} /> : null}
+          <button type="button" onClick={() => setMoreOpen(true)} aria-haspopup="dialog" aria-expanded={moreOpen} className="relative flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold text-muted-foreground">
+            <Menu className="w-5 h-5" />{t("More")}
+            {moreBadge > 0 && <span className="absolute top-1 left-1/2 ml-2 inline-flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">{moreBadge}</span>}
+          </button>
         </nav>
+      )}
+      {moreOpen && (
+        <div role="dialog" aria-modal="true" aria-label={t("All sections")} className="md:hidden fixed inset-0 z-50 bg-black/40 flex items-end" onClick={() => setMoreOpen(false)}>
+          <div className="w-full max-h-[80dvh] overflow-y-auto rounded-t-2xl bg-surface border-t p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-bold text-lg">{t("All sections")}</h2>
+              <button type="button" aria-label="Close" onClick={() => setMoreOpen(false)} className="h-10 w-10 grid place-items-center rounded-lg hover:bg-muted"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="mb-3 flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm">
+              <span className="font-semibold truncate">{currentUser?.full_name}</span>
+              <span className={`text-[10px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded shrink-0 ${roleTone}`}>{role.replace("_", " ")}</span>
+              <button type="button" onClick={() => { setMoreOpen(false); signOut(); }} className="ml-auto inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-muted"><LogOut className="w-4 h-4" />{t("Sign out")}</button>
+            </div>
+            {myStores.length > 1 && (
+              <label className="mb-3 flex items-center gap-2 text-sm">
+                <Building2 className="w-4 h-4 text-muted-foreground shrink-0" />
+                <select aria-label="Switch store" value={currentStoreId ?? ""} onChange={(e) => { switchStore(e.target.value); setMoreOpen(false); }} className="h-10 flex-1 min-w-0 rounded-lg border bg-background px-2 text-sm font-medium">
+                  {myStores.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+                </select>
+              </label>
+            )}
+            <div className="grid grid-cols-3 gap-2">
+              {sections.map((x) => (
+                <Link key={x.to} to={x.to} onClick={() => setMoreOpen(false)} className={`relative flex flex-col items-center justify-center gap-1.5 rounded-xl border min-h-20 px-2 py-3 text-xs font-semibold text-center ${x.active ? "border-primary bg-primary/10 text-primary" : "bg-card text-foreground"}`}>
+                  <span className="[&>svg]:w-6 [&>svg]:h-6">{x.icon}</span>
+                  <span className="leading-tight">{x.label}</span>
+                  {x.badge && x.badge > 0 ? <span className="absolute top-1.5 right-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-primary text-primary-foreground">{x.badge}</span> : null}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -176,7 +240,7 @@ function TopLink({ to, icon, label, active, badge }: { to: string; icon: ReactNo
 function BottomLink({ to, icon, label, active }: { to: string; icon: ReactNode; label: string; active?: boolean }) {
   return (
     <Link to={to} search={to === "/my-performance" ? ({ id: "", period: "month" } as never) : undefined}
-      className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold ${active ? "text-primary" : "text-muted-foreground"}`}>
+      className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold ${active ? "text-primary" : "text-muted-foreground"}`}>
       {icon}{label}
     </Link>
   );

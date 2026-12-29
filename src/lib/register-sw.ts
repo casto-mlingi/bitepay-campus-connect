@@ -30,13 +30,33 @@ async function unregisterAppWorkers() {
   );
 }
 
+/** Fired on window when a newer version of the app has been installed behind the page that is open. */
+export const UPDATE_READY_EVENT = "bitepay:update-ready";
+let updateReady = false;
+export function isUpdateReady(): boolean { return updateReady; }
+
+/** How often an open app asks the server whether a newer version exists. */
+const UPDATE_CHECK_MS = 30 * 60 * 1000;
+
 export function registerServiceWorker() {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
   if (isBlockedContext()) {
     void unregisterAppWorkers();
     return;
   }
-  void navigator.serviceWorker.register(SW_URL, { scope: "/" }).catch(() => {
+  // A phone keeps an installed app alive in the background for days, so it never reloads by itself and
+  // keeps showing the version it started with. When a new worker takes over, tell the page so it can offer a reload.
+  let controlled = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (controlled) { updateReady = true; window.dispatchEvent(new Event(UPDATE_READY_EVENT)); }
+    controlled = true;
+  });
+  void navigator.serviceWorker.register(SW_URL, { scope: "/" }).then((reg) => {
+    const check = () => { void reg.update().catch(() => { /* offline: try again later */ }); };
+    // Look for a new version every time the app comes back to the front, and now and then while it stays open.
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
+    window.setInterval(check, UPDATE_CHECK_MS);
+  }).catch(() => {
     /* offline support is best-effort */
   });
 }

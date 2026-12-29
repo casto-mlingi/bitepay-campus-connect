@@ -78,6 +78,7 @@ function Board({ orders }: { orders: Order[] }) {
   }, [waiting.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = byStage.get(stage)!;
+  const cashHeld = ridersHoldingCash(orders, riderHandovers).reduce((n, r) => n + r.total, 0);
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0">
@@ -90,6 +91,9 @@ function Board({ orders }: { orders: Order[] }) {
               </button>
             );
           })}
+          <button type="button" onClick={() => document.getElementById("rider-cash")?.scrollIntoView({ behavior: "smooth", block: "start" })} className="lg:hidden shrink-0 h-10 px-3 rounded-full border border-dashed text-sm font-semibold inline-flex items-center gap-1.5 bg-card">
+            <HandCoins className="w-4 h-4 text-primary" />Rider cash{cashHeld > 0 && <span className="text-destructive">{formatTZS(cashHeld)}</span>}
+          </button>
         </div>
         {stage === "awaiting_payment" && waiting.length > 0 && (
           <div className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-amber-50 text-amber-900 p-3 text-sm">
@@ -251,7 +255,7 @@ function RiderCashPanel({ orders, riders, handovers }: { orders: Order[]; riders
   const [ok, setOk] = useState("");
   const nameOf = (id: string) => riders.find((r) => r.id === id)?.full_name ?? handovers.find((h) => h.rider_id === id)?.rider_name ?? "Rider";
   return (
-    <aside className="rounded-xl border bg-card p-4 h-fit">
+    <aside id="rider-cash" className="rounded-xl border bg-card p-4 h-fit scroll-mt-36">
       <h2 className="font-bold flex items-center gap-2"><HandCoins className="w-5 h-5 text-primary" />Rider cash</h2>
       <p className="text-xs text-muted-foreground mt-1">Cash collected on delivery stays with the rider until it is handed over here with the rider's PIN.</p>
       {ok && <p className="mt-2 text-sm text-emerald-700">{ok}</p>}
