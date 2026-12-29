@@ -19,6 +19,7 @@ import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
 import { useEffect, useState } from "react";
 import { Settings as SettingsIcon, Save, Store as StoreIcon, Sparkles, ArrowUpRight, Clock, Smartphone, X, CheckCircle2, ReceiptText, Users, Bike, Tag, UserCog, ChefHat, Percent } from "lucide-react";
 import { useStore, PLAN_LABEL, PLAN_PRICE, PLAN_FEATURES, BILLING_LIPA, formatTZS, type SubscriptionPlan } from "@/lib/store";
+import { badgeAccent, DEFAULT_BADGE_COLOR } from "@/lib/staff-badge";
 import { ownerPackage, STORE_LIMIT, PAID_PLANS, businessFeatures } from "@/lib/subscription-rules";
 import { StaffShell } from "@/components/staff-shell";
 import { AccessDenied } from "@/components/access-denied";
@@ -78,6 +79,7 @@ function SettingsPage() {
   const [location, setLocation] = useState(store?.location ?? "");
   const [contact, setContact] = useState(store?.contact_phone ?? "");
   const [receiptLogo, setReceiptLogo] = useState(store?.receipt_logo ?? "");
+  const [badgeColor, setBadgeColor] = useState(store?.badge_color ?? "");
   const [receiptEmail, setReceiptEmail] = useState(store?.receipt_email ?? "");
   const [tin, setTin] = useState(store?.tin_number ?? "");
   const [vrn, setVrn] = useState(store?.vrn_number ?? "");
@@ -111,7 +113,7 @@ function SettingsPage() {
     if (!store) return;
     setName(store.name); setLocation(store.location); setContact(store.contact_phone);
     // Receipt and tax details too: a page opened before the store loaded must not save them as blank.
-    setReceiptLogo(store.receipt_logo ?? ""); setReceiptEmail(store.receipt_email ?? ""); setTin(store.tin_number ?? ""); setVrn(store.vrn_number ?? ""); setPaper(store.receipt_paper ?? "80");
+    setReceiptLogo(store.receipt_logo ?? ""); setBadgeColor(store.badge_color ?? ""); setReceiptEmail(store.receipt_email ?? ""); setTin(store.tin_number ?? ""); setVrn(store.vrn_number ?? ""); setPaper(store.receipt_paper ?? "80");
     setCurrency(store.currency); setLow(store.low_balance_threshold); setMobile(store.enable_mobile_tender);
     setCarryOver(store.allow_safe_carry_over ?? false);
     setShiftCount(stockCountEnabled(store, isRetail(store.business_type)));
@@ -140,7 +142,7 @@ function SettingsPage() {
     e.preventDefault();
     updateStore({ loyalty_percentage: loyalty });
     if (!can("settings.manage")) { updateStore({ customer_debt_limit: debtLimit }); setToast("Customer settings saved"); return; }
-    updateStore({ allow_safe_carry_over: carryOver, shift_stock_count: store?.shift_stock_count === undefined && shiftCount === stockCountEnabled({}, isRetail(businessType)) ? undefined : shiftCount, allow_cashier_count_autofill: cashierAutofill, grn_vat_inclusive: grnVatInclusive, tax: { ...(store?.tax ?? {}), enabled: vatOn, mode: vatMode, show_on_receipt: vatReceipt, default_code: vatDefault }, modules: { ...(store?.modules ?? {}), kitchen: kitchenModule, prepaidWallet: walletModule }, customer_debt_limit: debtLimit, business_type: businessType, name, location, contact_phone: contact, receipt_logo: receiptLogo || undefined, receipt_email: receiptEmail.trim() || undefined, tin_number: tin.trim() || undefined, vrn_number: vrn.trim() || undefined, receipt_paper: paper, currency, low_balance_threshold: low, enable_mobile_tender: mobile, service_rate: Math.max(0, Math.min(100, serviceRate)), commission_rate: Math.max(0, Math.min(100, commissionRate)), enable_waiter_tables: waiterTables, waiter_payment_mode: waiterPay, allow_waiter_payments: waiterPay !== "none", delivery_fee: Math.max(0, deliveryFee), retail_markup_percentage: markup, food_margin_percentage: foodMargin, food_margin_floor_percentage: Math.min(foodFloor, foodMargin) });
+    updateStore({ allow_safe_carry_over: carryOver, shift_stock_count: store?.shift_stock_count === undefined && shiftCount === stockCountEnabled({}, isRetail(businessType)) ? undefined : shiftCount, allow_cashier_count_autofill: cashierAutofill, grn_vat_inclusive: grnVatInclusive, tax: { ...(store?.tax ?? {}), enabled: vatOn, mode: vatMode, show_on_receipt: vatReceipt, default_code: vatDefault }, modules: { ...(store?.modules ?? {}), kitchen: kitchenModule, prepaidWallet: walletModule }, customer_debt_limit: debtLimit, business_type: businessType || (store?.business_type ?? "canteen"), name, location, contact_phone: contact, receipt_logo: receiptLogo || undefined, badge_color: badgeAccent(badgeColor) ?? undefined, receipt_email: receiptEmail.trim() || undefined, tin_number: tin.trim() || undefined, vrn_number: vrn.trim() || undefined, receipt_paper: paper, currency, low_balance_threshold: low, enable_mobile_tender: mobile, service_rate: Math.max(0, Math.min(100, serviceRate)), commission_rate: Math.max(0, Math.min(100, commissionRate)), enable_waiter_tables: waiterTables, waiter_payment_mode: waiterPay, allow_waiter_payments: waiterPay !== "none", delivery_fee: Math.max(0, deliveryFee), retail_markup_percentage: markup, food_margin_percentage: foodMargin, food_margin_floor_percentage: Math.min(foodFloor, foodMargin) });
     setToast("Settings saved");
     setTimeout(() => setToast(""), 1800);
   };
@@ -331,7 +333,7 @@ function SettingsPage() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Row label="Store name"><Input value={name} onChange={(e) => setName(e.target.value)} className="h-11" /></Row>
                     <Row label="Business type">
-                      <Select value={businessType} onValueChange={(v) => setBusinessType(v as BusinessType)}>
+                      <Select value={businessType} onValueChange={(v) => { if (v) setBusinessType(v as BusinessType); }}>
                         <SelectTrigger aria-label="Business type" className="h-11"><span className="truncate">{BUSINESS_LABELS[businessType] ?? BUSINESS_LABELS[store?.business_type ?? "canteen"]}</span></SelectTrigger>
                         <SelectContent>{BUSINESS_GROUPS.map((g) => <SelectGroup key={g.label}><SelectLabel>{g.label}</SelectLabel>{g.types.map((t) => <SelectItem key={t} value={t}>{BUSINESS_LABELS[t]}</SelectItem>)}</SelectGroup>)}</SelectContent>
                       </Select>
@@ -366,6 +368,14 @@ function SettingsPage() {
                       <Input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setReceiptLogo(await shrinkLogo(f)); }} />
                       {receiptLogo && <Button type="button" variant="outline" size="sm" className="col-start-2 justify-self-start" onClick={() => setReceiptLogo("")}>Remove</Button>}
                     </div>
+                  </Row>
+                  <Row label="Staff badge colour">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <input type="color" aria-label="Staff badge colour" value={badgeAccent(badgeColor) ?? DEFAULT_BADGE_COLOR} onChange={(e) => setBadgeColor(e.target.value)} className="h-11 w-14 cursor-pointer rounded border bg-card p-1" />
+                      <span className="text-sm text-muted-foreground">{badgeAccent(badgeColor) ?? (receiptLogo ? "Taken from your logo" : "Red")}</span>
+                      {badgeAccent(badgeColor) && <Button type="button" variant="outline" size="sm" onClick={() => setBadgeColor("")}>Use the logo's colour</Button>}
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">Used for the corners, photo frame and role label on printed staff badges (Team → a person → Print badge).</p>
                   </Row>
                 </Section>
                 <SaveBar />

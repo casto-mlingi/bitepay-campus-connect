@@ -94,7 +94,7 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
         <StaffRecords key={p.id} person={p} role={role} />
         {can("team.view") && <label className="block text-sm">Photo<input type="file" accept="image/*" className="block mt-1" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); }} /></label>}
         {can("team.view") && !p.staff_code && <Button variant="outline" className="w-full" onClick={() => save({ staff_code: nextStaffCode(store.name, role, profiles.map((x) => x.staff_code)) })}>Give staff code</Button>}
-        {can("team.view") && p.staff_code && <Button variant="outline" className="w-full" onClick={() => printBadge(p.full_name, p.staff_code!, store.name, role.replace("_", " "), p.photo_url)}>Print badge</Button>}
+        {can("team.view") && p.staff_code && <Button variant="outline" className="w-full" onClick={() => void printBadge({ name: p.full_name, code: p.staff_code!, shop: store.name, role: role.replace("_", " "), photo: p.photo_url, logo: store.receipt_logo, color: store.badge_color })}>Print badge</Button>}
         {msg && <p role="status" className="text-sm">{msg}</p>}
         <Button className="w-full" onClick={onClose}>Close</Button>
       </div>
