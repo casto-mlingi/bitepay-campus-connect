@@ -26,3 +26,22 @@ export function onHand(stock: number, batches: Batch[], today = iso(Date.now()))
   }
   return { expired, sellable: stock - expired, next };
 }
+
+/** The date `n` days after an ISO day (yyyy-mm-dd), in the device's calendar. */
+export function addDays(day: string, n: number): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return iso(new Date(y, m - 1, d + n).getTime());
+}
+
+/** Pieces still on hand that go off within `days` days (same first-expired-first-out rule as onHand). */
+export function expiringSoon(stock: number, batches: Batch[], today = iso(Date.now()), days = 7): number {
+  const limit = addDays(today, days);
+  let left = stock, soon = 0;
+  for (const b of [...batches].sort((a, z) => z.expiry.localeCompare(a.expiry))) {
+    const held = Math.min(left, b.pieces);
+    if (held <= 0) break;
+    left -= held;
+    if (b.expiry >= today && b.expiry <= limit) soon += held;
+  }
+  return soon;
+}

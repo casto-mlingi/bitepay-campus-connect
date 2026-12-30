@@ -10,6 +10,7 @@ import { StageChip, PayChip } from "@/components/delivery-badges";
 import { deliveryStage } from "@/lib/delivery";
 import { RefundRequests } from "@/components/refund-requests";
 import { LaunchGuide } from "@/components/launch-guide";
+import { SalesDashboard } from "@/components/sales-dashboard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -53,7 +54,7 @@ function StaffDashboard() {
 
   if (!currentUser || currentUser.role !== "staff") return null;
 
-  if (isRetail(store?.business_type)) return <StaffShell active="orders"><LaunchGuide /><div className="mb-4 flex justify-between items-center gap-3"><h1 className="text-2xl font-bold">Sales</h1><Button asChild><Link to="/pos">Open POS</Link></Button></div><ReceivablesCard /><RefundRequests /><RetailSales orders={orders} /></StaffShell>;
+  if (isRetail(store?.business_type)) return <StaffShell active="orders"><LaunchGuide /><RefundRequests /><RetailSalesHome orders={orders} /></StaffShell>;
   return (
     <StaffShell active="orders">
       <LaunchGuide />
@@ -276,6 +277,30 @@ function RequestCard({ r, onRespond }: { r: CustomDishRequest; onRespond: (id: s
   );
 }
 
+
+/** The supermarket Sales tab: the dashboard first, with the full sales list and the pay-on-delivery collections one tap away. */
+function RetailSalesHome({ orders }: { orders: Order[] }) {
+  const { can, currentUser } = useStore();
+  const [tab, setTab] = useState<"dashboard" | "list" | "collections">("dashboard");
+  const full = can("finance.view");
+  const tabs = [["dashboard", full ? "Dashboard" : "My day"], ["list", "Sales list"], ...(can("pos.sell") ? [["collections", "Collections"]] : [])] as [typeof tab, string][];
+  // A cashier's list is theirs: the receipts they rang (or served as waiter). Owners and supervisors see every receipt.
+  const listed = useMemo(() => (full || !currentUser ? orders : orders.filter((o) => o.cashier_id === currentUser.id || o.waiter_id === currentUser.id)), [orders, full, currentUser]);
+  return (
+    <>
+      <div className="mb-4 flex justify-between items-center gap-3"><h1 className="text-2xl font-bold">Sales</h1><Button asChild><Link to="/pos">Open POS</Link></Button></div>
+      <div id="sales-tabs" className="mb-4 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Sales sections">
+        {tabs.map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`h-10 shrink-0 rounded-full border px-4 text-sm font-semibold ${tab === k ? "border-primary bg-primary text-primary-foreground" : "bg-surface hover:bg-muted"}`}>{label}</button>
+        ))}
+      </div>
+      {tab === "dashboard" && <SalesDashboard onOpenCollections={can("pos.sell") ? () => setTab("collections") : undefined} />}
+      {tab === "list" && <RetailSales orders={listed} />}
+      {tab === "collections" && <ReceivablesCard />}
+    </>
+  );
+}
 
 /** Shop sales list: newest first, filtered and paged, so a busy supermarket's history never renders all at once. */
 function RetailSales({ orders }: { orders: Order[] }) {
