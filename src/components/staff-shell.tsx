@@ -69,7 +69,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
 
   const sections: { to: string; icon: ReactNode; label: string; active?: boolean; badge?: number }[] = [];
   const add = (show: unknown, to: string, icon: ReactNode, label: string, active?: boolean, badge?: number) => { if (show) sections.push({ to, icon, label, active, badge }); };
-  add(!riderOnly && !noSales, "/staff", <LayoutDashboard className="w-4 h-4" />, t(retail ? "Sales" : "Live Orders"), active === "orders");
+  add(!riderOnly && !noSales, "/staff", <LayoutDashboard className="w-4 h-4" />, t(retail ? "Home" : "Live Orders"), active === "orders");
   add(features.kitchen && can("kitchen.produce"), "/kitchen", <ChefHat className="w-4 h-4" />, t("Kitchen"), active === "kitchen");
   add(deliveryOn, "/deliveries", <Bike className="w-4 h-4" />, t(can("delivery.manage") ? "Online orders" : "My deliveries"), active === "deliveries", newOnline);
   add(can("pos.sell"), "/pos", <Store className="w-4 h-4" />, t("POS"), active === "pos");
@@ -185,7 +185,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
       </main>
       {active !== "pos" && (
         <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t flex pb-[env(safe-area-inset-bottom)]">
-          {!riderOnly && !noSales && <BottomLink to="/staff" icon={<LayoutDashboard className="w-5 h-5" />} label={t(retail ? "Sales" : "Orders")} active={active === "orders"} />}
+          {!riderOnly && !noSales && <BottomLink to="/staff" icon={<LayoutDashboard className="w-5 h-5" />} label={t(retail ? "Home" : "Orders")} active={active === "orders"} />}
           {can("pos.sell") ? <BottomLink to="/pos" icon={<Store className="w-5 h-5" />} label={t("POS")} active={false} />
             : deliveryOn && can("delivery.ride") ? <BottomLink to="/deliveries" icon={<Bike className="w-5 h-5" />} label={t("My deliveries")} active={active === "deliveries"} />
             : can("grn.receive") ? <BottomLink to="/inventory" icon={<Package className="w-5 h-5" />} label={t("Inventory")} active={active === "inventory"} />
