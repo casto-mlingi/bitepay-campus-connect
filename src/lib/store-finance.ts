@@ -10,6 +10,7 @@
  * for every store of a group; the Dashboard counts them once per group when it adds stores together.
  */
 import { stockLosses, debtCosts, debtMoves } from "./staff-books";
+import { heldStock, restockedMap, returnCases, returnLossEntries, recoveryMoves, RECOVERY_PREFIX, type ReturnRecord } from "./return-cases";
 import type { StaffDebtPayment } from "./staff-debts";
 import { buildLedger, type LedgerEntry } from "./accounting";
 import { riderBooks, type RiderHandover } from "./delivery";
@@ -45,6 +46,8 @@ export type BranchData = {
   transactions: Transaction[];
   shifts: Shift[];
   staffDebtPayments?: StaffDebtPayment[];
+  /** Inspection decisions and supplier answers for returned goods (return-cases). */
+  returnRecords?: ReturnRecord[];
   cash: number;
   bank: number;
   /** Customers of the store group, each with the live group wallet balance. */
@@ -56,7 +59,7 @@ export type BranchData = {
   riderHandovers?: RiderHandover[];
 };
 
-type Dated = { id: string; date: number; amount: number };
+type Dated = { id: string; date: number; amount: number; memo?: string };
 const NO_WASTE: Dated[] = [];
 
 export function storeBooks(d: BranchData) {
@@ -69,7 +72,7 @@ export function storeBooks(d: BranchData) {
 
   let retailBook = { value: 0, low: 0, out: 0, cost: new Map<string, number>() };
   if (retail) {
-    const stock = retailStockMap(d.products, d.purchases, d.orders), cost = retailUnitCostMap(d.products, d.purchases);
+    const stock = retailStockMap(d.products, d.purchases, d.orders, restockedMap(d.returnRecords ?? [])), cost = retailUnitCostMap(d.products, d.purchases);
     let value = 0, low = 0, out = 0;
     for (const p of d.products) {
       const q = stock.get(p.id) ?? 0;
@@ -80,13 +83,15 @@ export function storeBooks(d: BranchData) {
     retailBook = { value, low, out, cost };
   }
 
-  const totalInventoryValue = rawInventoryValue + finishedGoodsValue + (retail ? retailBook.value : 0);
+  // Returned goods waiting for inspection are out of stock but still ours, so they stay in the inventory value until decided.
+  const heldReturns = retail ? heldStock(returnCases(d.orders), d.returnRecords ?? []) : { qty: new Map<string, number>(), value: 0, count: 0 };
+  const totalInventoryValue = rawInventoryValue + finishedGoodsValue + (retail ? retailBook.value + heldReturns.value : 0);
   const customers = d.customers.filter((p) => p.role === "customer");
   const walletLiabilities = customers.reduce((s, p) => s + Math.max(0, p.wallet_balance), 0);
   const walletReceivables = customers.reduce((s, p) => s + Math.max(0, -p.wallet_balance), 0);
 
   const grossRevenue = d.orders.reduce((s, o) => s + o.total_amount - (o.vat_amount ?? 0), 0);
-  const wasteEntries: Dated[] = [...(retail ? NO_WASTE : hospitality.wasteEntries), ...stockLosses(d.purchases)];
+  const wasteEntries: Dated[] = [...(retail ? NO_WASTE : hospitality.wasteEntries), ...stockLosses(d.purchases), ...(retail ? returnLossEntries(d.returnRecords ?? []) : NO_WASTE)];
   const costEntries: Dated[] = retail
     ? d.orders.map((o) => ({ id: o.id, date: o.created_at, amount: o.cost_amount ?? Math.round(o.items.reduce((sum, i) => sum + (retailBook.cost.get(i.product_id) ?? 0) * i.qty, 0)) }))
     : hospitality.entries;
@@ -97,7 +102,7 @@ export function storeBooks(d: BranchData) {
   const netProfit = grossProfit - opex;
 
   return {
-    hospitality, retail, features, retailBook, rawInventoryValue, finishedGoodsValue, totalInventoryValue, walletLiabilities, walletReceivables,
+    hospitality, retail, features, retailBook, heldReturns, rawInventoryValue, finishedGoodsValue, totalInventoryValue, walletLiabilities, walletReceivables,
     grossRevenue, wasteEntries, staffCosts, costEntries, cogs, grossProfit, opex, netProfit,
   };
 }
@@ -109,7 +114,9 @@ export function storeLedger(d: BranchData, b: StoreBooks): LedgerEntry[] {
   return buildLedger({
     riderHeld: riders.held, riderDebt: riders.debt,
     orders: d.orders, purchases: d.purchases, vendorPayments: d.vendorPayments, expenses: d.expenses,
-    cogs: b.cogs, debtMoves: debtMoves(d.shifts, d.staffDebtPayments ?? []), costEntries: b.costEntries, wasteEntries: b.wasteEntries, cash: d.cash, bank: d.bank,
+    cogs: b.cogs, debtMoves: [...debtMoves(d.shifts, d.staffDebtPayments ?? []), ...recoveryMoves(d.returnRecords ?? [])], costEntries: b.costEntries,
+    // Supplier money coming back is cash, not stock: it enters the ledger through debtMoves, not as a negative stock loss.
+    wasteEntries: b.wasteEntries.filter((e) => !e.id.startsWith(RECOVERY_PREFIX)), cash: d.cash, bank: d.bank,
     walletLiabilities: b.walletLiabilities, inventoryValue: b.totalInventoryValue, walletReceivables: b.walletReceivables,
     walletPayouts: d.transactions.filter((t) => t.wallet_payout),
     walletTopups: d.transactions.filter((t) => t.type === "topup"),
