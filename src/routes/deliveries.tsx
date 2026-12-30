@@ -1,15 +1,18 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Bike, MessageCircle, MessageSquare, Phone, MapPin, Printer, Check, X, RefreshCw, Wallet, Banknote, PackageCheck, Clock, HandCoins } from "lucide-react";
+import { Bike, MessageCircle, MessageSquare, Phone, MapPin, Printer, Check, X, RefreshCw, Wallet, Banknote, PackageCheck, Clock, HandCoins, AlertTriangle } from "lucide-react";
 import { useStore, formatTZS, type Order } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { storeFeatures } from "@/lib/store-modules";
-import { deliveryStage, STAGE_LABEL, outstanding, riderCash, ridersHoldingCash, mapsLink, intlPhone, customerMessage, whatsappLink, smsLink, type DeliveryStage } from "@/lib/delivery";
+import { deliveryStage, STAGE_LABEL, outstanding, riderCash, riderDebt, mapsLink, intlPhone, customerMessage, whatsappLink, smsLink, canAssignRider, onTheRoad, FAIL_REASONS, roadRule, roadLimitMin, directionsLink, type DeliveryStage } from "@/lib/delivery";
+import { STAGE_CLS, PayChip, payState } from "@/components/delivery-badges";
 import { checkOrderPayment } from "@/lib/online-order.functions";
 import { Modal } from "@/components/ui/modal";
+import { RiderCashDesk, RiderCashBadge, useRiderDesk } from "@/components/rider-cash-desk";
+import { LiveRidersCard } from "@/components/live-riders";
 
 export const Route = createFileRoute("/deliveries")({
   component: DeliveriesPage,
@@ -17,18 +20,7 @@ export const Route = createFileRoute("/deliveries")({
 });
 
 const STAGES: DeliveryStage[] = ["awaiting_payment", "new", "packing", "packed", "on_the_way", "done", "cancelled"];
-const STAGE_CLS: Record<DeliveryStage, string> = {
-  awaiting_payment: "bg-amber-100 text-amber-800", new: "bg-primary/10 text-primary", packing: "bg-sky-100 text-sky-800",
-  packed: "bg-violet-100 text-violet-800", on_the_way: "bg-indigo-100 text-indigo-800", done: "bg-emerald-100 text-emerald-800", cancelled: "bg-rose-100 text-rose-800",
-};
 const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(); };
-
-function payLabel(o: Order): { text: string; cls: string } {
-  const due = outstanding(o);
-  if (o.payment_method === "wallet") return { text: "Paid · wallet", cls: "text-emerald-700" };
-  if (o.payment_method === "lipa") return o.payment_status === "paid" ? { text: "Paid · Lipa Namba", cls: "text-emerald-700" } : { text: "Waiting for Lipa Namba", cls: "text-amber-700" };
-  return due > 0 ? { text: `Collect ${formatTZS(due)}`, cls: "text-destructive font-bold" } : { text: "Paid on delivery", cls: "text-emerald-700" };
-}
 
 function DeliveriesPage() {
   const { currentUser, sessionReady, store, can, orders } = useStore();
@@ -54,8 +46,9 @@ function DeliveriesPage() {
 /* ---------------- Counter board ---------------- */
 
 function Board({ orders }: { orders: Order[] }) {
-  const { profiles, store, riderHandovers } = useStore();
-  const [stage, setStage] = useState<DeliveryStage>("new");
+  const { profiles, store } = useStore();
+  // With cash out on the road (or a rider owing money) the desk comes first on a phone, so it is the first thing the cashier sees.
+  const holdsCash = useRiderDesk(orders).desk.riders.length > 0;
   const [checking, setChecking] = useState(false);
   const byStage = useMemo(() => {
     const m = new Map<DeliveryStage, Order[]>(STAGES.map((s) => [s, []]));
@@ -63,6 +56,10 @@ function Board({ orders }: { orders: Order[] }) {
     for (const [k, list] of m) list.sort((a, b) => (k === "done" || k === "cancelled" ? b.created_at - a.created_at : a.created_at - b.created_at));
     return m;
   }, [orders]);
+  // Open on the first tab that has something in it, so a waiting order is never hidden behind an empty "New order" tab.
+  const [picked, setPicked] = useState<DeliveryStage | null>(null);
+  const stage: DeliveryStage = picked ?? (["new", "packing", "packed", "on_the_way", "awaiting_payment"] as const).find((k) => (byStage.get(k)?.length ?? 0) > 0) ?? "new";
+  const setStage = (k: DeliveryStage) => setPicked(k);
   const riders = profiles.filter((p) => p.role === "staff" && !p.disabled && (p.memberships?.find((m) => m.store_id === store?.id)?.staff_role ?? (p.store_id === store?.id ? p.staff_role : undefined)) === "delivery");
   const waiting = byStage.get("awaiting_payment")!;
 
@@ -79,10 +76,12 @@ function Board({ orders }: { orders: Order[] }) {
   }, [waiting.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = byStage.get(stage)!;
-  const cashHeld = ridersHoldingCash(orders, riderHandovers).reduce((n, r) => n + r.total, 0);
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="min-w-0">
+        <RiderCashBadge orders={orders} />
+        <RoadStrip orders={orders} onOpen={() => setStage("on_the_way")} />
+        {store && <LiveRidersCard store={store} onTheRoad={orders.filter((o) => deliveryStage(o) === "on_the_way").length} />}
         <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1">
           {STAGES.map((s) => {
             const n = byStage.get(s)!.length;
@@ -92,9 +91,6 @@ function Board({ orders }: { orders: Order[] }) {
               </button>
             );
           })}
-          <button type="button" onClick={() => document.getElementById("rider-cash")?.scrollIntoView({ behavior: "smooth", block: "start" })} className="lg:hidden shrink-0 h-10 px-3 rounded-full border border-dashed text-sm font-semibold inline-flex items-center gap-1.5 bg-card">
-            <HandCoins className="w-4 h-4 text-primary" />Rider cash{cashHeld > 0 && <span className="text-destructive">{formatTZS(cashHeld)}</span>}
-          </button>
         </div>
         {stage === "awaiting_payment" && waiting.length > 0 && (
           <div className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-amber-50 text-amber-900 p-3 text-sm">
@@ -108,7 +104,7 @@ function Board({ orders }: { orders: Order[] }) {
           )}
         </div>
       </div>
-      <RiderCashPanel orders={orders} riders={riders} handovers={riderHandovers} />
+      <div className={`min-w-0 ${holdsCash ? "order-first lg:order-none" : ""}`}><RiderCashDesk orders={orders} riders={riders} /></div>
     </div>
   );
 }
@@ -127,6 +123,7 @@ function CustomerLine({ o }: { o: Order }) {
   const phone = intlPhone(o.customer_phone);
   const text = phone ? customerMessage(o as never, store?.name ?? "") : "";
   const pin = o.delivery_lat != null && o.delivery_lng != null ? { lat: o.delivery_lat, lng: o.delivery_lng } : null;
+  const directions = o.delivery_type === "delivery" ? directionsLink({ pin, address: o.delivery_address }) : null;
   return (
     <div className="mt-2 text-sm grid gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -136,7 +133,7 @@ function CustomerLine({ o }: { o: Order }) {
         {phone && <a href={smsLink(phone, text)} className="inline-flex items-center gap-1 text-primary" title="Opens SMS with a ready message for this order"><MessageSquare className="w-3.5 h-3.5" />SMS</a>}
       </div>
       {o.delivery_type === "delivery" ? (
-        <div className="flex items-start gap-1.5"><MapPin className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground" /><span className="min-w-0 break-words">{o.delivery_address}{o.delivery_note ? ` · ${o.delivery_note}` : ""}{pin && <> · <a className="text-primary underline" href={mapsLink(pin)} target="_blank" rel="noopener noreferrer">Open map</a></>}</span></div>
+        <div className="flex items-start gap-1.5"><MapPin className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground" /><span className="min-w-0 break-words">{o.delivery_address}{o.delivery_note ? ` · ${o.delivery_note}` : ""}{pin && <> · <a className="text-primary underline" href={mapsLink(pin)} target="_blank" rel="noopener noreferrer">Open map</a></>}{directions && <> · <a className="text-primary underline font-semibold" href={directions} target="_blank" rel="noopener noreferrer">Directions</a></>}</span></div>
       ) : <div className="text-muted-foreground">Customer collects at the counter</div>}
     </div>
   );
@@ -145,7 +142,7 @@ function CustomerLine({ o }: { o: Order }) {
 function printPickList(o: Order) {
   const w = window.open("", "_blank");
   if (!w) return;
-  const lines = [`PICKING LIST — ${o.receipt_no ?? o.id}`, new Date(o.created_at).toLocaleString(), `${o.customer_name}${o.customer_phone ? ` · ${o.customer_phone}` : ""}`, o.delivery_type === "delivery" ? `Deliver to: ${o.delivery_address ?? ""}` : "Pickup at counter", "", ...o.items.map((i) => `[ ] ${String(i.qty).padStart(3)} × ${i.name}`), "", `Total: ${formatTZS(o.total_amount)}`, `Payment: ${payLabel(o).text}`];
+  const lines = [`PICKING LIST — ${o.receipt_no ?? o.id}`, new Date(o.created_at).toLocaleString(), `${o.customer_name}${o.customer_phone ? ` · ${o.customer_phone}` : ""}`, o.delivery_type === "delivery" ? `Deliver to: ${o.delivery_address ?? ""}` : "Pickup at counter", "", ...o.items.map((i) => `[ ] ${String(i.qty).padStart(3)} × ${i.name}`), "", `Total: ${formatTZS(o.total_amount)}`, `Payment: ${(payState(o)?.text ?? "")}`];
   w.document.title = `Picking ${o.receipt_no ?? o.id}`;
   const pre = w.document.createElement("pre");
   pre.style.font = "14px monospace";
@@ -154,13 +151,17 @@ function printPickList(o: Order) {
   w.print();
 }
 
-function OrderCard({ o, riders }: { o: Order; riders: { id: string; full_name: string }[] }) {
-  const { acceptOnlineOrder, markOrderPacked, assignRider, riderPickUp, completeDelivery, cancelOnlineOrder } = useStore();
+function OrderCard({ o, riders }: { o: Order; riders: { id: string; full_name: string; phone?: string }[] }) {
+  const { acceptOnlineOrder, markOrderPacked, assignRider, riderPickUp, completeDelivery, cancelOnlineOrder, failDelivery, store } = useStore();
+  const rule = roadRule(store);
+  const roadLimit = roadLimitMin(o, rule);
   const [msg, setMsg] = useState("");
   const [cancel, setCancel] = useState(false);
   const [collect, setCollect] = useState(false);
+  const [fail, setFail] = useState(false);
   const stage = deliveryStage(o);
-  const pay = payLabel(o);
+  const riderPhone = riders.find((r) => r.id === o.rider_id)?.phone;
+  const minsOut = o.out_at ? Math.round((Date.now() - o.out_at) / 60000) : 0;
   const act = (r: { ok: boolean; reason?: string }) => setMsg(r.ok ? "" : r.reason ?? "Could not save");
   return (
     <article className="rounded-xl border bg-card p-4 min-w-0">
@@ -171,10 +172,18 @@ function OrderCard({ o, riders }: { o: Order; riders: { id: string; full_name: s
         </div>
         <span className={`shrink-0 text-xs font-semibold px-2 py-1 rounded-full ${STAGE_CLS[stage]}`}>{STAGE_LABEL[stage]}</span>
       </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2"><PayChip o={o} /></div>
       <CustomerLine o={o} />
       <OrderItems o={o} />
-      <div className="mt-2 flex justify-between items-center border-t pt-2"><span className={`text-sm ${pay.cls}`}>{pay.text}</span><span className="font-bold">{formatTZS(o.total_amount)}</span></div>
-      {o.rider_name && <div className="mt-1 text-xs text-muted-foreground">Rider: <b>{o.rider_name}</b>{o.out_at ? ` · left ${ago(o.out_at)}` : ""}</div>}
+      <div className="mt-2 flex justify-between items-center border-t pt-2"><span className="text-sm text-muted-foreground">Total</span><span className="font-bold">{formatTZS(o.total_amount)}</span></div>
+      {o.rider_name && (
+        <div className="mt-1 text-xs text-muted-foreground flex flex-wrap items-center gap-x-2">
+          <span>Rider: <b>{o.rider_name}</b>{o.out_at ? ` · left ${ago(o.out_at)}` : ""}</span>
+          {riderPhone && <a href={`tel:${riderPhone}`} className="inline-flex items-center gap-1 text-primary"><Phone className="w-3 h-3" />Call rider</a>}
+          {stage === "on_the_way" && minsOut >= roadLimit && <span className="inline-flex items-center gap-1 text-amber-700 font-semibold"><AlertTriangle className="w-3 h-3" />Out for over {roadLimit} min</span>}
+        </div>
+      )}
+      <LastAttempt o={o} />
       {o.cancel_reason && <div className="mt-1 text-xs text-destructive">{o.cancel_reason}</div>}
       {msg && <p className="mt-2 text-sm text-destructive">{msg}</p>}
 
@@ -182,21 +191,21 @@ function OrderCard({ o, riders }: { o: Order; riders: { id: string; full_name: s
         {stage === "new" && <Button className="h-10" onClick={() => act(acceptOnlineOrder(o.id))}><Check className="w-4 h-4 mr-1" />Accept</Button>}
         {(stage === "new" || stage === "packing") && <Button variant="outline" className="h-10" onClick={() => printPickList(o)}><Printer className="w-4 h-4 mr-1" />Picking list</Button>}
         {stage === "packing" && <Button className="h-10" onClick={() => act(markOrderPacked(o.id))}><PackageCheck className="w-4 h-4 mr-1" />Packed</Button>}
-        {stage === "packed" && o.delivery_type === "delivery" && (
-          <>
-            <select aria-label="Rider" className="h-10 rounded-lg border bg-background px-2 text-sm min-w-0 flex-1" value={o.rider_id ?? ""} onChange={(e) => act(assignRider(o.id, e.target.value || null))}>
-              <option value="">{riders.length ? "Choose rider…" : "No riders — add one in Team"}</option>
-              {riders.map((r) => <option key={r.id} value={r.id}>{r.full_name}</option>)}
-            </select>
-            {o.rider_id && <Button className="h-10" onClick={() => act(riderPickUp(o.id))}><Bike className="w-4 h-4 mr-1" />Rider left</Button>}
-          </>
+        {canAssignRider(o) && (
+          <select aria-label="Rider" className="h-10 rounded-lg border bg-background px-2 text-sm min-w-0 flex-1" value={o.rider_id ?? ""} onChange={(e) => act(assignRider(o.id, e.target.value || null))}>
+            <option value="">{riders.length ? "Assign a rider…" : "No riders — add one in Team"}</option>
+            {riders.map((r) => <option key={r.id} value={r.id}>{r.full_name}</option>)}
+          </select>
         )}
+        {stage === "packed" && o.delivery_type === "delivery" && o.rider_id && <Button className="h-10" onClick={() => act(riderPickUp(o.id))}><Bike className="w-4 h-4 mr-1" />Rider left</Button>}
         {((stage === "packed" && o.delivery_type === "pickup") || stage === "on_the_way") && (
           <Button className="h-10" onClick={() => outstanding(o) > 0 ? setCollect(true) : act(completeDelivery(o.id))}><Check className="w-4 h-4 mr-1" />{o.delivery_type === "pickup" ? "Collected" : "Delivered"}</Button>
         )}
+        {stage === "on_the_way" && <Button variant="outline" className="h-10 text-destructive" onClick={() => setFail(true)}><AlertTriangle className="w-4 h-4 mr-1" />Could not deliver</Button>}
         {stage !== "done" && stage !== "cancelled" && !o.out_at && <Button variant="ghost" className="h-10 text-destructive" onClick={() => setCancel(true)}><X className="w-4 h-4 mr-1" />Cancel</Button>}
       </div>
       {cancel && <ReasonDialog title={`Cancel ${o.receipt_no ?? ""}`} hint={(o.amount_paid ?? 0) > 0 ? (o.payment_method === "wallet" ? "The wallet is refunded automatically. A supervisor or the owner must do this." : "Money was received by Lipa Namba: refund the customer and a supervisor or the owner cancels here.") : "Items go back to stock."} onClose={() => setCancel(false)} onConfirm={(r) => { const res = cancelOnlineOrder(o.id, r); if (res.ok) setCancel(false); return res.ok ? null : res.reason; }} />}
+      {fail && <FailDialog o={o} onClose={() => setFail(false)} onDone={(reason, note) => { const r = failDelivery(o.id, reason, note); if (r.ok) setFail(false); return r.ok ? null : r.reason; }} />}
       {collect && <CollectDialog o={o} onClose={() => setCollect(false)} onDone={(pay) => { const r = completeDelivery(o.id, pay); if (r.ok) setCollect(false); return r.ok ? null : r.reason; }} />}
     </article>
   );
@@ -242,67 +251,84 @@ function CollectDialog({ o, onClose, onDone }: { o: Order; onClose: () => void; 
   );
 }
 
-/* ---------------- Rider cash: who holds it, who received it ---------------- */
+/* ---------------- On the road: one line for the counter ---------------- */
 
-function RiderCashPanel({ orders, riders, handovers }: { orders: Order[]; riders: { id: string; full_name: string }[]; handovers: { id: string; rider_id: string; rider_name: string; amount: number; payment_ids: string[]; received_by_name: string; received_by_role?: string; created_at: number }[] }) {
-  const { receiveRiderCash } = useStore();
-  const holding = ridersHoldingCash(orders, handovers);
-  const [receiving, setReceiving] = useState<string | null>(null);
-  const [pin, setPin] = useState("");
-  const [err, setErr] = useState("");
-  const [ok, setOk] = useState("");
-  const nameOf = (id: string) => riders.find((r) => r.id === id)?.full_name ?? handovers.find((h) => h.rider_id === id)?.rider_name ?? "Rider";
+function RoadStrip({ orders, onOpen }: { orders: Order[]; onOpen: () => void }) {
+  const { store } = useStore();
+  const rule = roadRule(store);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  const r = useMemo(() => onTheRoad(orders, now, (o) => roadLimitMin(o, rule)), [orders, now, rule.mode, rule.fixed, rule.base, rule.perKm]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (r.count === 0) return null;
   return (
-    <aside id="rider-cash" className="rounded-xl border bg-card p-4 h-fit scroll-mt-36">
-      <h2 className="font-bold flex items-center gap-2"><HandCoins className="w-5 h-5 text-primary" />Rider cash</h2>
-      <p className="text-xs text-muted-foreground mt-1">Cash collected on delivery stays with the rider until it is handed over here with the rider's PIN.</p>
-      {ok && <p className="mt-2 text-sm text-emerald-700">{ok}</p>}
-      <ul className="mt-3 grid gap-2">
-        {holding.length === 0 && <li className="text-sm text-muted-foreground">No rider is holding cash.</li>}
-        {holding.map((r) => (
-          <li key={r.rider_id} className="rounded-lg border p-3">
-            <div className="flex justify-between gap-2"><span className="font-semibold truncate">{nameOf(r.rider_id)}</span><span className="font-bold text-destructive">{formatTZS(r.total)}</span></div>
-            <div className="text-xs text-muted-foreground">{r.open.length} deliver{r.open.length === 1 ? "y" : "ies"}</div>
-            {receiving === r.rider_id ? (
-              <div className="mt-2 grid gap-2">
-                <Input type="password" inputMode="numeric" className="h-11" placeholder="Rider enters their PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} />
-                {err && <p className="text-sm text-destructive">{err}</p>}
-                <div className="flex gap-2"><Button variant="outline" className="h-10 flex-1" onClick={() => { setReceiving(null); setPin(""); setErr(""); }}>Back</Button><Button className="h-10 flex-1" onClick={() => { const res = receiveRiderCash(r.rider_id, pin); if (res.ok) { setOk(`Received ${formatTZS(res.amount)} from ${nameOf(r.rider_id)}`); setReceiving(null); setPin(""); setErr(""); } else setErr(res.reason); }}>Confirm</Button></div>
-              </div>
-            ) : <Button className="mt-2 h-10 w-full" onClick={() => { setReceiving(r.rider_id); setOk(""); }}>Receive {formatTZS(r.total)}</Button>}
-          </li>
-        ))}
+    <div className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-950 p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="inline-flex items-center gap-1.5 font-bold"><Bike className="w-4 h-4" />{r.count} on the road</span>
+        <span>{r.toCollect > 0 ? <>to collect <b>{formatTZS(r.toCollect)}</b></> : "all paid"}</span>
+        <span className="text-indigo-900/80">longest {r.longest} min</span>
+        {r.long > 0 && <span className="inline-flex items-center gap-1 font-semibold text-amber-800"><AlertTriangle className="w-3.5 h-3.5" />{rule.mode === "distance" ? `${r.long} out longer than expected` : `${r.long} out for over ${rule.fixed} min`}</span>}
+        <button type="button" onClick={onOpen} className="ml-auto text-xs font-semibold underline underline-offset-2">See them</button>
+      </div>
+      <ul className="mt-1.5 flex flex-wrap gap-1.5">
+        {r.riders.map((x) => <li key={x.rider_id} className="rounded-full bg-white/70 px-2 py-0.5 text-xs">{x.name} · {x.count}{x.toCollect > 0 ? ` · ${formatTZS(x.toCollect)}` : ""}</li>)}
       </ul>
-      <h3 className="font-semibold text-sm mt-5">Handovers</h3>
-      {handovers.length === 0 ? <p className="text-sm text-muted-foreground mt-1">None yet.</p> : (
-        <Paged items={handovers} size={10}>{(shown) => (
-          <ul className="mt-2 text-sm divide-y">
-            {shown.map((h) => <li key={h.id} className="py-2"><div className="flex justify-between gap-2"><span className="truncate">{h.rider_name}</span><b>{formatTZS(h.amount)}</b></div><div className="text-xs text-muted-foreground">Received by {h.received_by_name}{h.received_by_role ? ` (${h.received_by_role})` : ""} · {new Date(h.created_at).toLocaleString()}</div></li>)}
-          </ul>
-        )}</Paged>
-      )}
-    </aside>
+    </div>
+  );
+}
+
+function LastAttempt({ o }: { o: Order }) {
+  const list = o.delivery_attempts ?? [];
+  if (list.length === 0 || o.status === "completed") return null;
+  const a = list[list.length - 1];
+  return (
+    <div className="mt-2 rounded-lg bg-amber-50 text-amber-900 text-xs p-2 flex items-start gap-1.5">
+      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+      <span>Delivery attempt failed: <b>{a.reason}</b>{a.note ? ` (${a.note})` : ""} · {a.rider_name ?? a.by_name} · {ago(a.at)}{list.length > 1 ? ` · ${list.length} attempts` : ""}. Send it again with a rider, or cancel it.</span>
+    </div>
+  );
+}
+
+function FailDialog({ o, onClose, onDone }: { o: Order; onClose: () => void; onDone: (reason: string, note?: string) => string | null }) {
+  const [reason, setReason] = useState<string>(FAIL_REASONS[0]);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+  const due = outstanding(o);
+  return (
+    <Dialog title={`Could not deliver ${o.receipt_no ?? ""}`} onClose={onClose}>
+      <p className="text-sm text-muted-foreground mt-1">{due > 0 ? `Nothing is charged. ${formatTZS(due)} stays unpaid. ` : ""}The order goes back to the counter. They can send it again with a rider or cancel it.</p>
+      <div className="grid gap-2 mt-3">
+        {FAIL_REASONS.map((r) => (
+          <button key={r} type="button" onClick={() => setReason(r)} aria-pressed={reason === r} className={`h-11 rounded-xl border-2 px-3 text-left text-sm font-semibold ${reason === r ? "border-primary bg-primary/5" : "bg-card"}`}>{r}</button>
+        ))}
+      </div>
+      <Input className="h-11 mt-3" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+      {err && <p className="text-sm text-destructive mt-2">{err}</p>}
+      <div className="mt-4 flex justify-end gap-2"><Button variant="outline" className="h-11" onClick={onClose}>Back</Button><Button variant="destructive" className="h-11" onClick={() => { const e = onDone(reason, note.trim() || undefined); if (e) setErr(e); }}>Send back to counter</Button></div>
+    </Dialog>
   );
 }
 
 /* ---------------- Rider ---------------- */
 
 function RiderView({ orders }: { orders: Order[] }) {
-  const { currentUser, riderPickUp, completeDelivery, riderHandovers } = useStore();
+  const { currentUser, riderPickUp, completeDelivery, failDelivery, riderHandovers } = useStore();
   const [msg, setMsg] = useState("");
   const [collect, setCollect] = useState<Order | null>(null);
+  const [fail, setFail] = useState<Order | null>(null);
   const me = currentUser!.id;
   const mine = orders.filter((o) => o.rider_id === me && !o.reversed);
   const active = mine.filter((o) => o.status !== "completed").sort((a, b) => a.created_at - b.created_at);
   const done = mine.filter((o) => o.status === "completed").sort((a, b) => (b.delivered_at ?? 0) - (a.delivered_at ?? 0));
   const cash = riderCash(orders, riderHandovers, me);
+  const owe = riderDebt(riderHandovers, me);
   const myHandovers = riderHandovers.filter((h) => h.rider_id === me);
   return (
     <div className="grid gap-4 max-w-2xl">
       <div className="rounded-xl border bg-card p-4 flex items-center justify-between gap-3">
         <div><div className="text-sm text-muted-foreground">Cash in my hand</div><div className="text-2xl font-extrabold">{formatTZS(cash.total)}</div></div>
-        <p className="text-xs text-muted-foreground max-w-48 text-right">Hand it to the cashier or a supervisor. They confirm with your PIN.</p>
+        <p className="text-xs text-muted-foreground max-w-48 text-right">Hand it to the cashier or a supervisor. They count it, and you type your PIN.</p>
       </div>
+      {owe > 0 && <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 p-3 text-sm"><b>You owe {formatTZS(owe)}</b> from an earlier shortage. Pay it at the cashier, or the owner can clear it.</div>}
       {msg && <p className="text-sm text-destructive">{msg}</p>}
       {active.length === 0 && <p className="py-8 text-center text-muted-foreground">No deliveries assigned to you right now.</p>}
       {active.map((o) => {
@@ -318,10 +344,12 @@ function RiderView({ orders }: { orders: Order[] }) {
               {stage === "packed" && <Button className="h-12" onClick={() => { const r = riderPickUp(o.id); setMsg(r.ok ? "" : r.reason); }}><Bike className="w-5 h-5 mr-2" />Picked up</Button>}
               {stage === "packing" && <p className="text-sm text-center text-muted-foreground">Still being packed…</p>}
               {stage === "on_the_way" && <Button className="h-12" onClick={() => { if (due > 0) setCollect(o); else { const r = completeDelivery(o.id); setMsg(r.ok ? "" : r.reason); } }}><Check className="w-5 h-5 mr-2" />Delivered</Button>}
+              {stage === "on_the_way" && <Button variant="outline" className="h-11 text-destructive" onClick={() => setFail(o)}><AlertTriangle className="w-4 h-4 mr-2" />Could not deliver</Button>}
             </div>
           </article>
         );
       })}
+      {fail && <FailDialog o={fail} onClose={() => setFail(null)} onDone={(reason, note) => { const r = failDelivery(fail.id, reason, note); if (r.ok) setFail(null); return r.ok ? null : r.reason; }} />}
       {collect && <CollectDialog o={collect} onClose={() => setCollect(null)} onDone={(pay) => { const r = completeDelivery(collect.id, pay); if (r.ok) setCollect(null); return r.ok ? null : r.reason; }} />}
       <section>
         <h2 className="font-bold mt-2">Delivered</h2>
@@ -330,7 +358,7 @@ function RiderView({ orders }: { orders: Order[] }) {
         )}
         {myHandovers.length > 0 && <>
           <h2 className="font-bold mt-4">Cash handed over</h2>
-          <ul className="mt-2 text-sm divide-y rounded-xl border bg-card">{myHandovers.slice(0, 20).map((h) => <li key={h.id} className="p-3 flex justify-between gap-2"><span>To {h.received_by_name} · {new Date(h.created_at).toLocaleString()}</span><b>{formatTZS(h.amount)}</b></li>)}</ul>
+          <ul className="mt-2 text-sm divide-y rounded-xl border bg-card">{myHandovers.slice(0, 20).map((h) => <li key={h.id} className="p-3 flex justify-between gap-2"><span>{(h.written_off ?? 0) > 0 ? `Debt cleared by ${h.received_by_name}` : `To ${h.received_by_name}`} · {new Date(h.created_at).toLocaleString()}{(h.short ?? 0) > 0 ? ` · short ${formatTZS(h.short ?? 0)}` : ""}</span><b>{formatTZS((h.written_off ?? 0) > 0 ? h.written_off ?? 0 : h.amount)}</b></li>)}</ul>
         </>}
       </section>
     </div>

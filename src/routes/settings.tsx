@@ -1,5 +1,6 @@
 import { TaxPaymentNote } from "@/components/tax-payment-note";
 import { FiscalStatus } from "@/components/fiscal-status";
+import { FiscalDevicesCard } from "@/components/fiscal-devices-card";
 import { TAX_CODES, type TaxCode } from "@/lib/vat";
 import { DeliverySettingsCard } from "@/components/delivery-settings-card";
 import { BuffetRatesCard } from "@/components/hotel/buffet-rates-card";
@@ -17,7 +18,7 @@ import { getCardBilling, changeCardPlan, openCardPortal } from "@/lib/payments.f
 import { getPaddleEnvironment, cardPaymentsConfigured, openCardCheckout } from "@/lib/paddle";
 import { PaymentTestModeBanner } from "@/components/PaymentTestModeBanner";
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, Save, Store as StoreIcon, Sparkles, ArrowUpRight, Clock, Smartphone, X, CheckCircle2, ReceiptText, Users, Bike, Tag, UserCog, ChefHat, Percent } from "lucide-react";
+import { Settings as SettingsIcon, Save, Store as StoreIcon, Sparkles, ArrowUpRight, Clock, Smartphone, X, CheckCircle2, ReceiptText, Users, Bike, Tag, UserCog, ChefHat, Percent, Cpu } from "lucide-react";
 import { useStore, PLAN_LABEL, PLAN_PRICE, PLAN_FEATURES, BILLING_LIPA, formatTZS, type SubscriptionPlan } from "@/lib/store";
 import { badgeAccent, DEFAULT_BADGE_COLOR } from "@/lib/staff-badge";
 import { ownerPackage, STORE_LIMIT, PAID_PLANS, businessFeatures } from "@/lib/subscription-rules";
@@ -85,6 +86,7 @@ function SettingsPage() {
   const [tin, setTin] = useState(store?.tin_number ?? "");
   const [vrn, setVrn] = useState(store?.vrn_number ?? "");
   const [paper, setPaper] = useState<"80" | "58">(store?.receipt_paper ?? "80");
+  const [autoPrint, setAutoPrint] = useState(store?.auto_print_receipt !== false);
   const [currency, setCurrency] = useState(store?.currency ?? "TZS");
   const [low, setLow] = useState<number>(store?.low_balance_threshold ?? 3000);
   const [carryOver, setCarryOver] = useState(store?.allow_safe_carry_over ?? false);
@@ -114,7 +116,7 @@ function SettingsPage() {
     if (!store) return;
     setName(store.name); setLocation(store.location); setContact(store.contact_phone);
     // Receipt and tax details too: a page opened before the store loaded must not save them as blank.
-    setReceiptLogo(store.receipt_logo ?? ""); setBadgeColor(store.badge_color ?? ""); setReceiptEmail(store.receipt_email ?? ""); setTin(store.tin_number ?? ""); setVrn(store.vrn_number ?? ""); setPaper(store.receipt_paper ?? "80");
+    setReceiptLogo(store.receipt_logo ?? ""); setBadgeColor(store.badge_color ?? ""); setReceiptEmail(store.receipt_email ?? ""); setTin(store.tin_number ?? ""); setVrn(store.vrn_number ?? ""); setPaper(store.receipt_paper ?? "80"); setAutoPrint(store.auto_print_receipt !== false);
     setCurrency(store.currency); setLow(store.low_balance_threshold); setMobile(store.enable_mobile_tender);
     setCarryOver(store.allow_safe_carry_over ?? false);
     setShiftCount(stockCountEnabled(store, isRetail(store.business_type)));
@@ -143,7 +145,7 @@ function SettingsPage() {
     e.preventDefault();
     updateStore({ loyalty_percentage: loyalty });
     if (!can("settings.manage")) { updateStore({ customer_debt_limit: debtLimit }); setToast("Customer settings saved"); return; }
-    updateStore({ allow_safe_carry_over: carryOver, shift_stock_count: store?.shift_stock_count === undefined && shiftCount === stockCountEnabled({}, isRetail(businessType)) ? undefined : shiftCount, allow_cashier_count_autofill: cashierAutofill, grn_vat_inclusive: grnVatInclusive, tax: { ...(store?.tax ?? {}), enabled: vatOn, mode: vatMode, show_on_receipt: vatReceipt, default_code: vatDefault }, modules: { ...(store?.modules ?? {}), kitchen: kitchenModule, prepaidWallet: walletModule }, customer_debt_limit: debtLimit, business_type: businessType || (store?.business_type ?? "canteen"), name, location, contact_phone: contact, receipt_logo: receiptLogo || undefined, badge_color: badgeAccent(badgeColor) ?? undefined, receipt_email: receiptEmail.trim() || undefined, tin_number: tin.trim() || undefined, vrn_number: vrn.trim() || undefined, receipt_paper: paper, currency, low_balance_threshold: low, enable_mobile_tender: mobile, service_rate: Math.max(0, Math.min(100, serviceRate)), commission_rate: Math.max(0, Math.min(100, commissionRate)), enable_waiter_tables: waiterTables, waiter_payment_mode: waiterPay, allow_waiter_payments: waiterPay !== "none", delivery_fee: Math.max(0, deliveryFee), retail_markup_percentage: markup, food_margin_percentage: foodMargin, food_margin_floor_percentage: Math.min(foodFloor, foodMargin) });
+    updateStore({ allow_safe_carry_over: carryOver, shift_stock_count: store?.shift_stock_count === undefined && shiftCount === stockCountEnabled({}, isRetail(businessType)) ? undefined : shiftCount, allow_cashier_count_autofill: cashierAutofill, grn_vat_inclusive: grnVatInclusive, tax: { ...(store?.tax ?? {}), enabled: vatOn, mode: vatMode, show_on_receipt: vatReceipt, default_code: vatDefault }, modules: { ...(store?.modules ?? {}), kitchen: kitchenModule, prepaidWallet: walletModule }, customer_debt_limit: debtLimit, business_type: businessType || (store?.business_type ?? "canteen"), name, location, contact_phone: contact, receipt_logo: receiptLogo || undefined, badge_color: badgeAccent(badgeColor) ?? undefined, receipt_email: receiptEmail.trim() || undefined, tin_number: tin.trim() || undefined, vrn_number: vrn.trim() || undefined, receipt_paper: paper, auto_print_receipt: autoPrint ? undefined : false, currency, low_balance_threshold: low, enable_mobile_tender: mobile, service_rate: Math.max(0, Math.min(100, serviceRate)), commission_rate: Math.max(0, Math.min(100, commissionRate)), enable_waiter_tables: waiterTables, waiter_payment_mode: waiterPay, allow_waiter_payments: waiterPay !== "none", delivery_fee: Math.max(0, deliveryFee), retail_markup_percentage: markup, food_margin_percentage: foodMargin, food_margin_floor_percentage: Math.min(foodFloor, foodMargin) });
     setToast("Settings saved");
     setTimeout(() => setToast(""), 1800);
   };
@@ -214,6 +216,7 @@ function SettingsPage() {
     { key: "profile", label: "Store profile", icon: StoreIcon },
     { key: "receipts", label: "Receipts", icon: ReceiptText },
     { key: "tax", label: "Tax (VAT)", icon: Percent },
+    { key: "fiscal", label: "Fiscal machines", icon: Cpu },
     { key: "payments", label: "Payments", icon: Smartphone },
     { key: "customers", label: "Customers & wallets", icon: Users },
     { key: "delivery", label: "Online orders", icon: Bike },
@@ -334,7 +337,7 @@ function SettingsPage() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Row label="Store name"><Input value={name} onChange={(e) => setName(e.target.value)} className="h-11" /></Row>
                     <Row label="Business type">
-                      <Select value={businessType} onValueChange={(v) => { if (v) setBusinessType(v as BusinessType); }}>
+                      <Select value={businessType} onValueChange={(v) => { if (v) setBusinessType(v as BusinessType); /* the dropdown reports "" while the store is still loading */ }}>
                         <SelectTrigger aria-label="Business type" className="h-11"><span className="truncate">{BUSINESS_LABELS[businessType] ?? BUSINESS_LABELS[store?.business_type ?? "canteen"]}</span></SelectTrigger>
                         <SelectContent>{BUSINESS_GROUPS.map((g) => <SelectGroup key={g.label}><SelectLabel>{g.label}</SelectLabel>{g.types.map((t) => <SelectItem key={t} value={t}>{BUSINESS_LABELS[t]}</SelectItem>)}</SelectGroup>)}</SelectContent>
                       </Select>
@@ -361,6 +364,7 @@ function SettingsPage() {
                       ))}
                     </div>
                   </Row>
+                  <ToggleRow id="auto-print-receipt" title="Open the print window after each payment" hint="Off: the till takes the payment and stays on the sale screen; no window opens. The receipt waits under Last receipt, where Reprint prints it when a customer asks. Use this when the fiscal machine (EFD) prints the receipt." checked={autoPrint} onChange={setAutoPrint} />
                   <p className="text-xs text-muted-foreground">TIN, VRN and VAT on receipts are set in <button type="button" className="underline font-semibold" onClick={() => openGroup("tax")}>Tax</button>.</p>
                   <Row label="Receipt email (optional)"><Input type="email" value={receiptEmail} onChange={(e) => setReceiptEmail(e.target.value)} className="h-11" /></Row>
                   <Row label="Business logo on receipt">
@@ -464,6 +468,10 @@ function SettingsPage() {
                 </Section>
                 <SaveBar />
               </form>
+            )}
+
+            {group === "fiscal" && store && (
+              <div className="[&>section]:max-w-none"><FiscalDevicesCard key={store.id} store={store} /></div>
             )}
 
             {group === "pricing" && (

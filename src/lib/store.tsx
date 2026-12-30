@@ -12,7 +12,7 @@ import { buildReturn, type ReturnLine } from "./returns";
 import { storeFeatures } from "./store-modules";
 import { createMemo, type BranchData } from "./store-finance";
 import { saleTax, orderTaxFields, validTaxCode, type TaxCode, type TaxSettings } from "./vat";
-import { riderCash, outstanding as orderOutstanding, type RiderHandover, type OnlinePayment, type GeoPoint } from "./delivery";
+import { riderCash, riderDebt, planHandover, outstanding as orderOutstanding, onlineCollectionBlock, isOpenReceivable, canAssignRider, failAttempt, type DeliveryAttempt, type RiderHandover, type OnlinePayment, type GeoPoint } from "./delivery";
 import { placeOnlineOrderFn, placeMenuOrderFn, confirmCustomQuoteFn } from "./online-order.functions";
 import { secretMatches } from "@/lib/secret-hash";
 import { liveWallet, canonicalWallet, loyaltyReward } from "./wallet-balances";
@@ -131,6 +131,8 @@ export type Store = {
   grn_vat_inclusive?: boolean;
   /** Thermal paper width: 80mm desktop (default) or 58mm handheld/Bluetooth. */
   receipt_paper?: "80" | "58";
+  /** false = the till does not open the print window after a payment (the receipt stays under "Last receipt" for Reprint). Unset = opens it, as before. */
+  auto_print_receipt?: boolean;
   admin_email?: string; // billing/admin contact — must be unique across stores
   currency: string;
 
@@ -173,6 +175,18 @@ export type Store = {
   delivery_max_km?: number;
   pod_limit?: number;
   delivery_min_order?: number;
+  /** Rider cash desk: most cash one rider may hold (0 = no limit) and hours he may keep it (default 12). */
+  rider_cash_limit?: number;
+  rider_cash_hours?: number;
+  /** Minutes an online order may stay on the road before the counter is warned (default 60). */
+  road_alert_min?: number;
+  road_alert_mode?: "fixed" | "distance";
+  road_alert_base_min?: number;
+  road_alert_per_km?: number;
+  /** Riders' phones share their position while an order is on the road; counter and customers see it (default off). */
+  live_tracking?: boolean;
+  /** Optional paid map provider: https address with {z}, {x} and {y}. Empty = free OpenStreetMap tiles. */
+  map_tile_url?: string;
   enable_mobile_tender: boolean;
   created_at: number;
   subscription: Subscription;
@@ -481,6 +495,8 @@ export type Order = {
   out_at?: number;
   delivered_at?: number;
   cancel_reason?: string;
+  /** Times the rider could not hand this order over (delivery.ts failAttempt). */
+  delivery_attempts?: DeliveryAttempt[];
 };
 
 /** A saved, unpaid bill (open tab) a waiter keeps adding to until the cashier takes payment. */
@@ -933,8 +949,13 @@ type Ctx = {
   assignRider: (id: string, riderId: string | null) => Ok | Fail;
   riderPickUp: (id: string) => Ok | Fail;
   completeDelivery: (id: string, pay?: { tender: "cash" | "mobile"; reference?: string }) => Ok | Fail;
+  /** The rider (or the counter) could not hand the order over: it goes back to the counter, with the reason kept. */
+  failDelivery: (id: string, reason: string, note?: string) => Ok | Fail;
   cancelOnlineOrder: (id: string, reason: string) => Ok | Fail;
-  receiveRiderCash: (riderId: string, riderPin: string) => { ok: true; amount: number } | Fail;
+  /** Counts a rider's cash into the drawer. `counted` defaults to everything he holds; less leaves a debt on him, more pays his old debt. */
+  receiveRiderCash: (riderId: string, riderPin: string, opts?: { counted?: number; reason?: string }) => { ok: true; amount: number; short: number; paid_debt: number; handover_id: string } | Fail;
+  /** A supervisor or the owner clears (part of) a rider's debt as a loss. */
+  writeOffRiderDebt: (riderId: string, amount: number, reason: string) => Ok | Fail;
   decideGrnPrice: (grnId: string, requestId: string, approve: boolean) => { ok: boolean; reason?: string };
   quickAddProduct: (p: { name: string; price: number; image?: string; barcode?: string; department?: string; category?: string; unit?: TradeUnit; pack_unit?: TradeUnit; pack_size?: number }) => Product | null;
   recordPurchaseVoucher: (input: { supplier: string; vendor_id?: string; on_credit?: boolean; terms_days?: number; payment_method: PaymentMethod; invoice_no?: string; lines: { item_id: string; qty: number; total_cost: number; new_price?: number }[] }) => { voucher_id: string; total: number; count: number } | null;
@@ -1888,11 +1909,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         .map((o) => ({ ...o, outstanding: Math.max(0, o.total_amount - (o.amount_paid ?? 0)) }))),
       openBills: branchMemo(k("tabs"), [openBills], () => openBills.filter((b) => b.store_id === storeId && b.status === "open")),
       payLater: branchMemo(k("paylater"), [payLaterRequests], () => payLaterRequests.filter((r) => r.store_id === storeId)),
+      riderHandovers: branchMemo(k("riders"), [riderHandovers], () => riderHandovers.filter((h) => h.store_id === storeId)),
     };
     // Same object while nothing in it changed, so results cached on it stay valid.
     return branchMemo(k("obj"), Object.values(out), () => out);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, staffDebtPayments, profiles, openBills, payLaterRequests]);
+  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, staffDebtPayments, profiles, openBills, payLaterRequests, riderHandovers]);
 
   const value: Ctx = useMemo(() => ({
     currentUser, sessionReady, profiles: scopedProfiles.map((p) => p.role === "customer" ? { ...p, wallet_balance: walletFor(p, currentStoreId) } : p), allProfiles: profiles, products: scopedProducts, archivedProducts,
@@ -3059,10 +3081,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const o = scopedOrders.find((x) => x.id === id);
       if (!o || o.channel !== "online" || o.delivery_type !== "delivery" || o.reversed || o.status === "completed") return { ok: false, reason: "Order not found" };
       if (o.out_at) return { ok: false, reason: "The rider already left with this order" };
+      if (riderId && !canAssignRider(o)) return { ok: false, reason: o.status === "new" ? "Accept the order first" : "This order is not ready for a rider yet" };
       const rider = riderId ? profiles.find((p) => p.id === riderId && p.role === "staff" && !p.disabled) : null;
       if (riderId && !rider) return { ok: false, reason: "Choose a rider" };
+      if ((rider?.id ?? null) === (o.rider_id ?? null)) return { ok: true };
       const now = Date.now();
       setOrders((prev) => prev.map((x) => x.id === id ? { ...x, rider_id: rider?.id, rider_name: rider?.full_name, assigned_at: rider ? now : undefined, updated_at: now } : x));
+      // The old rider is told the delivery moved, the new one that it is theirs.
+      if (o.rider_id && o.rider_id !== rider?.id) pushNotification({ store_id: o.store_id, user_id: o.rider_id, kind: "order", title: "Delivery moved", body: `${o.receipt_no ?? o.id} is now with ${rider?.full_name ?? "the counter"}. You do not need to deliver it.` });
       if (rider) pushNotification({ store_id: o.store_id, user_id: rider.id, kind: "order", title: "New delivery 🛵", body: `${o.receipt_no ?? o.id} · ${o.customer_name} · ${o.delivery_address ?? ""}` });
       return { ok: true };
     },
@@ -3111,6 +3137,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (o.customer_id !== "guest") pushNotification({ store_id: o.store_id, user_id: o.customer_id, kind: "order", title: o.delivery_type === "delivery" ? "Delivered ✅" : "Collected ✅", body: `${o.receipt_no ?? o.id} — thank you for shopping with us!` });
       return { ok: true };
     },
+    failDelivery(id, reason, note) {
+      if (!currentUser) return { ok: false, reason: "Sign in again" };
+      const o = scopedOrders.find((x) => x.id === id);
+      if (!o || o.channel !== "online" || o.reversed) return { ok: false, reason: "Order not found" };
+      const isRider = can("delivery.ride") && o.rider_id === currentUser.id;
+      if (!(isRider || can("delivery.manage"))) return { ok: false, reason: "This delivery is assigned to another rider" };
+      if (o.status === "completed") return { ok: false, reason: "Already delivered" };
+      if (o.delivery_type !== "delivery" || !o.out_at) return { ok: false, reason: "This order is not on the road" };
+      if (!reason.trim()) return { ok: false, reason: "Choose why it could not be delivered" };
+      const now = Date.now();
+      setOrders((prev) => prev.map((x) => x.id === id ? { ...failAttempt(x, { now, by_name: currentUser.full_name, reason: reason.trim(), note }), updated_at: now } : x));
+      // Counter staff are told so the order is not forgotten on the road.
+      for (const m of profiles) {
+        if (m.role !== "staff" || m.disabled || m.id === currentUser.id) continue;
+        const r = roleAt(m, o.store_id);
+        if (r !== "cashier" && r !== "supervisor" && r !== "owner") continue;
+        pushNotification({ store_id: o.store_id, user_id: m.id, kind: "order", title: "Delivery not completed", body: `${o.receipt_no ?? o.id} · ${o.customer_name}: ${reason.trim()}. It is back on the Packed list.` });
+      }
+      return { ok: true };
+    },
     cancelOnlineOrder(id, reason) {
       if (!currentUser || !can("delivery.manage")) return { ok: false, reason: "Only counter staff can cancel online orders" };
       const o = scopedOrders.find((x) => x.id === id);
@@ -3135,18 +3181,67 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (o.customer_id !== "guest") pushNotification({ store_id: o.store_id, user_id: o.customer_id, kind: "order", title: "Order cancelled", body: `${o.receipt_no ?? o.id}: ${reason.trim()}` });
       return { ok: true };
     },
-    receiveRiderCash(riderId, riderPin) {
+    receiveRiderCash(riderId, riderPin, opts) {
       if (!currentUser || !currentStoreId || !can("delivery.manage")) return { ok: false, reason: "Only a cashier, supervisor or owner can receive rider cash" };
       const rider = profiles.find((p) => p.id === riderId && p.role === "staff" && !p.disabled);
       if (!rider) return { ok: false, reason: "Rider not found" };
       if (rider.id === currentUser.id) return { ok: false, reason: "Another staff member must receive your cash" };
-      if (!secretMatches(rider.staff_pin, riderPin, rider.id, "staff_pin")) return { ok: false, reason: "Wrong rider PIN" };
-      const open = riderCash(scopedOrders, riderHandovers.filter((h) => h.store_id === currentStoreId), riderId);
-      if (open.total <= 0) return { ok: false, reason: "This rider holds no cash" };
       const role = currentUser.memberships?.find((m) => m.store_id === currentStoreId)?.staff_role ?? currentUser.staff_role;
-      setRiderHandovers((prev) => [{ id: uid("rh"), store_id: currentStoreId, rider_id: rider.id, rider_name: rider.full_name, amount: open.total, payment_ids: open.open.map((p) => p.payment_id), received_by_id: currentUser.id, received_by_name: currentUser.full_name, received_by_role: role, shift_id: activeShift?.cashier_id === currentUser.id ? activeShift.id : undefined, created_at: Date.now() }, ...prev]);
-      adjustCash((c) => c + open.total);
-      return { ok: true, amount: open.total };
+      // A cashier's count goes into a drawer, and the drawer is counted at shift close, so the shift must be open.
+      if (role === "cashier" && !activeShift) return { ok: false, reason: "Open your shift first, so this cash is counted in your drawer" };
+      if (!secretMatches(rider.staff_pin, riderPin, rider.id, "staff_pin")) return { ok: false, reason: "Wrong rider PIN" };
+      const mine = riderHandovers.filter((h) => h.store_id === currentStoreId);
+      const open = riderCash(scopedOrders, mine, riderId);
+      const debt = riderDebt(mine, riderId);
+      const plan = planHandover({ expected: open.total, debt, counted: opts?.counted ?? open.total });
+      if (!plan.ok) return { ok: false, reason: plan.reason };
+      const why = (opts?.reason ?? "").trim();
+      if (plan.short > 0 && !why) return { ok: false, reason: "Write why the cash is short" };
+      const id = uid("rh");
+      const now = Date.now();
+      setRiderHandovers((prev) => [{
+        id, store_id: currentStoreId, rider_id: rider.id, rider_name: rider.full_name, amount: plan.counted, payment_ids: open.open.map((p) => p.payment_id),
+        received_by_id: currentUser.id, received_by_name: currentUser.full_name, received_by_role: role,
+        shift_id: activeShift?.cashier_id === currentUser.id ? activeShift.id : undefined, created_at: now,
+        expected: plan.expected, ...(plan.short > 0 ? { short: plan.short } : {}), ...(plan.paid_debt > 0 ? { paid_debt: plan.paid_debt } : {}), ...(why ? { reason: why } : {}),
+      }, ...prev]);
+      if (plan.counted > 0) adjustCash((c) => c + plan.counted);
+      pushNotification({ store_id: currentStoreId, user_id: rider.id, kind: "order", title: plan.short > 0 ? "Cash handover: short" : "Cash handover received", body: plan.short > 0 ? `${currentUser.full_name} counted ${formatTZS(plan.counted)}. ${formatTZS(plan.short)} is short and stays on your account.` : `${currentUser.full_name} received ${formatTZS(plan.counted)} from you.` });
+      if (plan.short > 0) {
+        for (const m of profiles) {
+          if (m.role !== "staff" || m.disabled || m.id === currentUser.id) continue;
+          const r = roleAt(m, currentStoreId);
+          if (r !== "supervisor" && r !== "owner") continue;
+          pushNotification({ store_id: currentStoreId, user_id: m.id, kind: "order", title: "Rider cash is short", body: `${rider.full_name} handed in ${formatTZS(plan.counted)} of ${formatTZS(plan.expected)}. ${formatTZS(plan.short)} is now his debt: ${why}.` });
+        }
+      }
+      return { ok: true, amount: plan.counted, short: plan.short, paid_debt: plan.paid_debt, handover_id: id };
+    },
+    writeOffRiderDebt(riderId, amount, reason) {
+      if (!currentUser || !currentStoreId || !can("finance.edit")) return { ok: false, reason: "Only a supervisor or the owner can clear a rider's debt" };
+      const mine = riderHandovers.filter((h) => h.store_id === currentStoreId);
+      const rider = profiles.find((p) => p.id === riderId && p.role === "staff");
+      const name = rider?.full_name ?? mine.find((h) => h.rider_id === riderId)?.rider_name ?? "Rider";
+      if (riderId === currentUser.id) return { ok: false, reason: "Another person must clear your debt" };
+      const owed = riderDebt(mine, riderId);
+      const sum = Math.round(amount);
+      if (owed <= 0) return { ok: false, reason: "This rider owes nothing" };
+      if (!Number.isFinite(sum) || sum <= 0) return { ok: false, reason: "Type the amount to clear" };
+      if (sum > owed) return { ok: false, reason: `He owes ${formatTZS(owed)}, not more` };
+      if (!reason.trim()) return { ok: false, reason: "Write the reason" };
+      const role = currentUser.memberships?.find((m) => m.store_id === currentStoreId)?.staff_role ?? currentUser.staff_role;
+      const now = Date.now();
+      setRiderHandovers((prev) => [{
+        id: uid("rh"), store_id: currentStoreId, rider_id: riderId, rider_name: name, amount: 0, payment_ids: [], written_off: sum, reason: reason.trim(),
+        received_by_id: currentUser.id, received_by_name: currentUser.full_name, received_by_role: role, created_at: now,
+      }, ...prev]);
+      // Same as an unpaid bill written off: a loss in Other expenses; no cash moves.
+      setExpenses((prev) => [{
+        id: `EX-${now}`, store_id: currentStoreId, date: now, category: "Other", amount: sum,
+        description: `Rider shortage written off · ${name} · ${reason.trim()}`, payment_method: "cash",
+      }, ...prev]);
+      if (rider) pushNotification({ store_id: currentStoreId, user_id: rider.id, kind: "order", title: "Debt cleared", body: `${currentUser.full_name} cleared ${formatTZS(sum)} of your cash shortage.` });
+      return { ok: true };
     },
     returnGoodsToSupplier(grnId, wanted, reason, approver_id, pin) {
       const g = goodsReceipts.find((x) => x.id === grnId && x.store_id === currentStoreId);
@@ -3899,6 +3994,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!order) return { ok: false, reason: "Order not found" };
       if (order.closed_out) return { ok: false, reason: "This order was closed out" };
       if (order.payment_status === "paid") return { ok: false, reason: "Already settled in full" };
+      const held = onlineCollectionBlock(order);
+      if (held) return { ok: false, reason: held };
       if (order.room_stay_id && hotelStays.some((x) => x.id === order.room_stay_id && x.status === "checked_in")) return { ok: false, reason: "Collect this through the guest's room bill" };
       if (tender === "mobile" && !reference?.trim()) return { ok: false, reason: "Mobile payment reference required" };
       const already = order.amount_paid ?? 0;
@@ -3941,6 +4038,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const order = orders.find((o) => o.id === orderId && o.store_id === currentStoreId);
       if (!order) return { ok: false, reason: "Order not found" };
       if (order.payment_status === "paid" || order.closed_out) return { ok: false, reason: "Nothing outstanding" };
+      const held = onlineCollectionBlock(order);
+      if (held) return { ok: false, reason: `${held}. To stop an online order, cancel it there.` };
       if (!reason.trim()) return { ok: false, reason: "Give a reason for the write-off" };
       const outstanding = Math.max(0, order.total_amount - (order.amount_paid ?? 0));
       setOrders((prev) => prev.map((o) => o.id === orderId
@@ -4141,17 +4240,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const rows = scopedOrders.flatMap((o) => (o.payments ?? []).map((pmt) => ({
         order_id: o.id, customer: o.customer_name, at: pmt.created_at, amount: pmt.amount,
         tender: pmt.tender, reference: pmt.reference, receipt_no: pmt.receipt_no, by: pmt.by_name,
-      }))).filter((r) => new Date(r.at).toISOString().slice(0, 7) === month)
+      }))).filter((r) => Number.isFinite(new Date(r.at).getTime()) && new Date(r.at).toISOString().slice(0, 7) === month)
         .sort((a, b) => b.at - a.at);
       const total = rows.reduce((n, r) => n + r.amount, 0);
       const cash = rows.filter((r) => r.tender === "cash").reduce((n, r) => n + r.amount, 0);
       const outstanding = scopedOrders
-        .filter((o) => o.payment_status === "unpaid" && !o.closed_out && !o.is_reversal)
+        .filter(isOpenReceivable)
         .reduce((n, o) => n + Math.max(0, o.total_amount - (o.amount_paid ?? 0)), 0);
       return { month, rows, total, cash, mobile: total - cash, outstanding };
     },
     receivables: scopedOrders
-      .filter((o) => o.payment_status === "unpaid" && !o.closed_out && !o.is_reversal)
+      .filter(isOpenReceivable)
       .map((o) => ({ ...o, outstanding: Math.max(0, o.total_amount - (o.amount_paid ?? 0)) })),
 
     menuAudits: scopedAudits,

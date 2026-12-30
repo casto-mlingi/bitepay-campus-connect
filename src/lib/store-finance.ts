@@ -12,6 +12,7 @@
 import { stockLosses, debtCosts, debtMoves } from "./staff-books";
 import type { StaffDebtPayment } from "./staff-debts";
 import { buildLedger, type LedgerEntry } from "./accounting";
+import { riderBooks, type RiderHandover } from "./delivery";
 import { hospitalityCosting } from "./hospitality-costing";
 import { isRetail } from "./business-rules";
 import { storeFeatures } from "./store-modules";
@@ -51,6 +52,8 @@ export type BranchData = {
   receivableOrders: (Order & { outstanding: number })[];
   openBills: OpenBill[];
   payLater: PayLaterRequest[];
+  /** Rider cash handovers, shortages and write-offs of this store (delivery.ts). */
+  riderHandovers?: RiderHandover[];
 };
 
 type Dated = { id: string; date: number; amount: number };
@@ -102,7 +105,9 @@ export type StoreBooks = ReturnType<typeof storeBooks>;
 
 /** The store's double-entry ledger, built exactly as the Journal and Books build it. */
 export function storeLedger(d: BranchData, b: StoreBooks): LedgerEntry[] {
+  const riders = riderBooks(d.orders, d.riderHandovers ?? []);
   return buildLedger({
+    riderHeld: riders.held, riderDebt: riders.debt,
     orders: d.orders, purchases: d.purchases, vendorPayments: d.vendorPayments, expenses: d.expenses,
     cogs: b.cogs, debtMoves: debtMoves(d.shifts, d.staffDebtPayments ?? []), costEntries: b.costEntries, wasteEntries: b.wasteEntries, cash: d.cash, bank: d.bank,
     walletLiabilities: b.walletLiabilities, inventoryValue: b.totalInventoryValue, walletReceivables: b.walletReceivables,

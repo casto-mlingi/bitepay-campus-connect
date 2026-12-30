@@ -3,9 +3,9 @@ import { StaffGrid } from "@/components/staff-grid";
 import { StaffFields, type StaffExtras } from "@/components/staff-fields";
 import { StaffCard } from "@/components/staff-card";
 import { SalaryPanel } from "@/components/salary-panel";
-import { rolesFor } from "@/lib/store-modules";
+import { rolesFor, storeFeatures } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
-import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, Pencil, ConciergeBell, Activity, Bike } from "lucide-react";
+import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, Pencil, ConciergeBell, Activity, Bike, MapPin } from "lucide-react";
 import { useStore, type Profile, type StaffRole, type AddStaffInput } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { AccessDenied } from "@/components/access-denied";
@@ -16,6 +16,7 @@ import { requiresStaffPin } from "@/lib/staff-rules";
 import { Label } from "@/components/ui/label";
 import { formatTZS } from "@/lib/store";
 import { staffDebtBalances } from "@/lib/staff-debts";
+import { RiderTrackingDialog, TrackerBadge, useTrackerStatus } from "@/components/rider-tracking";
 
 export const Route = createFileRoute("/team")({
   component: TeamPage,
@@ -30,13 +31,16 @@ export const Route = createFileRoute("/team")({
 });
 
 function TeamPage() {
-  const { currentUser, sessionReady, profiles, can, addStaff, updateStaff, disableStaff, resetStaffCredential } = useStore();
+  const { currentUser, sessionReady, profiles, can, addStaff, updateStaff, disableStaff, resetStaffCredential, store } = useStore();
   const navigate = useNavigate();
   const [showAdd, setShowAdd] = useState(false);
   const [edit, setEdit] = useState<Profile | null>(null);
   const [card, setCard] = useState("");
   const [reset, setReset] = useState<{ p: Profile; kind: "password" | "pin" } | null>(null);
   const [toast, setToast] = useState("");
+  const [trackFor, setTrackFor] = useState<Profile | null>(null);
+  const canTrack = can("team.manage_cashier") && !!store && storeFeatures(store).onlineOrders;
+  const trackers = useTrackerStatus(store?.id ?? "", canTrack);
 
   useEffect(() => {
     if (sessionReady && !currentUser) navigate({ to: "/" });
@@ -61,8 +65,9 @@ function TeamPage() {
         <Button onClick={() => setShowAdd(true)} className="rounded-xl"><UserPlus className="w-4 h-4 mr-2" /> Add member</Button>
       </div>
 
-      <StaffGrid staff={staff} onOpen={setCard} actions={(p) => <>
+      <StaffGrid staff={staff} onOpen={setCard} badges={(p) => canTrack && p.staff_role === "delivery" && !p.disabled ? <TrackerBadge status={trackers.rows.get(p.id)} now={Date.now()} /> : null} actions={(p) => <>
               <button title="Performance & commission" onClick={() => navigate({ to: "/my-performance", search: { id: p.id, period: "month" } })} className="p-2 rounded-lg hover:bg-muted text-primary"><Activity className="w-4 h-4" /></button>
+              {canTrack && p.staff_role === "delivery" && !p.disabled && <button title="Phone tracking" aria-label={`Phone tracking for ${p.full_name}`} onClick={() => setTrackFor(p)} className="p-2 rounded-lg hover:bg-muted text-primary"><MapPin className="w-4 h-4" /></button>}
               <button title="Edit" onClick={() => setEdit(p)} className="p-2 rounded-lg hover:bg-muted"><Pencil className="w-4 h-4" /></button>
               <button title="Reset password" onClick={() => setReset({ p, kind: "password" })} className="p-2 rounded-lg hover:bg-muted"><KeyRound className="w-4 h-4" /></button>
               {requiresStaffPin(p.staff_role ?? "cashier") && <Button size="icon" variant="ghost" title="Reset PIN" onClick={() => setReset({ p, kind: "pin" })}>PIN</Button>}
@@ -85,6 +90,8 @@ function TeamPage() {
       {edit && <EditStaffModal p={edit} onClose={() => setEdit(null)} onSubmit={(patch) => {
         const r = updateStaff(edit.id, patch); flash(r.ok ? "Updated" : r.reason); if (r.ok) setEdit(null);
       }} canManageAll={canManageAll} />}
+
+      {trackFor && store && <RiderTrackingDialog store={store} rider={trackFor} onClose={() => { setTrackFor(null); void trackers.reload(); }} />}
 
       {reset && <ResetModal p={reset.p} kind={reset.kind} onClose={() => setReset(null)} onSubmit={(v) => {
         const r = resetStaffCredential(reset.p.id, reset.kind, v); flash(r.ok ? `${reset.kind === "pin" ? "PIN" : "Password"} reset` : r.reason); if (r.ok) setReset(null);

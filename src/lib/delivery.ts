@@ -27,6 +27,18 @@ export type DeliveryStore = {
   delivery_min_order?: number;
   /** Legacy flat fee (restaurants), used only when the store has no pin. */
   delivery_fee?: number;
+  /** Most cash one rider may hold before the desk flags it. 0 / unset = no limit. */
+  rider_cash_limit?: number;
+  /** Hours a rider may keep cash before the desk flags it. Unset = 12. */
+  rider_cash_hours?: number;
+  /** Minutes an order may stay "on the way" before the counter is warned. Unset = 60. */
+  road_alert_min?: number;
+  /** "fixed" = the same minutes for every order (road_alert_min); "distance" = base minutes + minutes per km of that order. Unset = fixed. */
+  road_alert_mode?: "fixed" | "distance";
+  /** Distance mode: minutes allowed whatever the distance (leaving the store, parking, handing over). Default 15. */
+  road_alert_base_min?: number;
+  /** Distance mode: extra minutes allowed for every km of the order's delivery distance. Default 4. */
+  road_alert_per_km?: number;
 };
 
 export const DEFAULT_FREE_KM = 3;
@@ -105,10 +117,14 @@ export type DeliveryOrderLike = {
   amount_paid?: number;
   reversed?: boolean;
   is_reversal?: boolean;
+  delivery_km?: number;
   rider_id?: string;
+  rider_name?: string;
+  assigned_at?: number;
   out_at?: number;
   delivered_at?: number;
-  payments?: { id: string; amount: number; tender: "cash" | "mobile"; held_by?: string }[];
+  delivery_attempts?: DeliveryAttempt[];
+  payments?: { id: string; amount: number; tender: "cash" | "mobile"; held_by?: string; created_at?: number }[];
 };
 
 export type DeliveryStage = "awaiting_payment" | "new" | "packing" | "packed" | "on_the_way" | "done" | "cancelled";
@@ -136,13 +152,127 @@ export const STAGE_LABEL: Record<DeliveryStage, string> = {
 export const outstanding = (o: Pick<DeliveryOrderLike, "total_amount" | "amount_paid" | "payment_status">) =>
   o.payment_status === "paid" ? 0 : Math.max(0, Math.round(o.total_amount - (o.amount_paid ?? 0)));
 
+/* ---------- Dispatch rules: who may take the money, who may be assigned, failed deliveries ---------- */
+
+/**
+ * An online order is paid on the delivery board: the rider takes the money at the door (or the counter at pickup).
+ * The Sales desk must not take cash for it while it is still in the pipeline: the drawer would count money the rider is carrying.
+ * Returns the reason to show, or null when the Sales desk may handle the order.
+ */
+export function onlineCollectionBlock(o: Pick<DeliveryOrderLike, "channel" | "status" | "reversed" | "is_reversal">): string | null {
+  if (o.channel !== "online") return null;
+  if (o.reversed || o.is_reversal) return "This order was cancelled";
+  if (o.status !== "completed") return "Online orders are paid on the Online orders board: the rider takes the money when handing over the order";
+  return null;
+}
+
+/** Unpaid orders the Sales desk can collect on: never online orders (the delivery board owns them) and never cancelled ones. */
+export function isOpenReceivable(o: Pick<DeliveryOrderLike, "channel" | "payment_status" | "reversed" | "is_reversal"> & { closed_out?: boolean }): boolean {
+  return o.payment_status === "unpaid" && !o.closed_out && !o.is_reversal && !o.reversed && o.channel !== "online";
+}
+
+/** Online orders still to be collected on delivery, for the notice on the Sales desk. */
+export function onlineToCollect(orders: DeliveryOrderLike[]) {
+  const list = orders.filter((o) => o.channel === "online" && !o.reversed && !o.is_reversal && o.status !== "completed" && o.payment_method !== "lipa" && outstanding(o) > 0);
+  return { count: list.length, total: list.reduce((s, o) => s + outstanding(o), 0) };
+}
+
+/** A rider can be chosen once the counter accepted the order, until the rider leaves with it. */
+export function canAssignRider(o: DeliveryOrderLike): boolean {
+  if (o.channel !== "online" || o.delivery_type !== "delivery") return false;
+  const stage = deliveryStage(o);
+  return (stage === "packing" || stage === "packed") && !o.out_at;
+}
+
+export const FAIL_REASONS = ["Customer not reachable", "Customer refused the order", "Could not find the address", "Customer could not pay", "Other"] as const;
+export type DeliveryAttempt = { at: number; rider_id?: string; rider_name?: string; by_name: string; reason: string; note?: string };
+type AttemptFields = { out_at?: number; rider_id?: string; rider_name?: string; assigned_at?: number; delivery_attempts?: DeliveryAttempt[] };
+
+/**
+ * The rider could not hand the order over. It comes back to the counter as "Packed" with no rider, the attempt is kept in its history,
+ * and the counter either sends it again with a rider or cancels it (the stock returns and a paid order is refunded).
+ * Nothing was collected, so there is no cash to fix.
+ */
+export function failAttempt<T extends AttemptFields>(o: T, input: { now: number; by_name: string; reason: string; note?: string }): T {
+  const attempt: DeliveryAttempt = { at: input.now, rider_id: o.rider_id, rider_name: o.rider_name, by_name: input.by_name, reason: input.reason, ...(input.note?.trim() ? { note: input.note.trim() } : {}) };
+  return { ...o, out_at: undefined, rider_id: undefined, rider_name: undefined, assigned_at: undefined, delivery_attempts: [...(o.delivery_attempts ?? []), attempt] };
+}
+
+/** Minutes after which an order still "on the way" is flagged to the counter, when the owner has not chosen. */
+export const LONG_ON_ROAD_MIN = 60;
+export const ROAD_ALERT_RANGE = { min: 5, max: 1440 } as const;
+
+/** The store's "too long on the road" limit in minutes: its own setting when valid, otherwise 60. */
+export function roadAlertMin(store: { road_alert_min?: number } | null | undefined): number {
+  const n = Math.round(Number(store?.road_alert_min));
+  return Number.isFinite(n) && n >= ROAD_ALERT_RANGE.min && n <= ROAD_ALERT_RANGE.max ? n : LONG_ON_ROAD_MIN;
+}
+
+export const DEFAULT_ROAD_BASE_MIN = 15;
+export const DEFAULT_ROAD_PER_KM = 4;
+export const ROAD_BASE_RANGE = { min: 0, max: 240 } as const;
+export const ROAD_PER_KM_RANGE = { min: 0, max: 30 } as const;
+
+/** How long an order may be on the road: the same for all orders, or growing with its distance. */
+export type RoadRule = { mode: "fixed" | "distance"; fixed: number; base: number; perKm: number };
+
+const inRange = (n: number, r: { min: number; max: number }) => Number.isFinite(n) && n >= r.min && n <= r.max;
+
+export function roadRule(store: Pick<DeliveryStore, "road_alert_min" | "road_alert_mode" | "road_alert_base_min" | "road_alert_per_km"> | null | undefined): RoadRule {
+  const base = Math.round(Number(store?.road_alert_base_min));
+  const perKm = Number(store?.road_alert_per_km);
+  return {
+    mode: store?.road_alert_mode === "distance" ? "distance" : "fixed",
+    fixed: roadAlertMin(store),
+    base: inRange(base, ROAD_BASE_RANGE) ? base : DEFAULT_ROAD_BASE_MIN,
+    perKm: inRange(perKm, ROAD_PER_KM_RANGE) ? Math.round(perKm * 10) / 10 : DEFAULT_ROAD_PER_KM,
+  };
+}
+
+/** Minutes this order may stay on the road before the counter is warned. An order with no known distance uses the fixed minutes. */
+export function roadLimitMin(o: { delivery_km?: number }, rule: RoadRule): number {
+  const km = o.delivery_km;
+  if (rule.mode !== "distance" || km == null || !(km >= 0)) return rule.fixed;
+  const m = Math.round(rule.base + rule.perKm * km);
+  return Math.min(ROAD_ALERT_RANGE.max, Math.max(ROAD_ALERT_RANGE.min, m));
+}
+
+/** The counter's one-line view of what is out right now, in total and per rider. */
+export function onTheRoad(orders: DeliveryOrderLike[], now: number, limit: number | ((o: DeliveryOrderLike) => number) = LONG_ON_ROAD_MIN) {
+  const limitOf = typeof limit === "function" ? limit : () => limit;
+  const out = orders.filter((o) => deliveryStage(o) === "on_the_way");
+  const mins = (o: DeliveryOrderLike) => Math.max(0, Math.round((now - (o.out_at ?? now)) / 60000));
+  const riders = new Map<string, { rider_id: string; name: string; count: number; toCollect: number }>();
+  for (const o of out) {
+    const k = o.rider_id ?? "none";
+    const r = riders.get(k) ?? { rider_id: k, name: o.rider_name ?? "Rider", count: 0, toCollect: 0 };
+    r.count += 1; r.toCollect += outstanding(o);
+    riders.set(k, r);
+  }
+  return {
+    count: out.length,
+    toCollect: out.reduce((s, o) => s + outstanding(o), 0),
+    longest: out.reduce((m, o) => Math.max(m, mins(o)), 0),
+    long: out.filter((o) => mins(o) >= limitOf(o)).length,
+    riders: [...riders.values()].sort((a, b) => b.count - a.count),
+  };
+}
+
 /* ---------- Rider cash ---------- */
 
+/**
+ * One row per thing that happened to a rider's cash, kept append-only so offline copies merge without losing any:
+ *  - a handover: the cashier counted `amount` (it went into the drawer). `expected` is what the rider held;
+ *    `short` is the part that did NOT arrive (it becomes the rider's debt); `paid_debt` is earlier debt paid back.
+ *  - a write-off (`written_off` > 0, amount 0): a supervisor or the owner cleared part of the debt as a loss.
+ * Rows from before this feature have none of the extra fields and mean "everything held was handed over".
+ */
 export type RiderHandover = {
   id: string;
   store_id: string;
   rider_id: string;
   rider_name: string;
+  /** Cash counted and put into the drawer. */
   amount: number;
   /** Cash payments (OrderPayment ids) this handover settles. */
   payment_ids: string[];
@@ -151,23 +281,137 @@ export type RiderHandover = {
   received_by_role?: string;
   shift_id?: string;
   created_at: number;
+  /** Cash the rider was holding for payment_ids. Missing on old rows = amount. */
+  expected?: number;
+  /** Shortage added to the rider's debt: expected − counted. */
+  short?: number;
+  /** Earlier debt the rider paid back in this handover. */
+  paid_debt?: number;
+  /** Debt cleared as a loss by a supervisor or the owner. */
+  written_off?: number;
+  /** Why it was short, or why the debt was written off. */
+  reason?: string;
 };
 
+type HandoverKey = Pick<RiderHandover, "rider_id" | "payment_ids">;
+type HandoverMoney = Pick<RiderHandover, "rider_id" | "short" | "paid_debt" | "written_off">;
+
 /** Cash a rider collected on delivery and has not yet handed over. Mobile money goes straight to the store. */
-export function riderCash(orders: DeliveryOrderLike[], handovers: Pick<RiderHandover, "rider_id" | "payment_ids">[], riderId: string) {
+export function riderCash(orders: DeliveryOrderLike[], handovers: HandoverKey[], riderId: string) {
   const settled = new Set(handovers.filter((h) => h.rider_id === riderId).flatMap((h) => h.payment_ids));
-  const open: { order_id: string; payment_id: string; amount: number }[] = [];
+  const open: { order_id: string; payment_id: string; amount: number; at: number }[] = [];
   for (const o of orders) for (const p of o.payments ?? []) {
-    if (p.held_by === riderId && p.tender === "cash" && !settled.has(p.id)) open.push({ order_id: o.id, payment_id: p.id, amount: Math.round(p.amount) });
+    if (p.held_by === riderId && p.tender === "cash" && !settled.has(p.id)) open.push({ order_id: o.id, payment_id: p.id, amount: Math.round(p.amount), at: p.created_at ?? o.delivered_at ?? 0 });
   }
   return { total: open.reduce((s, p) => s + p.amount, 0), open };
 }
 
-/** Every rider holding cash, for the handover panel. */
-export function ridersHoldingCash(orders: DeliveryOrderLike[], handovers: Pick<RiderHandover, "rider_id" | "payment_ids">[]) {
+/** Every rider holding cash. */
+export function ridersHoldingCash(orders: DeliveryOrderLike[], handovers: HandoverKey[]) {
   const ids = new Set<string>();
   for (const o of orders) for (const p of o.payments ?? []) if (p.held_by && p.tender === "cash") ids.add(p.held_by);
   return [...ids].map((id) => ({ rider_id: id, ...riderCash(orders, handovers, id) })).filter((r) => r.total > 0);
+}
+
+/** What a rider still owes from earlier shortages: shortages − paid back − written off. Never below zero. */
+export function riderDebt(handovers: HandoverMoney[], riderId: string): number {
+  let d = 0;
+  for (const h of handovers) if (h.rider_id === riderId) d += (h.short ?? 0) - (h.paid_debt ?? 0) - (h.written_off ?? 0);
+  return Math.max(0, Math.round(d));
+}
+
+/** Hours a rider may keep cash before the desk flags it, when the owner has not chosen. */
+export const DEFAULT_RIDER_CASH_HOURS = 12;
+
+export type HandoverPlan =
+  | { ok: false; reason: string }
+  | { ok: true; counted: number; expected: number; debt: number; short: number; paid_debt: number; kind: "exact" | "short" | "payback"; message: string };
+
+/**
+ * What a count means. `expected` is the cash the rider holds for deliveries, `debt` what he still owes from before.
+ * Counting less than expected leaves the difference as his debt; counting more pays his debt down (never above it).
+ */
+export function planHandover(input: { expected: number; debt: number; counted: number }): HandoverPlan {
+  const expected = Math.max(0, Math.round(input.expected));
+  const debt = Math.max(0, Math.round(input.debt));
+  const counted = Math.round(input.counted);
+  if (!Number.isFinite(counted) || counted < 0) return { ok: false, reason: "Type the cash you counted" };
+  if (expected + debt <= 0) return { ok: false, reason: "This rider holds no cash and owes nothing" };
+  if (counted > expected + debt) return { ok: false, reason: `That is more than the rider holds and owes (${fmt(expected + debt)})` };
+  if (counted < expected) {
+    const short = expected - counted;
+    return { ok: true, counted, expected, debt, short, paid_debt: 0, kind: "short", message: `Short by ${fmt(short)}. It stays as a debt on the rider until the owner clears it.` };
+  }
+  const paid = counted - expected;
+  if (paid > 0) return { ok: true, counted, expected, debt, short: 0, paid_debt: paid, kind: "payback", message: expected > 0 ? `All received, plus ${fmt(paid)} toward his earlier debt.` : `${fmt(paid)} paid toward his earlier debt.` };
+  return { ok: true, counted, expected, debt, short: 0, paid_debt: 0, kind: "exact", message: "All received." };
+}
+
+const fmt = (n: number) => `TZS ${Math.round(n).toLocaleString("en-US")}`;
+
+export type RiderAccount = {
+  rider_id: string;
+  /** Cash he holds for deliveries. */
+  held: number;
+  /** Deliveries behind that cash. */
+  open: { order_id: string; payment_id: string; amount: number; at: number }[];
+  /** Earlier shortages he still owes. */
+  debt: number;
+  /** Time the oldest cash he holds was collected (0 when unknown). */
+  oldest_at: number;
+  /** Holding cash for longer than the allowed hours. */
+  overdue: boolean;
+  /** Holding more than the cash limit. */
+  over_limit: boolean;
+};
+
+/** The rider cash desk: every rider holding cash or owing money, the ones needing attention first. */
+export function riderDesk(orders: DeliveryOrderLike[], handovers: (HandoverKey & HandoverMoney)[], opts: { now: number; limit?: number; hours?: number }) {
+  const hours = opts.hours && opts.hours > 0 ? opts.hours : DEFAULT_RIDER_CASH_HOURS;
+  const limit = opts.limit && opts.limit > 0 ? opts.limit : 0;
+  const ids = new Set<string>();
+  for (const o of orders) for (const p of o.payments ?? []) if (p.held_by && p.tender === "cash") ids.add(p.held_by);
+  for (const h of handovers) ids.add(h.rider_id);
+  const riders: RiderAccount[] = [];
+  for (const id of ids) {
+    const c = riderCash(orders, handovers, id);
+    const debt = riderDebt(handovers, id);
+    if (c.total <= 0 && debt <= 0) continue;
+    const times = c.open.map((p) => p.at).filter((t) => t > 0);
+    const oldest_at = times.length ? Math.min(...times) : 0;
+    riders.push({
+      rider_id: id, held: c.total, open: c.open, debt, oldest_at,
+      overdue: c.total > 0 && oldest_at > 0 && opts.now - oldest_at > hours * 3_600_000,
+      over_limit: limit > 0 && c.total > limit,
+    });
+  }
+  riders.sort((a, b) => Number(b.overdue || b.over_limit) - Number(a.overdue || a.over_limit) || (b.held + b.debt) - (a.held + a.debt));
+  return {
+    riders,
+    held: riders.reduce((s, r) => s + r.held, 0),
+    debt: riders.reduce((s, r) => s + r.debt, 0),
+    needAttention: riders.filter((r) => r.overdue || r.over_limit).length,
+  };
+}
+
+/** Cash riders hold plus shortages they owe, across all riders: the "due from riders" line of the books. */
+export function riderBooks(orders: DeliveryOrderLike[], handovers: (HandoverKey & HandoverMoney)[]) {
+  const d = riderDesk(orders, handovers, { now: 0 });
+  return { held: d.held, debt: d.debt };
+}
+
+/** Plain lines for a printed or shared handover slip. */
+export function handoverSlip(h: RiderHandover, input: { storeName: string; lines: { receipt: string; customer: string; amount: number }[]; debtAfter: number }): string[] {
+  const out = [`RIDER CASH HANDOVER`, input.storeName, new Date(h.created_at).toLocaleString(), ""];
+  out.push(`Rider:        ${h.rider_name}`, `Received by:  ${h.received_by_name}${h.received_by_role ? ` (${h.received_by_role})` : ""}`, "");
+  for (const l of input.lines) out.push(`${l.receipt}  ${l.customer}`.slice(0, 30).padEnd(30) + ` ${Math.round(l.amount).toLocaleString("en-US")}`);
+  if (input.lines.length) out.push("");
+  const expected = h.expected ?? h.amount;
+  out.push(`Expected:     ${fmt(expected)}`, `Counted:      ${fmt(h.amount)}`);
+  if ((h.short ?? 0) > 0) out.push(`SHORT:        ${fmt(h.short ?? 0)}${h.reason ? ` (${h.reason})` : ""}`);
+  if ((h.paid_debt ?? 0) > 0) out.push(`Debt paid:    ${fmt(h.paid_debt ?? 0)}`);
+  out.push(`Rider still owes: ${fmt(input.debtAfter)}`, "", "Rider: ____________    Cashier: ____________");
+  return out;
 }
 
 /* ---------- Location helpers ---------- */
@@ -184,6 +428,13 @@ export function parseLocation(text: string): GeoPoint | null {
 }
 
 export const mapsLink = (p: GeoPoint) => `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
+
+/** Turn-by-turn directions to the customer, from wherever the rider is, in the maps app on his phone. A pin is exact; an address is searched. */
+export function directionsLink(to: { pin?: GeoPoint | null; address?: string }): string | null {
+  if (to.pin && validPoint(to.pin)) return `https://www.google.com/maps/dir/?api=1&destination=${to.pin.lat},${to.pin.lng}`;
+  const a = (to.address ?? "").trim();
+  return a ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(a)}` : null;
+}
 
 /** Tanzanian phone numbers in one form (2557XXXXXXXX) for matching and SMS. */
 export function normalizeTzPhone(raw: string): string | null {

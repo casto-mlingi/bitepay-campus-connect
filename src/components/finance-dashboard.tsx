@@ -395,7 +395,7 @@ export default function FinanceDashboard({ onOpen }: { onOpen: (t: DashboardTarg
   const owe = (v: number) => 0 - v; // liabilities are credit balances; 0 - 0 stays 0 (never "-0")
   const assets = [
     { name: "Cash on hand", value: g("1000") }, { name: "Bank and mobile money", value: g("1010") },
-    { name: "Owed by customers", value: g("1100") - dupRec }, { name: "Stock at cost", value: g("1200") }, { name: "VAT you can claim back", value: g("1300") },
+    { name: "Owed by customers", value: g("1100") - dupRec }, { name: "Cash with riders", value: g("1110") }, { name: "Stock at cost", value: g("1200") }, { name: "VAT you can claim back", value: g("1300") },
   ];
   const owed = [
     { name: "Customer wallet balances", value: owe(g("2000")) - dupLiab }, { name: "Supplier bills", value: owe(g("2100")) }, { name: "VAT owed to TRA", value: owe(g("2200")) },

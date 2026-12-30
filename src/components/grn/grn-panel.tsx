@@ -58,6 +58,22 @@ const newId = () => crypto.randomUUID();
 const today = () => new Date(new Date().toDateString()).getTime();
 const fmtQty = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 3 });
 const fmtCost = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+/** Money box that keeps exactly what is typed ("12." and "12.5" survive) and allows up to 2 decimals (cents). */
+function CentsInput({ value, onValue, label, className }: { value: number; onValue: (n: number) => void; label: string; className?: string }) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <Input aria-label={label} inputMode="decimal" className={className} value={text ?? String(value)}
+      onFocus={(e) => { setText(String(value)); e.target.select(); }}
+      onBlur={() => setText(null)}
+      onChange={(e) => {
+        const [whole, ...rest] = e.target.value.replace(/,/g, "").replace(/[^\d.]/g, "").split(".");
+        const clean = rest.length ? `${whole}.${rest.join("").slice(0, 2)}` : whole;
+        setText(clean);
+        onValue(Math.max(0, Number(clean) || 0));
+      }} />
+  );
+}
 const dateInput = (ms?: number) => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : "");
 const fromDateInput = (v: string) => (v ? new Date(`${v}T00:00:00`).getTime() : undefined);
 const box = "bg-surface border rounded-2xl p-4";

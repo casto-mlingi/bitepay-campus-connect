@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 
 const roleName = (r: string) => (r === "grn_manager" ? "GRN Manager" : r.charAt(0).toUpperCase() + r.slice(1));
 
-export function StaffGrid({ staff, onOpen, actions }: { staff: Profile[]; onOpen: (id: string) => void; actions: (p: Profile) => ReactNode }) {
+export function StaffGrid({ staff, onOpen, actions, badges }: { staff: Profile[]; onOpen: (id: string) => void; actions: (p: Profile) => ReactNode; badges?: (p: Profile) => ReactNode }) {
   const { store, shifts, orders, staffDebtPayments, updateStaff, can } = useStore();
   const [q, setQ] = useState(""), [role, setRole] = useState(""), [section, setSection] = useState(""), [only, setOnly] = useState<"" | "shift" | "owing" | "open">("");
   const onShift = new Set(shifts.filter((s) => s.store_id === store?.id && !s.closed_at).map((s) => s.cashier_id));
@@ -61,6 +61,7 @@ export function StaffGrid({ staff, onOpen, actions }: { staff: Profile[]; onOpen
               {p.disabled && <span className="rounded-full px-2 py-0.5 bg-muted">Disabled</span>}
               {debt > 0 && <span className="rounded-full px-2 py-0.5 bg-amber-100 text-amber-800">Owes TZS {debt.toLocaleString()}</span>}
               {open > 0 && <span className="rounded-full px-2 py-0.5 bg-red-100 text-red-800">{open} open incident{open > 1 ? "s" : ""}</span>}
+              {badges?.(p)}
             </div>
             <div className="flex items-center justify-between border-t pt-2">
               <a href={`tel:${p.phone}`} className="text-sm underline">{p.phone}</a>
