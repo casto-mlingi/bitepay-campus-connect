@@ -1,3 +1,4 @@
+import { APP_VERSION } from "@/lib/app-version";
 import { BrandLogo } from "@/components/brand-logo";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -252,6 +253,7 @@ function LoginPage() {
           </div>
         </div>
         <p className="text-center text-xs text-muted-foreground mt-6">© BitePay — Smart POS & Business Management System</p>
+        {APP_VERSION && <p className="text-center text-[10px] text-muted-foreground/70 mt-1 select-text">App version: {APP_VERSION}</p>}
       </div>
     </div>
   );

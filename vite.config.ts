@@ -6,6 +6,15 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { VitePWA } from "vite-plugin-pwa";
+import { execSync } from "node:child_process";
+
+// A short stamp shown in the app so anyone can see which build a device is running.
+function buildStamp(): string {
+  const when = new Date().toLocaleString("en-GB", { timeZone: "Africa/Dar_es_Salaam", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  let sha = (process.env.SOURCE_COMMIT || process.env.GIT_COMMIT || "").slice(0, 7);
+  if (!sha) { try { sha = execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { /* no git in the build */ } }
+  return sha ? `${when} · ${sha}` : when;
+}
 
 export default defineConfig({
   tanstackStart: {
@@ -17,6 +26,7 @@ export default defineConfig({
   // (passed through to Nitro; the Lovable config type does not list this option)
   nitro: { preset: "node-server", ...({ compressPublicAssets: true } as unknown as Record<string, never>) },
   vite: {
+    define: { __APP_BUILD__: JSON.stringify(buildStamp()) },
     plugins: [
       VitePWA({
         registerType: "autoUpdate",
