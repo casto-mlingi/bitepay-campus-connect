@@ -13,7 +13,7 @@ export function ShelfLabels() {
   const { products, store, assignBarcodes, markLabelled } = useStore();
   const [q, setQ] = useState(""), [filter, setFilter] = useState<Filter>("pending");
   const [copies, setCopies] = useState<Record<string, number>>({});
-  const [size, setSize] = useState(() => { try { return JSON.parse(localStorage.getItem("label-size-2x3") ?? "") as { width: number; height: number }; } catch { return { width: 50.8, height: 76.2 }; } });
+  const [size, setSize] = useState(() => { try { return JSON.parse(localStorage.getItem("label-size-60x40") ?? "") as { width: number; height: number }; } catch { return { width: 60, height: 40 }; } });
   const [template, setTemplate] = useState<Template>("standard");
   const [days, setDays] = useState(0);
   const [history, setHistory] = useState<Job[]>(() => { try { return JSON.parse(localStorage.getItem(`label-jobs:${store?.id}`) ?? "[]"); } catch { return []; } });
@@ -36,7 +36,7 @@ export function ShelfLabels() {
   const sample = clicked ? (clicked.barcode ? clicked : undefined) : ready[0] ?? shown.find((p) => p.barcode);
   const [singles, setSingles] = useState(1);
   const sampleHtml = sample ? labelHtml([{ name: sample.name, price: sample.price, barcode: sample.barcode!, copies: 1 }], size, store?.name ?? "", store?.receipt_logo, template) : "";
-  const resize = (next: { width: number; height: number }) => { setSize(next); try { localStorage.setItem("label-size-2x3", JSON.stringify(next)); } catch { /* size is only a convenience */ } };
+  const resize = (next: { width: number; height: number }) => { setSize(next); try { localStorage.setItem("label-size-60x40", JSON.stringify(next)); } catch { /* size is only a convenience */ } };
 
   const remember = (job: Job) => { const next = [job, ...history].slice(0, 20); setHistory(next); try { localStorage.setItem(`label-jobs:${store?.id}`, JSON.stringify(next)); } catch { /* history is only a convenience */ } };
   const printFrame = (html: string, done?: () => void) => {
@@ -113,7 +113,7 @@ export function ShelfLabels() {
             <Button className="flex-1" onClick={printOne}>Print this label</Button>
           </div>}
           <label className="block text-xs">Template<select className="block h-10 w-full border rounded-md bg-background px-2 text-sm" value={template} onChange={(e) => setTemplate(e.target.value as Template)}>{Object.entries(TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
-          <p className="text-xs text-muted-foreground">Printing uses the paper size set in the printer driver. These two boxes only shape the preview.</p>
+          <p className="text-xs text-muted-foreground">Printing uses the paper size set in the printer driver: make it the label's width and height, without the gap. These two boxes only shape the preview.</p>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <label>Width (mm)<Input type="number" value={size.width} onChange={(e) => resize({ ...size, width: Number(e.target.value) })} /></label>
             <label>Height (mm)<Input type="number" value={size.height} onChange={(e) => resize({ ...size, height: Number(e.target.value) })} /></label>
