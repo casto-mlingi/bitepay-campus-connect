@@ -15,9 +15,9 @@ export const TEMPLATES = { standard: "Shelf label", promo: "Large price", compac
 export type Template = keyof typeof TEMPLATES;
 const STYLES: Record<Template, string> = {
   standard: "",
-  promo: ".head,.code{display:none}.price{font-size:var(--big);flex:1;display:flex;align-items:center;justify-content:center;gap:1mm}svg{flex:0 0 25%}",
+  promo: ".head,.code{display:none}.l>.pr{flex:1;display:flex;align-items:center;justify-content:center}.price{display:flex;align-items:center;gap:1mm}svg{flex:0 0 25%}",
   compact: ".head{display:none}",
-  sticker: ".head,.price{display:none}",
+  sticker: ".head,.pr{display:none}",
 };
 
 /** Internal codes are nine digits, like 000001591; they are not GS1 numbers. */
@@ -35,15 +35,29 @@ function bars(code: string) {
   return `<svg viewBox="0 0 ${m.length + 20} 1" preserveAspectRatio="none" shape-rendering="crispEdges">${rects}</svg>`;
 }
 
+/** Letter widths of Arial Bold in 1/1000 em, which is the wide font a shop PC falls back to when it has no narrow one. */
+const ADV: Record<string, number> = { ...Object.fromEntries([..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((c, n) => [c, [722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611][n]])), ...Object.fromEntries([..."0123456789"].map((c) => [c, 556])), " ": 278, ".": 278, ",": 278, "-": 333, "/": 278, "&": 722, "%": 889, "(": 333, ")": 333, "+": 584, ":": 333, "'": 238 };
+const em = (text: string) => [...text.toUpperCase()].reduce((a, c) => a + (ADV[c] ?? 722), 0) / 1000;
+/**
+ * Font size that keeps text inside its box, whatever the printer page size or font: the box is a size container (cqw = 1% of its width),
+ * so the size is worked out against the real printed width. With `lines` > 1 the text may wrap, and its longest word must still fit.
+ */
+function fit(text: string, base: string, lines = 1, extra = 0) {
+  const longest = Math.max(...text.trim().split(/\s+/).map(em));
+  const need = Math.max(Math.max(longest, ((em(text) + extra) * (lines > 1 ? 1.15 : 1)) / lines) * 1.04, 1);
+  return `min(${base},calc(100cqw / ${need.toFixed(2)}))`;
+}
+
 export function labelHtml(items: LabelItem[], size: LabelSize, shop: string, logo?: string, template: Template = "standard") {
   void size; // only sizes the on-screen preview
-  const label = (i: LabelItem) => `<div class="l"><div class="head">${logo ? `<div class="logo"></div>` : ""}<div class="shop">${esc(shop)}</div></div>
-<div class="name">${esc(i.name)}</div><div class="price"><small>TSh</small> ${i.price.toLocaleString("en-US")}</div>${bars(i.barcode)}<div class="code">${esc(i.barcode)}</div></div>`;
+  const big = template === "promo" ? "var(--big)" : "min(24vh,18vw)";
+  const label = (i: LabelItem) => `<div class="l"><div class="head">${logo ? `<div class="logo"></div>` : ""}<div class="shop"><span style="font-size:${fit(shop, "calc(var(--u) * .09)")}">${esc(shop)}</span></div></div>
+<div class="nm"><div class="name" style="font-size:${fit(i.name, "calc(var(--u) * .11)", 2)}">${esc(i.name)}</div></div><div class="pr"><div class="price" style="font-size:${fit("", big, 1, em("TSh") * 0.55 + em(" ") + em(i.price.toLocaleString("en-US")))}"><small>TSh</small> ${i.price.toLocaleString("en-US")}</div></div>${bars(i.barcode)}<div class="code">${esc(i.barcode)}</div></div>`;
   return `<!doctype html><meta charset="utf-8"><title>Shelf labels</title><style>
-@page{margin:0}:root{--u:min(100vh,75vw)}*{box-sizing:border-box;margin:0}body{font-family:"Arial Narrow",Arial,sans-serif;font-weight:700;color:#000}
-.l{--big:min(40vh,19vw);width:calc(100vw - 3mm);height:calc(100vh - 3mm);margin:1.5mm auto;padding:1mm;display:flex;flex-direction:column;text-align:center;overflow:hidden;border:.4mm solid #000;border-radius:2mm}
-.l:not(:last-child){break-after:page}.head{display:flex;height:22%;border-bottom:.4mm solid #000;align-items:center}.logo{width:34%;height:100%;border-right:.4mm solid #000;padding:.5mm}.logo{background:url("${esc(logo ?? "")}") center/contain no-repeat content-box;filter:grayscale(1);print-color-adjust:exact;-webkit-print-color-adjust:exact}
-.shop{flex:1;font-size:calc(var(--u) * .09);white-space:nowrap;overflow:hidden;text-transform:uppercase}.name{font-size:calc(var(--u) * .11);line-height:1.1;max-height:2.2em;overflow:hidden;text-transform:uppercase}
+@page{margin:0}:root{--u:min(100vh,75vw)}*{box-sizing:border-box;margin:0}body{font-family:"Arial Narrow","Liberation Sans Narrow","Helvetica Neue",Arial,sans-serif;font-weight:700;color:#000}
+.l{--big:min(40vh,19vw);width:calc(100vw - 3mm);height:calc(100vh - 4.5mm);margin:1.5mm auto 0;padding:1mm;display:flex;flex-direction:column;text-align:center;overflow:hidden;border:.4mm solid #000;border-radius:2mm}
+.l:not(:last-child){break-after:page}.l>*:not(svg){flex:none}.head{display:flex;height:22%;border-bottom:.4mm solid #000;align-items:center}.logo{width:34%;height:100%;border-right:.4mm solid #000;padding:.5mm}.logo{background:url("${esc(logo ?? "")}") center/contain no-repeat content-box;filter:grayscale(1);print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.shop{flex:1;min-width:0;padding:0 1mm;container-type:inline-size;font-size:calc(var(--u) * .09);white-space:nowrap;overflow:hidden;text-transform:uppercase}.nm,.pr{container-type:inline-size}.name{font-size:calc(var(--u) * .11);line-height:1.1;max-height:2.2em;overflow:hidden;overflow-wrap:anywhere;text-transform:uppercase}
 .price{font-size:min(24vh,18vw);line-height:1;font-weight:900;white-space:nowrap}.price small{font-size:55%}svg{flex:1;min-height:0;max-height:35vh;width:100%;margin:auto 0}.code{font-size:calc(var(--u) * .08);letter-spacing:.3mm}${STYLES[template]}
 </style>${items.map((i) => label(i).repeat(i.copies)).join("")}`;
 }
