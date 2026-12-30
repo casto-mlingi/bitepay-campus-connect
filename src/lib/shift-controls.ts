@@ -16,3 +16,21 @@ export function transferTotals(id: string, rows: FundTransfer[]) {
   return { cash: delta, mobile: -delta };
 }
 export function shiftEvidence(id: string, rows: { id: string; shift_id?: string }[]) { return rows.filter((r) => r.shift_id === id).map((r) => r.id).sort().join("|"); }
+type ShiftRow = { id: string; store_id: string; cashier_id: string; opened_at: number; closed_at?: number };
+
+/** The cashier's own open shifts in this store, newest first. Normally one; more only from before shifts followed the cashier. */
+export function ownOpenShifts<S extends ShiftRow>(shifts: S[], storeId: string | null | undefined, userId: string | undefined): S[] {
+  if (!storeId || !userId) return [];
+  return shifts.filter((s) => s.store_id === storeId && s.cashier_id === userId && !s.closed_at).sort((a, b) => b.opened_at - a.opened_at);
+}
+
+/**
+ * The shift this person is working on. It follows the cashier to any device: the cashier's own open shift wins.
+ * With none of their own, a shared till keeps working as before: the open shift this device points to, even if it is a colleague's.
+ */
+export function pickActiveShift<S extends ShiftRow>(shifts: S[], storeId: string | null | undefined, userId: string | undefined, pointerId: string | null): S | null {
+  if (!storeId) return null;
+  const pointed = pointerId ? shifts.find((s) => s.id === pointerId && s.store_id === storeId && !s.closed_at) ?? null : null;
+  if (pointed && userId && pointed.cashier_id === userId) return pointed;
+  return ownOpenShifts(shifts, storeId, userId)[0] ?? pointed;
+}

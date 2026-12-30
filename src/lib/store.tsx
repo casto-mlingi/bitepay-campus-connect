@@ -16,7 +16,9 @@ import { riderCash, riderDebt, planHandover, outstanding as orderOutstanding, on
 import { placeOnlineOrderFn, placeMenuOrderFn, confirmCustomQuoteFn } from "./online-order.functions";
 import { secretMatches } from "@/lib/secret-hash";
 import { liveWallet, canonicalWallet, loyaltyReward } from "./wallet-balances";
-import { shiftEvidence, type FundTransfer } from "./shift-controls";
+import { shiftEvidence, ownOpenShifts as ownOpenShiftsOf, pickActiveShift, type FundTransfer } from "./shift-controls";
+import { nextReceiptSeq } from "./receipt-seq";
+import { currentDeviceLabel } from "./device-label";
 import { confirmHandover } from "./shift.functions";
 import type { LossDisposition, LossBasis, LossCharge, StaffDebtPayment } from "./staff-debts";
 export type { StaffDebtPayment } from "./staff-debts";
@@ -716,6 +718,9 @@ export type Expense = {
   salary_month?: string;
   salary_gross?: number;
   salary_deduction?: number;
+  /** Recorded from the shift screen: who typed it, and the supervisor/owner who approved it (cashiers cannot spend alone). */
+  recorded_by?: string;
+  approved_by?: string;
 };
 
 export type CartItem = { product: Product; qty: number };
@@ -728,6 +733,8 @@ export type Shift = {
   opened_at: number;
   closed_at?: number;
   opening_float: number;
+  /** Where the shift was started ("Phone", "Tablet", "Computer"), so a cashier on a second device knows which one holds it. */
+  opened_on?: string;
   updated_at?: number;
   expected_cash?: number;
   expected_mobile?: number;
@@ -981,10 +988,16 @@ type Ctx = {
   saveVendor: (input: { id?: string; name: string; phone?: string; terms_days: number }) => Vendor | null;
   payVendorBill: (input: { purchase_id: string; amount: number; method: PaymentMethod; reference?: string }) => Ok | Fail;
   recordExpense: (input: { category: ExpenseCategory; amount: number; description: string; payment_method: PaymentMethod; date?: number }) => Expense | null;
+  /** A payment made out of this shift (drawer cash, or mobile money/bank). It lowers the shift's expected cash or expected mobile money. */
+  recordShiftPayment: (input: { category: ExpenseCategory; amount: number; description: string; payment_method: PaymentMethod; approver_id?: string; approver_pin?: string }) => Ok<Expense> | Fail;
   fundTransfers: FundTransfer[];
   transferFunds: (from: PaymentMethod, amount: number) => boolean;
   availablePlates: (product_id: string) => number | null;
   openShift: (opening_float: number) => Shift | null;
+  /** This person's open shifts in the current store (normally one; more only when a second one was opened by mistake). */
+  myOpenShifts: Shift[];
+  /** Work on one of my open shifts on this device. */
+  selectShift: (id: string) => boolean;
   saveShiftStockCount: (lines: ShiftStockLine[]) => boolean;
   resolveStockLosses: (lines: ShiftStockLine[], approver_id: string, pin: string) => Ok | Fail;
   staffDebtPayments: StaffDebtPayment[];
@@ -1516,7 +1529,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const cash = treasury.cash;
   const bank = treasury.bank;
 
-  const activeShift = scopedShifts.find((s) => s.id === activeShiftId && !s.closed_at) ?? null;
+  // The shift follows the cashier, not the device: the device pointer only decides between a person's several open
+  // shifts (and keeps a shared till working for staff who have none of their own).
+  const activeShift = pickActiveShift(scopedShifts, currentStoreId, currentUser?.id, activeShiftId);
+  const myOpenShifts = useMemo(() => ownOpenShiftsOf(scopedShifts, currentStoreId, currentUser?.id), [scopedShifts, currentStoreId, currentUser?.id]);
 
   const adjustCash = useCallback((updater: number | ((c: number) => number), sid?: string) => {
     const targetId = sid ?? currentStoreId;
@@ -1737,14 +1753,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
   const nextReceiptNo = () => {
     const day = todayKey();
+    // Skip numbers another device already used today (the counter itself is per device).
+    const used = orders.map((o) => o.receipt_no);
     let no = "";
     setReceiptSeq((prev) => {
-      const next = prev.day === day ? { day, n: prev.n + 1 } : { day, n: 1 };
+      const next = nextReceiptSeq(prev, day, used);
       no = `R-${day}-${pad(next.n)}`;
       return next;
     });
-    const nextN = receiptSeq.day === day ? receiptSeq.n + 1 : 1;
-    return no || `R-${day}-${pad(nextN)}`;
+    return no || `R-${day}-${pad(nextReceiptSeq(receiptSeq, day, used).n)}`;
   };
 
   /** Resolve the waiter credited with a table-service order (feature-flagged). */
@@ -3397,6 +3414,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       else adjustCash((c) => c - amount);
       return exp;
     },
+    recordShiftPayment({ category, amount, description, payment_method, approver_id, approver_pin }) {
+      if (!currentUser || currentUser.role !== "staff" || !currentStoreId || !can("shift.manage")) return { ok: false, reason: "Not allowed" };
+      if (!activeShift || activeShift.cashier_id !== currentUser.id) return { ok: false, reason: "Only the shift cashier records payments on the shift" };
+      if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, reason: "Enter an amount above 0" };
+      if (description.trim().length < 3) return { ok: false, reason: "Say what the payment was for" };
+      let approved_by: string | undefined;
+      if (!can("finance.edit")) {
+        // A cashier cannot spend alone: a supervisor or the owner approves each payment with their PIN.
+        const approver = profiles.find((p) => p.id === approver_id && p.role === "staff" && !p.disabled);
+        const role = approver?.memberships?.find((m) => m.store_id === activeShift.store_id)?.staff_role ?? (approver?.store_id === activeShift.store_id ? approver.staff_role : undefined);
+        if (!approver || (role !== "owner" && role !== "supervisor")) return { ok: false, reason: "A supervisor or the owner must approve the payment" };
+        if (!secretMatches(approver.staff_pin, approver_pin ?? "", approver.id, "staff_pin")) return { ok: false, reason: "Wrong approver PIN" };
+        approved_by = approver.full_name;
+      }
+      const exp: Expense = {
+        id: `EX-${Date.now()}`, store_id: currentStoreId, date: Date.now(), category, amount, description: description.trim(), payment_method,
+        shift_id: activeShift.id, recorded_by: currentUser.full_name, ...(approved_by ? { approved_by } : {}),
+      };
+      setExpenses((prev) => [exp, ...prev]);
+      if (payment_method === "bank") adjustBank((b) => b - amount);
+      else adjustCash((c) => c - amount);
+      return { ok: true, value: exp };
+    },
     fundTransfers: fundTransfers.filter((t) => t.store_id === currentStoreId),
     transferFunds(from, amount) {
       if (!currentStoreId || !Number.isSafeInteger(amount) || amount <= 0) return false;
@@ -3419,12 +3459,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (fromPots === null) return fromPlates;
       return fromPots;
     },
+    myOpenShifts,
+    selectShift(id) {
+      if (!myOpenShifts.some((x) => x.id === id)) return false;
+      setActiveShiftId(id);
+      return true;
+    },
     openShift(opening_float) {
       if (!currentUser || currentUser.role !== "staff" || !currentStoreId) return null;
       if (activeShift || !can("shift.manage") || !Number.isSafeInteger(opening_float) || opening_float < 0) return null;
       const s: Shift = {
         id: `SH-${Date.now()}`, store_id: currentStoreId, cashier_id: currentUser.id, cashier_name: currentUser.full_name,
-        opened_at: Date.now(), opening_float,
+        opened_at: Date.now(), opening_float, opened_on: currentDeviceLabel(),
       };
       setShifts((prev) => [s, ...prev]);
       setActiveShiftId(s.id);

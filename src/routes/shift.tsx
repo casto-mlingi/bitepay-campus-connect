@@ -12,6 +12,7 @@ import { validHandover } from "@/lib/shift-controls";
 import { isRetail } from "@/lib/business-rules";
 import { storeFeatures } from "@/lib/store-modules";
 import { stockCountEnabled, canAutofillCount, shiftMovedProductIds, autofillCountLines } from "@/lib/shift-stock";
+import { ShiftSoFar, ShiftPaymentsCard, CloseShiftCard, ShiftReportModal, OpenShiftsNotice, lossText } from "@/components/retail-shift";
 import { KitchenDisposalSummary } from "@/components/kitchen-disposal-summary";
 import { disposalSummary } from "@/lib/pot-closure";
 import { useT } from "@/lib/i18n";
@@ -24,7 +25,7 @@ export const Route = createFileRoute("/shift")({
 });
 
 function ShiftPage() {
-  const { currentUser, sessionReady, activeShift, openShift, closeShift, profiles, isOnline, orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords } = useStore();
+  const { currentUser, sessionReady, activeShift, openShift, closeShift, profiles, isOnline, sync, store, orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords } = useStore();
   const expectedCash = activeShift ? shiftTotals(activeShift.id, activeShift.opening_float,
     [...orders, ...riderHandovers.map((h) => ({ shift_id: h.shift_id, cash_delta: h.amount, bank_delta: 0 })), ...settlementCash(returnRecords)], transactions,
     [...purchases.filter((p) => !p.on_credit).map((p) => ({ shift_id: p.shift_id, amount: p.total_cost, method: p.payment_method })), ...expenses.map((p) => ({ shift_id: p.shift_id, amount: p.amount, method: p.payment_method })), ...vendorPayments]).expected_cash + transferTotals(activeShift.id, fundTransfers).cash : 0;
@@ -39,6 +40,9 @@ function ShiftPage() {
   const [closing, setClosing] = useState(false);
   const [denominations, setDenominations] = useState<Record<number, number>>({});
   const [report, setReport] = useState<Shift | null>(null);
+  const [reportPrinted, setReportPrinted] = useState(true);
+  const retail = isRetail(store?.business_type);
+  const [opening, setOpening] = useState(false);
   const [notes, setNotes] = useState<string>("");
   const [toast, setToast] = useState<string>("");
   const [lossOpen, setLossOpen] = useState(false);
@@ -50,9 +54,15 @@ function ShiftPage() {
 
   const show = (m: string) => { setToast(m); setTimeout(() => setToast(""), 2200); };
 
-  const doOpen = () => {
-    const s = openShift(float);
-    if (!s) show("Could not open shift"); else show(`Shift ${s.id} opened with float ${formatTZS(float)}`);
+  const doOpen = async () => {
+    if (opening) return;
+    setOpening(true);
+    try {
+      // Another device may already hold this cashier's shift: look before opening a second one.
+      if (isOnline) await sync.pullNow().catch(() => {});
+      const s = openShift(float);
+      if (!s) show(retail ? "You already have an open shift, or could not open one" : "Could not open shift"); else show(`Shift ${s.id} opened with float ${formatTZS(float)}`);
+    } finally { setOpening(false); }
   };
 
   const doClose = async () => {
@@ -60,7 +70,7 @@ function ShiftPage() {
     setClosing(true);
     try {
       const closed = await closeShift({ counted_cash: countedCash, counted_mobile: countedMobile, retained_float: retained, cash_drop: drop, witness_id: witness, witness_pin: witnessPin, notes });
-      setReport(closed); setWitnessPin(""); setNotes("");
+      setReport(closed); setReportPrinted(true); setWitnessPin(""); setNotes("");
     } catch (e) { show(e instanceof Error ? e.message : "Could not confirm handover"); }
     finally { setClosing(false); }
   };
@@ -76,7 +86,7 @@ function ShiftPage() {
         </div>
         {activeShift ? (
           <span className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 bg-emerald-100 px-3 py-1.5 rounded-full">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Shift open · {activeShift.cashier_name}
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Shift open · {activeShift.cashier_name}{activeShift.opened_on ? ` · ${activeShift.opened_on}` : ""} · {new Date(activeShift.opened_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </span>
         ) : (
           <span className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground bg-muted px-3 py-1.5 rounded-full">
@@ -84,6 +94,8 @@ function ShiftPage() {
           </span>
         )}
       </div>
+
+      <OpenShiftsNotice />
 
       {!activeShift ? (
         <div className="bg-surface border rounded-2xl p-6 max-w-lg">
@@ -93,10 +105,23 @@ function ShiftPage() {
             <span className="text-xs font-semibold text-muted-foreground uppercase">Opening float (TZS)</span>
             <Input type="number" value={float || ""} onChange={(e) => setFloat(Number(e.target.value) || 0)} className="mt-1 h-11" />
           </label>
-          <Button onClick={doOpen} disabled={float < 0} className="w-full mt-4 h-11 bg-primary">
-            <Play className="w-4 h-4 mr-2" /> Open Shift
+          <Button onClick={doOpen} disabled={float < 0 || opening} className="w-full mt-4 h-11 bg-primary">
+            <Play className="w-4 h-4 mr-2" /> {opening ? "Checking…" : "Open Shift"}
           </Button>
-          <PastShifts onSelect={setReport} />
+          <PastShifts onSelect={(s) => { setReportPrinted(true); setReport(s); }} />
+        </div>
+      ) : retail ? (
+        // On a phone the close form comes right after the summary (and the stock count, when it is on); past shifts last.
+        <div className="grid lg:grid-cols-[1fr_400px] gap-4 lg:gap-6 pb-4 lg:items-start">
+          <div className="lg:col-start-1"><ShiftSoFar shift={activeShift} /></div>
+          <div className="lg:col-start-1"><ShiftPaymentsCard shift={activeShift} /></div>
+          {stockCountEnabled(store, true) && <div className="lg:col-start-1"><StockCount onSaved={show} /></div>}
+          <div className="lg:col-start-2 lg:row-start-1 lg:row-span-4 lg:sticky lg:top-24">
+            {activeShift.cashier_id === currentUser.id
+              ? <CloseShiftCard shift={activeShift} onToast={show} onLossNeeded={() => setLossOpen(true)} onClosed={(closed, printed) => { setReport(closed); setReportPrinted(printed); }} />
+              : <aside className="bg-surface border rounded-2xl p-5 h-fit text-sm text-muted-foreground">This shift belongs to {activeShift.cashier_name}. Only the shift cashier closes it.</aside>}
+          </div>
+          <div className="lg:col-start-1"><PastShifts onSelect={(s) => { setReportPrinted(true); setReport(s); }} /></div>
         </div>
       ) : (
         <div className="grid lg:grid-cols-[1fr_400px] gap-6 pb-4">
@@ -104,7 +129,7 @@ function ShiftPage() {
             <h2 className="font-bold text-lg">Drawer count</h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{[10000, 5000, 2000, 1000, 500, 200, 100, 50].map((value) => <label key={value} className="block"><span className="text-sm text-muted-foreground">{value.toLocaleString()} ×</span><Input aria-label={`${value} denomination count`} inputMode="numeric" type="number" min={0} step={1} value={denominations[value] || ""} placeholder="0" onChange={(e) => { const next = { ...denominations, [value]: Math.max(0, Math.floor(Number(e.target.value) || 0)) }; setDenominations(next); setCountedCash(Object.entries(next).reduce((sum, [note, qty]) => sum + Number(note) * qty, 0)); }} /></label>)}</div>
             <StockCount onSaved={show} />
-            <PastShifts onSelect={setReport} />
+            <PastShifts onSelect={(s) => { setReportPrinted(true); setReport(s); }} />
           </div>
 
           <aside className="bg-surface border rounded-2xl p-5 h-fit lg:sticky lg:top-24">
@@ -151,8 +176,8 @@ function ShiftPage() {
         </div>
       )}
 
-      {lossOpen && <LossDialog onClose={() => setLossOpen(false)} onDone={() => { setLossOpen(false); show("Loss decisions saved · tap Confirm handover"); }} />}
-      {report && <ShiftReport shift={report} onClose={() => setReport(null)} />}
+      {lossOpen && <LossDialog onClose={() => setLossOpen(false)} onDone={() => { setLossOpen(false); show(retail ? "Loss decisions saved · tap Close shift" : "Loss decisions saved · tap Confirm handover"); }} />}
+      {report && (retail ? <ShiftReportModal shift={report} alreadyPrinted={reportPrinted} onClose={() => setReport(null)} /> : <ShiftReport shift={report} onClose={() => setReport(null)} />)}
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-foreground text-background px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-sm font-medium">
           <CheckCircle2 className="w-4 h-4 text-success" /> {toast}
@@ -271,12 +296,6 @@ function ShiftReport({ shift, onClose }: { shift: Shift; onClose: () => void }) 
   const stock = shift.stock_counts ?? [];
   const print = () => { const w = window.open("", "_blank"); if (!w) return; const text = ["BytePay — Shift handover", shift.id, `Cashier: ${shift.cashier_name}`, `Receiver: ${shift.witness_name ?? "Legacy report — no witness"}`, `Closed: ${new Date(shift.closed_at ?? 0).toLocaleString()}`, ...fields.map(([label, value]) => `${label}: ${value.toLocaleString()}`), ...kitchen.map((s) => `${t("Kitchen closure summary")}: ${t("Wastage")} ${s.waste} ${s.unit}; ${t("Safe Carry-Over")} ${s.carry} ${s.unit}`), ...(stock.length ? ["Stock count (counted/system, difference):", ...stock.map((l) => `${l.name}: ${l.counted}/${l.expected} (${l.counted - l.expected})${l.is_autofilled ? " [AUTOFILLED, not counted]" : ""}${l.disposition ? ` — ${lossText(l)}` : ""}`)] : []), shift.notes ?? ""].join("\n"); w.document.title = "BytePay Shift Handover"; const pre = w.document.createElement("pre"); pre.textContent = text; w.document.body.appendChild(pre); w.print(); };
   return <Modal title="Shift handover report" onClose={onClose} size="lg"><p className="text-sm text-muted-foreground break-all">{shift.id}</p><p className="mt-3 text-sm">Cashier: {shift.cashier_name}<br />Receiver: {shift.witness_name ?? "Not recorded"}</p><dl className="mt-4 space-y-2">{fields.map(([label, value]) => <div key={label} className="flex justify-between gap-4 text-sm"><dt>{label}</dt><dd className={value < 0 ? "text-destructive font-bold" : "font-semibold"}>{value.toLocaleString()}</dd></div>)}</dl>{shift.notes && <p className="mt-3 text-sm">{shift.notes}</p>}{stock.length > 0 && <div className="mt-4 border-t pt-3"><h3 className="font-semibold text-sm">Stock count</h3><dl className="mt-2 space-y-1">{stock.map((l) => <div key={l.product_id} className="flex flex-wrap justify-between gap-x-4 text-sm"><dt>{l.name} <span className="text-muted-foreground">({l.counted}/{l.expected})</span>{l.is_autofilled && <span className="ml-1 text-xs font-semibold text-amber-700">Autofilled</span>}</dt><dd className={l.counted - l.expected < 0 ? "text-destructive font-bold" : "font-semibold"}>{l.counted - l.expected}</dd>{l.disposition && <p className="basis-full text-xs text-muted-foreground">{lossText(l)}</p>}</div>)}</dl></div>}{kitchenOn && <KitchenDisposalSummary from={shift.opened_at} until={(shift.closed_at ?? Date.now()) + 1} />}<div className="mt-5 flex gap-2"><Button onClick={print}><Printer className="w-4 h-4 mr-2" />Print report</Button><Button variant="outline" onClick={onClose}>Close</Button></div></Modal>;
-}
-
-function lossText(l: ShiftStockLine) {
-  const amt = formatTZS(l.loss_amount ?? 0);
-  if (l.disposition === "spoilage") return `Written off as spoilage (${amt})${l.reason ? ` · ${l.reason}` : ""}${l.approved_by ? ` · approved by ${l.approved_by}` : ""}`;
-  return `Charged ${(l.charges ?? []).map((c) => `${c.name} ${formatTZS(c.amount)}`).join(", ")} at ${l.basis === "cost" ? "cost" : "selling"} price${l.approved_by ? ` · approved by ${l.approved_by}` : ""}`;
 }
 
 type Decision = { disposition: LossDisposition; basis: LossBasis; waiter: string; reason: string };
