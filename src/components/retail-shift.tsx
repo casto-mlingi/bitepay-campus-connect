@@ -1,0 +1,205 @@
+/**
+ * The supermarket shift screen: a live "shift so far" summary (X report), one short close form, and the report
+ * itself. Closing prints the Z report in the same step, so there is nothing else to remember at the end of a shift.
+ */
+import { useMemo, useState, type ReactNode } from "react";
+import { Printer, Square, CheckCircle2, AlertTriangle } from "lucide-react";
+import { useStore, formatTZS, type Shift, type ShiftStockLine } from "@/lib/store";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
+import { useT } from "@/lib/i18n";
+import { storeFeatures } from "@/lib/store-modules";
+import { vatActive } from "@/lib/vat";
+import { validHandover } from "@/lib/shift-controls";
+import { unresolvedLosses } from "@/lib/staff-debts";
+import { buildShiftReport, reportMoney, type ShiftReport, type ReportLine } from "@/lib/shift-report";
+import { printShiftReport } from "@/lib/shift-report-print";
+
+export function lossText(l: ShiftStockLine) {
+  const amt = formatTZS(l.loss_amount ?? 0);
+  if (l.disposition === "spoilage") return `Written off as spoilage (${amt})${l.reason ? ` · ${l.reason}` : ""}${l.approved_by ? ` · approved by ${l.approved_by}` : ""}`;
+  return `Charged ${(l.charges ?? []).map((c) => `${c.name} ${formatTZS(c.amount)}`).join(", ")} at ${l.basis === "cost" ? "cost" : "selling"} price${l.approved_by ? ` · approved by ${l.approved_by}` : ""}`;
+}
+
+/** The report of one shift, worked out from what this device holds. X while the shift is open, Z once it is closed. */
+export function useShiftReport() {
+  const { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store } = useStore();
+  return useMemo(() => {
+    const features = { delivery: storeFeatures(store).onlineOrders, wallets: storeFeatures(store).prepaidWallet, vat: vatActive(store) };
+    const data = { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords };
+    return (shift: Shift): ShiftReport => buildShiftReport(shift, data, features, { describeLoss: lossText });
+  }, [orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store]);
+}
+
+const toneClass = (l: ReportLine) => l.tone === "bad" ? "text-destructive" : l.tone === "good" ? "text-success" : "";
+
+function Sections({ report }: { report: ShiftReport }) {
+  const { t } = useT();
+  return (
+    <div className="space-y-4">
+      {report.sections.map((s) => (
+        <section key={s.title}>
+          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{t(s.title)}</h3>
+          <dl className="mt-1 divide-y rounded-xl border bg-background">
+            {s.lines.map((l, i) => (
+              <div key={`${l.label}-${i}`} className={`flex items-baseline justify-between gap-3 px-3 py-1.5 text-sm ${l.strong ? "font-bold bg-muted/40" : ""}`}>
+                <dt className="min-w-0">{t(l.label)}</dt>
+                <dd className={`text-right tabular-nums ${toneClass(l)}`}>{l.text != null ? l.text : reportMoney(l.amount ?? 0)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** Live "shift so far": everything the X report prints, on screen. Printing it never closes anything. */
+export function ShiftSoFar({ shift }: { shift: Shift }) {
+  const { t } = useT();
+  const { store } = useStore();
+  const make = useShiftReport();
+  const report = make(shift);
+  const sales = report.sections[0].lines;
+  const net = sales.find((l) => l.label === "Net sales")?.amount ?? 0;
+  const count = sales.find((l) => l.label === "Receipts")?.text ?? "";
+  return (
+    <section className="bg-surface border rounded-2xl p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="font-bold text-lg">{t("Shift so far")}</h2>
+          <p className="text-xs text-muted-foreground">{t("Checking only: nothing here closes the shift.")}</p>
+        </div>
+        <Button type="button" variant="outline" size="sm" className="h-10" onClick={() => printShiftReport(report, store)}><Printer className="w-4 h-4 mr-1.5" /> {t("Print X report")}</Button>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <div className="rounded-xl bg-muted/50 p-3"><div className="text-xs text-muted-foreground">{t("Net sales")}</div><div className="text-xl font-bold tabular-nums">{formatTZS(net)}</div><div className="text-xs text-muted-foreground">{count}</div></div>
+        <div className="rounded-xl bg-muted/50 p-3"><div className="text-xs text-muted-foreground">{t("Cash expected in drawer")}</div><div className="text-xl font-bold tabular-nums">{formatTZS(report.expectedCash)}</div></div>
+      </div>
+      <div className="mt-4"><Sections report={report} /></div>
+    </section>
+  );
+}
+
+const PRINT_KEY = "bp_print_z_report";
+const readPrintPref = () => { try { return localStorage.getItem(PRINT_KEY) !== "0"; } catch { return true; } };
+const savePrintPref = (on: boolean) => { try { localStorage.setItem(PRINT_KEY, on ? "1" : "0"); } catch { /* the choice just is not remembered */ } };
+
+/** One short form: count the cash, say who receives it, press one button. */
+export function CloseShiftCard({ shift, onClosed, onToast, onLossNeeded }: { shift: Shift; onClosed: (closed: Shift, printed: boolean) => void; onToast: (m: string) => void; onLossNeeded: () => void }) {
+  const { t } = useT();
+  const { profiles, currentUser, closeShift, isOnline, store } = useStore();
+  const make = useShiftReport();
+  const live = make(shift);
+  const expectedCash = live.expectedCash, expectedMobile = live.expectedMobile;
+  const needsMobile = expectedMobile !== 0;
+  const [cash, setCash] = useState(0);
+  const [mobile, setMobile] = useState(0);
+  const [floatTouched, setFloatTouched] = useState(false);
+  const [floatValue, setFloatValue] = useState(0);
+  const [witness, setWitness] = useState("");
+  const [pin, setPin] = useState("");
+  const [note, setNote] = useState("");
+  const [print, setPrint] = useState(readPrintPref);
+  const [closing, setClosing] = useState(false);
+  // The float goes back as it was at the start, as far as the counted cash allows. The rest goes to the safe.
+  const retained = Math.max(0, Math.min(cash, floatTouched ? floatValue : shift.opening_float));
+  const drop = cash - retained;
+  const mobileCounted = needsMobile ? mobile : 0;
+  const diff = cash - expectedCash;
+  const receivers = profiles.filter((p) => p.role === "staff" && !p.disabled && p.id !== currentUser?.id && p.staff_role !== "waiter" && p.staff_pin);
+  const need = !isOnline ? "You are offline — connect to the internet to close the shift." : !witness ? "Choose who is receiving the cash." : !pin ? "Enter the receiver's staff PIN." : !validHandover(cash, retained, drop, mobileCounted) ? "Check the amounts — they must be whole positive numbers." : "";
+
+  const close = async () => {
+    if (unresolvedLosses(shift.stock_counts ?? []).length > 0) { onLossNeeded(); return; }
+    setClosing(true);
+    try {
+      const closed = await closeShift({ counted_cash: cash, counted_mobile: mobileCounted, retained_float: retained, cash_drop: drop, witness_id: witness, witness_pin: pin, notes: note.trim() || undefined });
+      savePrintPref(print);
+      setPin(""); setNote("");
+      const printed = print ? printShiftReport(make(closed), store) : false;
+      onClosed(closed, printed);
+    } catch (e) { onToast(e instanceof Error ? e.message : "Could not confirm handover"); }
+    finally { setClosing(false); }
+  };
+
+  return (
+    <aside className="bg-surface border rounded-2xl p-4 sm:p-5 h-fit">
+      <h2 className="font-bold text-lg flex items-center gap-2"><Square className="w-5 h-5 text-primary" /> {t("Close shift")}</h2>
+      <div className="mt-4 space-y-3">
+        <label className="block">
+          <span className="text-xs text-muted-foreground">{t("Cash counted in drawer (TZS)")}</span>
+          <span className="block text-sm font-semibold">{t("System expects")}: {formatTZS(expectedCash)}</span>
+          <Input aria-label="Counted cash" type="number" inputMode="numeric" min={0} value={cash || ""} onChange={(e) => setCash(Math.max(0, Math.floor(Number(e.target.value) || 0)))} className="mt-1 h-12 text-lg" />
+        </label>
+        {cash > 0 && (
+          <p className={`text-sm font-semibold rounded-lg px-3 py-2 ${diff === 0 ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"}`}>
+            {diff === 0 ? t("Cash is correct") : diff < 0 ? `${t("Short")}: ${formatTZS(-diff)}` : `${t("Over")}: ${formatTZS(diff)}`}
+          </p>
+        )}
+        {needsMobile && (
+          <label className="block">
+            <span className="text-xs text-muted-foreground">{t("Mobile money counted (TZS)")}</span>
+            <span className="flex items-center justify-between text-sm font-semibold"><span>{t("System expects")}: {formatTZS(expectedMobile)}</span><button type="button" className="text-xs font-semibold text-primary underline" onClick={() => setMobile(expectedMobile)}>{t("Same as system")}</button></span>
+            <Input aria-label="Counted mobile money" type="number" inputMode="numeric" min={0} value={mobile || ""} onChange={(e) => setMobile(Math.max(0, Math.floor(Number(e.target.value) || 0)))} className="mt-1" />
+          </label>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block"><span className="text-xs text-muted-foreground">{t("Float left in drawer")}</span><Input aria-label="Float left in drawer" type="number" inputMode="numeric" min={0} value={cash ? retained : ""} onChange={(e) => { setFloatTouched(true); setFloatValue(Math.max(0, Math.floor(Number(e.target.value) || 0))); }} className="mt-1" /></label>
+          <div className="block"><span className="text-xs text-muted-foreground">{t("To manager / safe")}</span><div className="mt-1 h-9 flex items-center px-3 rounded-md border bg-muted/40 text-sm font-semibold tabular-nums">{cash ? formatTZS(drop) : "—"}</div></div>
+        </div>
+        <label className="block"><span className="text-xs text-muted-foreground">{t("Receiving cashier or manager")}</span><select aria-label="Handover witness" className="w-full min-h-12 rounded-lg border bg-background px-3 text-sm" value={witness} onChange={(e) => setWitness(e.target.value)}><option value="">{t("Select staff member")}</option>{receivers.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label>
+        <label className="block"><span className="text-xs text-muted-foreground">{t("Receiver’s staff PIN")}</span><Input aria-label="Receiver staff PIN" type="password" autoComplete="off" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} className="mt-1 h-11" /></label>
+        <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Add a note")}</summary><textarea aria-label="Shift note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="mt-2 w-full px-3 py-2 rounded-lg border bg-background text-sm" placeholder={t("Explain a difference if there is one…")} /></details>
+        <label className="flex items-center gap-2 text-sm min-h-9"><input type="checkbox" className="w-4 h-4 accent-primary" checked={print} onChange={(e) => setPrint(e.target.checked)} /> {t("Print the report after closing")}</label>
+      </div>
+      {!closing && need && cash > 0 && <p className="mt-3 text-xs text-warning-foreground bg-warning/15 rounded-lg px-3 py-2">{t(need)}</p>}
+      <Button onClick={close} disabled={closing || !!need} variant="destructive" className="w-full mt-4 h-12">
+        <Square className="w-4 h-4 mr-2" /> {closing ? t("Confirming…") : print ? t("Close shift & print report") : t("Close shift")}
+      </Button>
+    </aside>
+  );
+}
+
+/** The finished (Z) report, or an old one reprinted. Reprints are marked COPY. */
+export function ShiftReportModal({ shift, onClose, alreadyPrinted = true }: { shift: Shift; onClose: () => void; alreadyPrinted?: boolean }) {
+  const { t } = useT();
+  const { store } = useStore();
+  const report = useShiftReport()(shift);
+  const [printed, setPrinted] = useState(alreadyPrinted);
+  return (
+    <Modal title={report.kind === "Z" ? t("Shift closed · Z report") : t("Shift report")} onClose={onClose} size="lg">
+      {report.kind === "Z" && !alreadyPrinted && <p className="mb-3 flex items-center gap-2 text-sm text-success font-semibold"><CheckCircle2 className="w-4 h-4" /> {t("Shift closed. Print the report and hand it over with the cash.")}</p>}
+      <p className="text-sm text-muted-foreground break-all">{shift.id}</p>
+      <p className="mt-2 text-sm">{t("Cashier")}: {shift.cashier_name}{shift.witness_name ? <><br />{t("Receiver")}: {shift.witness_name}</> : null}</p>
+      <div className="mt-4"><Sections report={report} /></div>
+      {report.notes && <p className="mt-3 text-sm rounded-lg bg-muted/50 p-3">{report.notes}</p>}
+      <div className="mt-4 flex gap-2">
+        <Button variant="outline" onClick={onClose} className="flex-1 h-11">{t("Done")}</Button>
+        <Button onClick={() => { printShiftReport(report, store, printed); setPrinted(true); }} className="flex-1 h-11"><Printer className="w-4 h-4 mr-2" /> {printed ? t("Print again (COPY)") : t("Print report")}</Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** When more than one shift of mine is open (left over from before shifts followed the cashier), say so and let me pick. */
+export function OpenShiftsNotice({ children }: { children?: ReactNode }) {
+  const { t } = useT();
+  const { myOpenShifts, activeShift, selectShift } = useStore();
+  if (myOpenShifts.length < 2) return null;
+  return (
+    <div className="mb-4 rounded-2xl border border-warning/40 bg-warning/10 p-4">
+      <div className="flex items-start gap-2"><AlertTriangle className="w-5 h-5 text-warning-foreground shrink-0 mt-0.5" /><div><div className="font-bold text-sm">{t("You have more than one open shift")}</div><p className="text-xs text-muted-foreground">{t("Close the ones you do not need. Pick one to work on it here.")}</p></div></div>
+      <ul className="mt-3 space-y-2 max-h-64 overflow-y-auto">
+        {myOpenShifts.map((s) => (
+          <li key={s.id} className="flex items-center justify-between gap-3 rounded-xl bg-background border px-3 py-2 text-sm">
+            <div className="min-w-0"><div className="font-semibold truncate">{new Date(s.opened_at).toLocaleString()}{s.opened_on ? ` · ${s.opened_on}` : ""}</div><div className="text-xs text-muted-foreground font-mono truncate">{s.id}</div></div>
+            {activeShift?.id === s.id ? <span className="text-xs font-semibold text-success shrink-0">{t("Working on this")}</span> : <Button size="sm" variant="outline" className="h-9 shrink-0" onClick={() => selectShift(s.id)}>{t("Work on this")}</Button>}
+          </li>
+        ))}
+      </ul>
+      {children}
+    </div>
+  );
+}

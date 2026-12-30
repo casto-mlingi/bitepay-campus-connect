@@ -16,7 +16,9 @@ import { riderCash, riderDebt, planHandover, outstanding as orderOutstanding, on
 import { placeOnlineOrderFn, placeMenuOrderFn, confirmCustomQuoteFn } from "./online-order.functions";
 import { secretMatches } from "@/lib/secret-hash";
 import { liveWallet, canonicalWallet, loyaltyReward } from "./wallet-balances";
-import { shiftEvidence, type FundTransfer } from "./shift-controls";
+import { shiftEvidence, ownOpenShifts as ownOpenShiftsOf, pickActiveShift, type FundTransfer } from "./shift-controls";
+import { nextReceiptSeq } from "./receipt-seq";
+import { currentDeviceLabel } from "./device-label";
 import { confirmHandover } from "./shift.functions";
 import type { LossDisposition, LossBasis, LossCharge, StaffDebtPayment } from "./staff-debts";
 export type { StaffDebtPayment } from "./staff-debts";
@@ -728,6 +730,8 @@ export type Shift = {
   opened_at: number;
   closed_at?: number;
   opening_float: number;
+  /** Where the shift was started ("Phone", "Tablet", "Computer"), so a cashier on a second device knows which one holds it. */
+  opened_on?: string;
   updated_at?: number;
   expected_cash?: number;
   expected_mobile?: number;
@@ -985,6 +989,10 @@ type Ctx = {
   transferFunds: (from: PaymentMethod, amount: number) => boolean;
   availablePlates: (product_id: string) => number | null;
   openShift: (opening_float: number) => Shift | null;
+  /** This person's open shifts in the current store (normally one; more only when a second one was opened by mistake). */
+  myOpenShifts: Shift[];
+  /** Work on one of my open shifts on this device. */
+  selectShift: (id: string) => boolean;
   saveShiftStockCount: (lines: ShiftStockLine[]) => boolean;
   resolveStockLosses: (lines: ShiftStockLine[], approver_id: string, pin: string) => Ok | Fail;
   staffDebtPayments: StaffDebtPayment[];
@@ -1516,7 +1524,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const cash = treasury.cash;
   const bank = treasury.bank;
 
-  const activeShift = scopedShifts.find((s) => s.id === activeShiftId && !s.closed_at) ?? null;
+  // The shift follows the cashier, not the device: the device pointer only decides between a person's several open
+  // shifts (and keeps a shared till working for staff who have none of their own).
+  const activeShift = pickActiveShift(scopedShifts, currentStoreId, currentUser?.id, activeShiftId);
+  const myOpenShifts = useMemo(() => ownOpenShiftsOf(scopedShifts, currentStoreId, currentUser?.id), [scopedShifts, currentStoreId, currentUser?.id]);
 
   const adjustCash = useCallback((updater: number | ((c: number) => number), sid?: string) => {
     const targetId = sid ?? currentStoreId;
@@ -1737,14 +1748,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
   const nextReceiptNo = () => {
     const day = todayKey();
+    // Skip numbers another device already used today (the counter itself is per device).
+    const used = orders.map((o) => o.receipt_no);
     let no = "";
     setReceiptSeq((prev) => {
-      const next = prev.day === day ? { day, n: prev.n + 1 } : { day, n: 1 };
+      const next = nextReceiptSeq(prev, day, used);
       no = `R-${day}-${pad(next.n)}`;
       return next;
     });
-    const nextN = receiptSeq.day === day ? receiptSeq.n + 1 : 1;
-    return no || `R-${day}-${pad(nextN)}`;
+    return no || `R-${day}-${pad(nextReceiptSeq(receiptSeq, day, used).n)}`;
   };
 
   /** Resolve the waiter credited with a table-service order (feature-flagged). */
@@ -3419,12 +3431,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (fromPots === null) return fromPlates;
       return fromPots;
     },
+    myOpenShifts,
+    selectShift(id) {
+      if (!myOpenShifts.some((x) => x.id === id)) return false;
+      setActiveShiftId(id);
+      return true;
+    },
     openShift(opening_float) {
       if (!currentUser || currentUser.role !== "staff" || !currentStoreId) return null;
       if (activeShift || !can("shift.manage") || !Number.isSafeInteger(opening_float) || opening_float < 0) return null;
       const s: Shift = {
         id: `SH-${Date.now()}`, store_id: currentStoreId, cashier_id: currentUser.id, cashier_name: currentUser.full_name,
-        opened_at: Date.now(), opening_float,
+        opened_at: Date.now(), opening_float, opened_on: currentDeviceLabel(),
       };
       setShifts((prev) => [s, ...prev]);
       setActiveShiftId(s.id);
