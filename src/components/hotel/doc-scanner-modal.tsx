@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { X, Camera, Loader2, ImageUp, SwitchCamera, RotateCcw, CheckCircle2, AlertTriangle, ShieldAlert, QrCode } from "lucide-react";
+import { Camera, Loader2, ImageUp, SwitchCamera, RotateCcw, CheckCircle2, AlertTriangle, ShieldAlert, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { IdType } from "@/lib/hotel";
@@ -7,6 +7,7 @@ import type { FieldState, OcrWord } from "@/lib/nida-ocr";
 import { DOC_FIELDS, SCAN_DOCS, guestFromDoc, isDocType, parseDrivingLicence, parsePassport, parseVoterQr, valueBox, type DocScan, type DocType, type GuestScan } from "@/lib/id-docs";
 import { scanBeep } from "@/lib/scan-feedback";
 import { IdScannerModal } from "./id-scanner-modal";
+import { Modal } from "@/components/ui/modal";
 
 /** Opens the scanner made for the chosen document and lets staff change the document without closing it. The NIDA card keeps its own scanner. */
 export function SmartIdScanner({ type, onClose, onScan }: { type: IdType; onClose: () => void; onScan: (r: GuestScan) => void }) {
@@ -211,12 +212,8 @@ function DocScannerModal({ type, switcher, onClose, onScan }: { type: DocType; s
   const edit = (k: string, v: string) => setDraft((d) => ({ ...d, [k]: v }));
 
   return (
-    <div className="fixed inset-0 z-[60] bg-foreground/70 grid place-items-center p-3" onClick={onClose}>
-      <div role="dialog" aria-label={TITLE[type]} className="bg-background rounded-lg w-full max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 mb-3">
-          <h3 className="font-bold flex items-center gap-2 min-w-0">{type === "voter" ? <QrCode className="w-5 h-5 shrink-0 text-primary" /> : <Camera className="w-5 h-5 shrink-0 text-primary" />}<span className="truncate">{reviewing ? "Check the details" : TITLE[type]}</span></h3>
-          <Button variant="ghost" size="icon" aria-label="Close ID scanner" onClick={onClose}><X className="w-4 h-4" /></Button>
-        </div>
+    <Modal title={reviewing ? "Check the details" : TITLE[type]} label={TITLE[type]} icon={type === "voter" ? <QrCode className="w-5 h-5" /> : <Camera className="w-5 h-5" />} onClose={onClose} size="lg" z={60}>
+      <div>
 
         {!reviewing && <>
           {switcher}
@@ -268,6 +265,6 @@ function DocScannerModal({ type, switcher, onClose, onScan }: { type: DocType; s
           </div>
         </div>}
       </div>
-    </div>
+    </Modal>
   );
 }

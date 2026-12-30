@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { HandCoins, X, Truck, Wallet, Beer, Search } from "lucide-react";
+import { HandCoins, Truck, Wallet, Beer, Search } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
 import { BUCKETS, agingTotals, customerBalances, type ArItem, type ArSource } from "@/lib/receivables";
 import { useReceivableItems } from "@/lib/use-receivable-items";
+import { Modal } from "@/components/ui/modal";
 
 const SOURCE: Record<ArSource, { label: string; icon: React.ReactNode }> = {
   delivery: { label: "Pay on delivery", icon: <Truck className="w-3.5 h-3.5" /> },
@@ -129,13 +130,9 @@ function CollectSheet({ item, onClose, onCollect }: {
   const [err, setErr] = useState<string | null>(null);
   const n = Math.max(0, Math.round(Number(amount) || 0));
   return (
-    <div className="fixed inset-0 z-50 bg-foreground/40 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
-      <form className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3" onClick={(e) => e.stopPropagation()}
+    <Modal title={`Receive from ${item.party}`} onClose={onClose} size="md">
+      <form className="space-y-3"
         onSubmit={(e) => { e.preventDefault(); if (n > item.amount) { setErr(`Enter up to ${formatTZS(item.amount)}`); return; } setErr(onCollect(n, tender, ref.trim() || undefined)); }}>
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-lg">Receive from {item.party}</h3>
-          <button type="button" aria-label="Close" onClick={onClose} className="w-10 h-10 rounded-full hover:bg-muted flex items-center justify-center"><X className="w-5 h-5" /></button>
-        </div>
         <label className="block text-sm font-medium">Amount (TZS)
           <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ""))} className="w-full h-11 px-3 rounded-lg border bg-background font-mono" />
         </label>
@@ -154,6 +151,6 @@ function CollectSheet({ item, onClose, onCollect }: {
         {err && <p className="text-sm text-destructive font-semibold">{err}</p>}
         <button disabled={n <= 0} className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-bold disabled:opacity-50">Receive {formatTZS(n)}</button>
       </form>
-    </div>
+    </Modal>
   );
 }

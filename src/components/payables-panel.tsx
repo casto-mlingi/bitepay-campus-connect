@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Truck, Plus, X, AlertTriangle, Clock, CheckCircle2, Banknote } from "lucide-react";
+import { Truck, Plus, AlertTriangle, Clock, CheckCircle2, Banknote } from "lucide-react";
 import { useStore, formatTZS, type PaymentMethod, type Purchase } from "@/lib/store";
 import { agingOf, billBalance, creditedOn, isBill, paidOn, type Aging } from "@/lib/payables";
+import { Modal } from "@/components/ui/modal";
 
 const STATUS: Record<Aging, { label: string; cls: string }> = {
   overdue: { label: "Overdue", cls: "bg-destructive/10 text-destructive" },
@@ -174,15 +175,9 @@ function Kpi({ icon, label, value, tone }: { icon: React.ReactNode; label: strin
 
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 bg-foreground/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
-      <div className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-lg">{title}</h3>
-          <button aria-label="Close" onClick={onClose} className="w-10 h-10 rounded-full hover:bg-muted flex items-center justify-center"><X className="w-5 h-5" /></button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Modal title={title} onClose={onClose} size="md" className="space-y-4">
+      {children}
+    </Modal>
   );
 }
 

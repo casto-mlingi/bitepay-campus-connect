@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { storeFeatures } from "@/lib/store-modules";
 import { deliveryStage, STAGE_LABEL, outstanding, riderCash, ridersHoldingCash, mapsLink, intlPhone, customerMessage, whatsappLink, smsLink, type DeliveryStage } from "@/lib/delivery";
 import { checkOrderPayment } from "@/lib/online-order.functions";
+import { Modal } from "@/components/ui/modal";
 
 export const Route = createFileRoute("/deliveries")({
   component: DeliveriesPage,
@@ -203,12 +204,9 @@ function OrderCard({ o, riders }: { o: Order; riders: { id: string; full_name: s
 
 function Dialog({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center" onClick={onClose}>
-      <div className="bg-background w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <h3 className="font-bold text-lg">{title}</h3>
-        {children}
-      </div>
-    </div>
+    <Modal title={title} onClose={onClose} size="md">
+      {children}
+    </Modal>
   );
 }
 

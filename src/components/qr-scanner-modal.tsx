@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { X, Camera } from "lucide-react";
+import { Camera } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 
 export function QRScannerModal({ onClose, onScan }: { onClose: () => void; onScan: (text: string) => void }) {
   const containerId = "bitepay-qr-reader";
@@ -68,12 +69,8 @@ export function QRScannerModal({ onClose, onScan }: { onClose: () => void; onSca
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 bg-foreground/70 grid place-items-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-2xl w-full max-w-sm p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-bold flex items-center gap-2"><Camera className="w-4 h-4 text-primary" /> Scan Customer QR</h3>
-          <Button variant="ghost" size="icon" aria-label="Close QR scanner" onClick={onClose}><X className="w-4 h-4" /></Button>
-        </div>
+    <Modal title="Scan Customer QR" icon={<Camera className="w-5 h-5" />} onClose={onClose} size="sm">
+      <div>
         <div id={containerId} className="w-full aspect-square bg-muted rounded-xl overflow-hidden" />
         {error ? (
           <div className="mt-3 text-sm text-destructive">{error}</div>
@@ -81,6 +78,6 @@ export function QRScannerModal({ onClose, onScan }: { onClose: () => void; onSca
           <div className="mt-3 text-xs text-muted-foreground text-center">Point the camera at the customer's BitePay ID card.</div>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }

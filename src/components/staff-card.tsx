@@ -8,6 +8,7 @@ import { useStore, type Profile } from "@/lib/store";
 import { uploadImage } from "@/lib/images.functions";
 import { nextStaffCode } from "@/lib/staff-code";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 
 /** Shrinks a picked photo to a small square before it is uploaded. */
 async function squarePhoto(file: File) {
@@ -59,8 +60,8 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
     ["Last sign-in", p.last_login ? new Date(p.last_login).toLocaleString() : "—"], ["Status", p.disabled ? "Suspended" : "Active"],
   ];
   return (
-    <div role="dialog" aria-modal="true" aria-label={p.full_name} className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-surface border rounded-2xl p-5 w-full max-w-sm max-h-[85dvh] overflow-y-auto space-y-4" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} title="Staff card" label={p.full_name} size="md">
+      <div className="space-y-4">
         <div className="flex items-center gap-4">
           {p.photo_url ? <img src={p.photo_url} alt={p.full_name} className="w-24 h-24 rounded-2xl object-cover" />
             : <div aria-hidden className="w-24 h-24 rounded-2xl bg-muted grid place-items-center text-3xl font-bold">{p.full_name.slice(0, 1).toUpperCase()}</div>}
@@ -98,6 +99,6 @@ export function StaffCard({ id, onClose }: { id: string; onClose: () => void }) 
         {msg && <p role="status" className="text-sm">{msg}</p>}
         <Button className="w-full" onClick={onClose}>Close</Button>
       </div>
-    </div>
+    </Modal>
   );
 }

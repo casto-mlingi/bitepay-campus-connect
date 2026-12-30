@@ -84,7 +84,7 @@ export function PosRoomBoard({ onRoomService }: { onRoomService: (stayId: string
       </div>
       {checkIn && (
         <Dialog open onOpenChange={(o) => { if (!o) setCheckIn(null); }}>
-          <DialogContent className="w-[calc(100%-1.5rem)] sm:max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl p-4 sm:p-6 data-[state=open]:animate-none data-[state=closed]:animate-none">
+          <DialogContent className="p-4 pt-16 sm:p-6 sm:max-w-2xl sm:rounded-2xl data-[state=open]:animate-none data-[state=closed]:animate-none">
             <div className="pr-8 min-w-0"><DialogTitle className="text-lg font-bold"><span>Check in</span> · <span>Room</span> <span data-no-translate>{checkIn.room_no}</span></DialogTitle><DialogDescription className="text-xs mt-1"><span data-no-translate>{[checkIn.building, checkIn.room_type, `${cur} ${checkIn.nightly_rate.toLocaleString()}`].filter(Boolean).join(" · ")}</span> <span>per night</span></DialogDescription></div>
             <GuestRegisterForm roomId={checkIn.id} />
             <Button variant="ghost" className="w-full min-h-11" onClick={() => setCheckIn(null)}>Close</Button>

@@ -51,8 +51,8 @@ export function FolioDialog({ stayId, onClose, onRoomService }: { stayId: string
   const out = (override: boolean) => { const r = checkOutGuest(stay.id, override); if (r.ok) onClose(); else setMsg(r.reason); };
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="w-[calc(100%-1.5rem)] sm:max-w-xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl p-0 gap-0 data-[state=open]:animate-none data-[state=closed]:animate-none">
-        <div className="bg-primary text-primary-foreground p-4 sm:p-5 pr-12 rounded-t-2xl">
+      <DialogContent className="p-0 sm:p-0 gap-0 sm:max-w-xl sm:rounded-2xl data-[state=open]:animate-none data-[state=closed]:animate-none">
+        <div className="bg-primary text-primary-foreground p-4 sm:p-5 pr-16 sm:pr-12 sm:rounded-t-2xl">
           <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
             <div className="grid place-items-center w-14 h-14 rounded-xl bg-primary-foreground/15 shrink-0"><BedDouble className="w-5 h-5" /><span data-no-translate className="text-sm font-bold leading-none">{stay.room_no}</span></div>
             <div className="min-w-0">

@@ -40,7 +40,7 @@ export function TopupReceiptButton({ payment, network }: { payment: Payment; net
     <>
       <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen(true)}><ReceiptText className="w-3 h-3 mr-1" /> Receipt</Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="sm:max-w-sm">
           <DialogHeader><DialogTitle>Top-up receipt</DialogTitle></DialogHeader>
           <div className="rounded-lg border p-4 text-sm space-y-1.5">
             <Row k="Date" v={date} />

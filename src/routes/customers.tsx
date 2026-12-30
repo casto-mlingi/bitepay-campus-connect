@@ -10,6 +10,7 @@ import { ListFilter, useListFilter } from "@/components/list-filter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { secretMatches } from "@/lib/secret-hash";
+import { Modal } from "@/components/ui/modal";
 
 export const Route = createFileRoute("/customers")({
   component: Customers,
@@ -458,12 +459,8 @@ function AddCustomerModal({ onClose, onCreate }: { onClose: () => void; onCreate
   const [phone, setPhone] = useState("");
   const [bal, setBal] = useState<number>(0);
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-2xl w-full max-w-md p-5" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-bold text-lg">Add Prepaid Customer</h3>
-          <button onClick={onClose} className="p-1 hover:bg-muted rounded"><X className="w-4 h-4" /></button>
-        </div>
+    <Modal title="Add Prepaid Customer" onClose={onClose} size="md">
+      <div>
         <div className="space-y-3">
           <label className="block">
             <span className="text-xs text-muted-foreground">Full name</span>
@@ -486,7 +483,7 @@ function AddCustomerModal({ onClose, onCreate }: { onClose: () => void; onCreate
           <Button onClick={() => onCreate(name, phone, bal)} disabled={!name.trim() || !phone.trim()}>Create Customer</Button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 

@@ -9,6 +9,7 @@ import { Lock, ShieldCheck } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
 import { downloadReceipt, printReceipt } from "@/lib/receipt";
 import { CustomerShell } from "@/components/customer-shell";
+import { Modal } from "@/components/ui/modal";
 
 export const Route = createFileRoute("/dashboard")({
   component: Dashboard,
@@ -267,12 +268,8 @@ function Dashboard() {
       )}
 
       {showNotif && (
-        <div className="fixed inset-0 z-[60] bg-black/60 flex items-end sm:items-center sm:justify-center" onClick={() => setShowNotif(false)}>
-          <div className="bg-background rounded-t-3xl sm:rounded-3xl w-full max-w-md p-5 max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <div className="font-bold text-lg">Notifications</div>
-              <button onClick={() => setShowNotif(false)} className="p-1 rounded hover:bg-muted"><X className="w-4 h-4" /></button>
-            </div>
+        <Modal title="Notifications" onClose={() => setShowNotif(false)} size="md" z={60}>
+          <div>
             {myNotifs.length === 0 ? (
               <div className="text-center py-10 text-muted-foreground">
                 <Bell className="w-8 h-8 mx-auto mb-2 opacity-40" />
@@ -296,7 +293,7 @@ function Dashboard() {
               </ul>
             )}
           </div>
-        </div>
+        </Modal>
       )}
     </CustomerShell>
 

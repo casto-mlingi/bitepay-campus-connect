@@ -32,6 +32,7 @@ import { productionDishCost } from "@/lib/production-display";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/lib/i18n";
 import { PotRecipeCook } from "@/components/pot-recipe-cook";
+import { Modal } from "@/components/ui/modal";
 
 
 
@@ -1388,15 +1389,9 @@ function RequestDetailModal({ req, onClose }: { req: CustomDishRequest; onClose:
   const canCancel = hasStaffRole("supervisor") && !["fulfilled", "cancelled", "rejected"].includes(req.status);
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/60 grid place-items-center p-4 overflow-y-auto" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="bg-background rounded-3xl w-full max-w-2xl p-6 my-8">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 className="font-bold text-xl">{req.dish_name}</h3>
-            <p className="text-sm text-muted-foreground">{req.customer_name} · {req.customer_phone}</p>
-          </div>
-          <button onClick={onClose} className="p-2 rounded-lg hover:bg-muted"><X className="w-4 h-4" /></button>
-        </div>
+    <Modal title={req.dish_name} onClose={onClose} size="xl" z={60}>
+      <div>
+        <p className="text-sm text-muted-foreground">{req.customer_name} · {req.customer_phone}</p>
 
         <div className="grid sm:grid-cols-2 gap-3 mt-4 text-sm">
           <Info label="Status" value={req.status.replace(/_/g, " ")} />
@@ -1464,7 +1459,7 @@ function RequestDetailModal({ req, onClose }: { req: CustomDishRequest; onClose:
           </button>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -1625,12 +1620,9 @@ function StaffRequestModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/60 grid place-items-center p-4 overflow-y-auto" onClick={onClose}>
-      <form onClick={(e) => e.stopPropagation()} onSubmit={submit} className="bg-background rounded-3xl w-full max-w-lg p-6 my-8 space-y-4">
-        <div>
-          <h3 className="font-bold text-lg">New menu request</h3>
-          <p className="text-xs text-muted-foreground">Raise a custom dish for a client, assign stock and post it straight to the kitchen board.</p>
-        </div>
+    <Modal title="New menu request" onClose={onClose} size="lg" z={70}>
+      <form onSubmit={submit} className="space-y-4">
+        <p className="text-xs text-muted-foreground">Raise a custom dish for a client, assign stock and post it straight to the kitchen board.</p>
 
         <div className="grid grid-cols-2 gap-2">
           {(["wallet", "on_delivery"] as const).map((m) => (
@@ -1706,7 +1698,7 @@ function StaffRequestModal({ onClose }: { onClose: () => void }) {
           <button className="flex-1 bg-primary text-white font-bold py-3 rounded-xl">Post to kitchen</button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 

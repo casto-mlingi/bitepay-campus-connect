@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { uploadImage } from "@/lib/images.functions";
 import { Camera, Upload, X, Check, RotateCcw } from "lucide-react";
+import { Modal } from "@/components/ui/modal";
 
 // Reads a file to data URL while reporting progress (0..100).
 function readFileWithProgress(file: File, onProgress: (pct: number) => void): Promise<string> {
@@ -145,12 +146,8 @@ export function DishImagePicker({ value, onChange, onBusyChange }: Props) {
 
       {/* Crop modal */}
       {phase === "cropping" && source && (
-        <div className="fixed inset-0 z-[80] bg-black/70 grid place-items-center p-4">
-          <div className="bg-background rounded-2xl w-full max-w-md p-4">
-            <div className="flex items-center justify-between mb-3">
-              <div className="font-bold">Crop to square</div>
-              <button onClick={cancel} className="p-1.5 rounded-lg hover:bg-muted"><X className="w-4 h-4" /></button>
-            </div>
+        <Modal title="Crop to square" onClose={cancel} size="md" z={80} dismissOnBackdrop={false}>
+          <div>
             <div
               className="mx-auto relative overflow-hidden rounded-xl bg-black touch-none select-none"
               style={{ width: VIEW, height: VIEW }}
@@ -194,7 +191,7 @@ export function DishImagePicker({ value, onChange, onBusyChange }: Props) {
             </div>
             <p className="text-[10px] text-muted-foreground mt-2 text-center">Drag to reposition · pinch/scroll or use the slider to zoom</p>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

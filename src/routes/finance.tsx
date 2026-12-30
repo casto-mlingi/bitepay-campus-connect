@@ -8,10 +8,7 @@ import { retailUnitCostMap } from "@/lib/retail-stock";
 import { DEFAULT_RETAIL_MARKUP, suggestSellingPrice, costChangePercent, marginPercent, voucherTotal } from "@/lib/costing-rules";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import {
-  Wallet, Banknote, Package, Users, TrendingUp, TrendingDown,
-  ShoppingCart, Receipt, FileBarChart, Plus, Trash2, ArrowDownRight, ArrowUpRight, ArrowLeftRight, X, BookOpen, Smartphone, Truck, HandCoins,
-} from "lucide-react";
+import { Wallet, Banknote, Package, Users, TrendingUp, TrendingDown, ShoppingCart, Receipt, FileBarChart, Plus, Trash2, ArrowDownRight, ArrowUpRight, ArrowLeftRight, BookOpen, Smartphone, Truck, HandCoins } from "lucide-react";
 import { useStore, formatTZS, type PaymentMethod, type ExpenseCategory } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { useFinanceBooks } from "@/lib/use-finance-books";
@@ -20,6 +17,7 @@ import { PayablesPanel } from "@/components/payables-panel";
 import { ReceivablesPanel } from "@/components/receivables-panel";
 import { SafeCustodyPanel } from "@/components/safe-custody-panel";
 import { ACCOUNTS, buildLedger, trialBalance, balances, type AccountCode } from "@/lib/accounting";
+import { Modal } from "@/components/ui/modal";
 
 export const Route = createFileRoute("/finance")({
   component: FinancePage,
@@ -334,20 +332,8 @@ function TransferModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4" onClick={onClose}>
-      <form
-        onSubmit={submit}
-        onClick={(e) => e.stopPropagation()}
-        className="bg-surface rounded-2xl border shadow-xl w-full max-w-md p-5 space-y-4"
-      >
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-lg flex items-center gap-2">
-            <ArrowLeftRight className="w-5 h-5 text-primary" /> Transfer Funds
-          </h3>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg hover:bg-muted">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Modal title="Transfer Funds" icon={<ArrowLeftRight className="w-5 h-5" />} onClose={onClose} size="md">
+      <form onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => setFrom("cash")}
             className={`p-3 rounded-xl border text-left ${from === "cash" ? "border-primary bg-primary/5" : ""}`}>
@@ -381,7 +367,7 @@ function TransferModal({
           <button className="flex-1 py-2.5 rounded-xl bg-primary text-white font-semibold text-sm">Confirm Transfer</button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 
