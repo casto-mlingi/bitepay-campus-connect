@@ -14,7 +14,7 @@ import { MobilePaymentsList, PayStateBadge, TopupHelp, useMyMobilePayments } fro
 
 export const Route = createFileRoute("/topup")({
   component: TopUpPage,
-  head: () => ({ meta: [{ title: "Top-Up — BitePay" }, { name: "description", content: "Request a wallet top-up on BitePay." }, { property: "og:title", content: "Top-Up — BitePay" }, { property: "og:description", content: "Request a wallet top-up on BitePay." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: () => ({ meta: [{ title: "Top-Up — BytePay" }, { name: "description", content: "Request a wallet top-up on BytePay." }, { property: "og:title", content: "Top-Up — BytePay" }, { property: "og:description", content: "Request a wallet top-up on BytePay." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
 });
 
 const presets = [5000, 10000, 20000, 50000];
@@ -196,7 +196,7 @@ function TopUpPage() {
                   <div className="font-semibold">{formatTZS(r.amount)} <span className="text-xs text-muted-foreground font-normal">· ref {r.reference}</span></div>
                   <div className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString()}</div>
                   <div className="text-xs text-muted-foreground mt-0.5">
-                    {r.status === "approved" ? `Payment confirmed by BitePay — receipt ${r.reference}, TZS ${r.amount.toLocaleString()} added.` : r.status === "rejected" ? "Not confirmed. No money was added." : r.assist_requested_at ? `Sent to the cashier with receipt ${r.reference} and TZS ${r.amount.toLocaleString()} — waiting for manual check.` : `Checking with the store's payment phone… ${Math.max(0, Math.ceil((r.created_at + 600000 - now) / 60000))} min left`}
+                    {r.status === "approved" ? `Payment confirmed by BytePay — receipt ${r.reference}, TZS ${r.amount.toLocaleString()} added.` : r.status === "rejected" ? "Not confirmed. No money was added." : r.assist_requested_at ? `Sent to the cashier with receipt ${r.reference} and TZS ${r.amount.toLocaleString()} — waiting for manual check.` : `Checking with the store's payment phone… ${Math.max(0, Math.ceil((r.created_at + 600000 - now) / 60000))} min left`}
                   </div>
                   {r.status === "rejected" && r.reject_reason && (
                     <div className="text-xs text-destructive mt-0.5">Reason: {r.reject_reason}</div>

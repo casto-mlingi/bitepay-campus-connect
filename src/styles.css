@@ -39,7 +39,7 @@
 
 :root {
   --radius: 0.75rem;
-  /* BitePay palette */
+  /* BytePay palette */
   --background: oklch(0.972 0.003 264);        /* #F3F4F6 light gray */
   --foreground: oklch(0.278 0.03 265);         /* #1F2937 dark slate */
   --surface: oklch(1 0 0);                     /* #FFFFFF */

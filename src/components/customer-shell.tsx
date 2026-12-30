@@ -34,7 +34,7 @@ export function CustomerShell({ children, active }: { children: ReactNode; activ
         <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
           <Link to="/dashboard" className="flex items-center gap-2 shrink-0">
             <BrandLogo className="w-8 h-8" />
-            <span className="font-bold text-lg hidden xs:inline">BitePay</span>
+            <span className="font-bold text-lg hidden xs:inline">BytePay</span>
           </Link>
 
           {/* Store switcher */}

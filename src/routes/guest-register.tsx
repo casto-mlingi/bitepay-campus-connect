@@ -10,9 +10,9 @@ import { GuestRegisterForm } from "@/components/hotel/guest-register-form";
 export const Route = createFileRoute("/guest-register")({
   component: GuestKiosk,
   head: () => ({ meta: [
-    { title: "Guest check-in — BitePay" },
+    { title: "Guest check-in — BytePay" },
     { name: "description", content: "Guests type their name and scan their ID or passport to check in." },
-    { property: "og:title", content: "Guest check-in — BitePay" },
+    { property: "og:title", content: "Guest check-in — BytePay" },
     { property: "og:description", content: "Self check-in with ID or passport scan." },
     { property: "og:type", content: "website" },
     { name: "twitter:card", content: "summary" },

@@ -15,7 +15,7 @@ export function ZebraDirect({ one, selected, onPrinted }: { one?: EplLabel; sele
     setMsg(error || "Sent to the printer");
     if (!error && ids.length && window.confirm("Did the labels print correctly?")) onPrinted(ids);
   };
-  const test: EplLabel = { shop: "BitePay test", name: "Alignment test label", price: 35000, barcode: "000001591", copies: 1 };
+  const test: EplLabel = { shop: "BytePay test", name: "Alignment test label", price: 35000, barcode: "000001591", copies: 1 };
   return (
     <div className="border-t pt-3 space-y-2">
       <h3 className="font-semibold text-sm">Zebra direct (EPL, 3 × 2 in)</h3>

@@ -34,7 +34,7 @@ export type ModuleKey = keyof StoreModules;
 export function moduleAvailable(key: ModuleKey, store: StoreLike, plan?: SubscriptionPlan): { available: boolean; reason?: string } {
   const base = businessFeatures(store?.business_type, plan ?? store?.subscription?.plan);
   if (key === "kitchen" && !base.kitchen) {
-    return { available: false, reason: "A kitchen inside a shop or supermarket (cooked food sold next to shelf stock) needs the mixed-stock setup. Ask BitePay support to enable it when your kitchen is ready." };
+    return { available: false, reason: "A kitchen inside a shop or supermarket (cooked food sold next to shelf stock) needs the mixed-stock setup. Ask BytePay support to enable it when your kitchen is ready." };
   }
   if (key === "prepaidWallet" && !base.prepaidWallet) return { available: false, reason: "Prepaid wallets need the Growth package or higher." };
   return { available: true };

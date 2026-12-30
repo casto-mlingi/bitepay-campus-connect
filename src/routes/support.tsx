@@ -9,10 +9,10 @@ import { Label } from "@/components/ui/label";
 export const Route = createFileRoute("/support")({
   component: SupportPage,
   head: () => ({ meta: [
-    { title: "Support — BitePay" },
-    { name: "description", content: "Submit a support ticket to the BitePay team." },
-    { property: "og:title", content: "BitePay Support" },
-    { property: "og:description", content: "Get help from the BitePay team." },
+    { title: "Support — BytePay" },
+    { name: "description", content: "Submit a support ticket to the BytePay team." },
+    { property: "og:title", content: "BytePay Support" },
+    { property: "og:description", content: "Get help from the BytePay team." },
   
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },] }),
@@ -59,7 +59,7 @@ function SupportPage() {
           <Link to="/staff" className="inline-flex items-center gap-1.5 text-sm text-white/80 hover:text-white"><ArrowLeft className="w-4 h-4" /> Back to console</Link>
           <div className="text-right">
             <div className="font-bold">Support</div>
-            <div className="text-[10px] uppercase tracking-widest text-white/70">BitePay Help Center</div>
+            <div className="text-[10px] uppercase tracking-widest text-white/70">BytePay Help Center</div>
           </div>
         </div>
       </header>

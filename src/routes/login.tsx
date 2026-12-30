@@ -11,10 +11,10 @@ import { Label } from "@/components/ui/label";
 export const Route = createFileRoute("/login")({
   component: LoginPage,
   head: () => ({ meta: [
-    { title: "Sign in — BitePay" },
-    { name: "description", content: "Sign in to your BitePay wallet or staff console." },
-    { property: "og:title", content: "Sign in — BitePay" },
-    { property: "og:description", content: "Access your BitePay customer wallet or staff console." },
+    { title: "Sign in — BytePay" },
+    { name: "description", content: "Sign in to your BytePay wallet or staff console." },
+    { property: "og:title", content: "Sign in — BytePay" },
+    { property: "og:description", content: "Access your BytePay customer wallet or staff console." },
   
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },] }),
@@ -79,7 +79,7 @@ function LoginPage() {
     if (phone.replace(/\D/g, "").length < 9) return setError("Enter your registered WhatsApp number first, then tap Forgot password.");
     const contact = (store?.contact_phone ?? stores.find((s) => s.contact_phone)?.contact_phone ?? "").replace(/\D/g, "").replace(/^0/, "255");
     if (!contact) return setError("Store contact not available. Ask the counter to reset your password.");
-    const msg = `Hello, I forgot my BitePay password. Please reset it and send me a temporary password on WhatsApp. My number: ${phone.trim()}`;
+    const msg = `Hello, I forgot my BytePay password. Please reset it and send me a temporary password on WhatsApp. My number: ${phone.trim()}`;
     window.open(`https://wa.me/${contact}?text=${encodeURIComponent(msg)}`, "_blank");
     setError("");
   };
@@ -133,7 +133,7 @@ function LoginPage() {
         <div className="absolute -left-16 top-24 w-40 h-40 rounded-full bg-white/10" />
         <div className="relative flex flex-col items-center text-center">
           <BrandLogo variant="on-orange" className="w-16 h-16 rounded-2xl mb-3" />
-          <h1 className="text-3xl font-extrabold tracking-tight">BitePay</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight">BytePay</h1>
           <p className="mt-1.5 text-white/85 text-sm max-w-xs">Smart POS & prepaid customer wallets</p>
         </div>
       </div>
@@ -252,7 +252,7 @@ function LoginPage() {
             </div>
           </div>
         </div>
-        <p className="text-center text-xs text-muted-foreground mt-6">© BitePay — Smart POS & Business Management System</p>
+        <p className="text-center text-xs text-muted-foreground mt-6">© BytePay — Smart POS & Business Management System</p>
         {APP_VERSION && <p className="text-center text-[10px] text-muted-foreground/70 mt-1 select-text">App version: {APP_VERSION}</p>}
       </div>
     </div>

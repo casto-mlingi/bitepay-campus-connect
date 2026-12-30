@@ -19,11 +19,11 @@ const STEP_LABELS = ["Store", "Service", "Credit", "Cash", "Stock", "Menu", "Own
 export const Route = createFileRoute("/setup")({
   component: SetupWizard,
   head: () => ({ meta: [
-    { title: "Set up your store — BitePay" },
-    { name: "description", content: "First-run setup for the BitePay store owner. Create your store profile and manager account." },
+    { title: "Set up your store — BytePay" },
+    { name: "description", content: "First-run setup for the BytePay store owner. Create your store profile and manager account." },
   
-      { property: "og:title", content: "Set up your store — BitePay" },
-      { property: "og:description", content: "First-run setup for the BitePay store owner. Create your store profile and manager account." },
+      { property: "og:title", content: "Set up your store — BytePay" },
+      { property: "og:description", content: "First-run setup for the BytePay store owner. Create your store profile and manager account." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },] }),
 });
@@ -149,7 +149,7 @@ function SetupWizard() {
         <div className="absolute -left-16 top-24 w-40 h-40 rounded-full bg-white/10" />
         <div className="relative flex flex-col items-center text-center">
           <BrandLogo variant="on-orange" className="w-16 h-16 rounded-2xl mb-3" />
-          <h1 className="text-3xl font-extrabold tracking-tight">Set up BitePay</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight">Set up BytePay</h1>
           <p className="mt-1.5 text-white/85 text-sm max-w-xs">A few easy steps — you can change everything later in Settings.</p>
           <div className="flex items-center gap-1.5 mt-5 flex-wrap justify-center">
             {STEP_LABELS.map((l, i) => <StepDot key={l} n={i + 1} active={step === i + 1} done={step > i + 1} label={retail && l === "Menu" ? "Products" : l} />)}
@@ -191,7 +191,7 @@ function SetupWizard() {
               </div>
               <p className="text-xs text-muted-foreground flex items-start gap-1.5 -mt-1">
                 <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-                <span><strong>Low-balance nudge</strong> is the wallet balance at which BitePay sends the customer an in-app push notification. When their balance drops below this amount after a purchase, they'll see a pop-up reminder next time they open the app so they can top up before their next order.</span>
+                <span><strong>Low-balance nudge</strong> is the wallet balance at which BytePay sends the customer an in-app push notification. When their balance drops below this amount after a purchase, they'll see a pop-up reminder next time they open the app so they can top up before their next order.</span>
               </p>
               {error && <p className="text-sm text-destructive">{error}</p>}
               <Button type="submit" className="w-full h-12 rounded-xl text-base font-semibold">Continue <ArrowRight className="ml-2 w-4 h-4" /></Button>
@@ -331,7 +331,7 @@ function SetupWizard() {
             </form>
           )}
         </div>
-        <p className="text-center text-xs text-muted-foreground mt-6">© BitePay — first-run setup</p>
+        <p className="text-center text-xs text-muted-foreground mt-6">© BytePay — first-run setup</p>
       </div>
     </div>
   );

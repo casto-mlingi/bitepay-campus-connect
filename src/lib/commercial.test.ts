@@ -62,7 +62,7 @@ test("a paid plan activates the package and later price changes leave the custom
   const c = cfg();
   const rec = bill(c, quote(c, [{ item_id: "hotel", qty: 1, cycle: "annual" } as never]));
   const sub = subscriptionAfterBilling({ plan: "trial" as const, status: "active", expires_at: 500, monthly_price: 0 }, rec, 1000) as Record<string, unknown>;
-  assert.equal(sub["plan"], "pro"); assert.equal(sub["product"], "BitePay Hotel Edition"); assert.equal(sub["price"], 1290); assert.equal(sub["currency"], "USD");
+  assert.equal(sub["plan"], "pro"); assert.equal(sub["product"], "BytePay Hotel Edition"); assert.equal(sub["price"], 1290); assert.equal(sub["currency"], "USD");
   assert.equal(sub["expires_at"], 1000 + 365 * 86400000);
   const hotel = findItem(c.catalogs.international, "hotel"); assert.ok(hotel); hotel.price = 999;
   assert.equal(rec.total, 1290); assert.equal(sub["price"], 1290);
@@ -98,9 +98,9 @@ test("saved settings survive and missing parts fall back to the defaults", () =>
 
 test("cash and manual fees cannot be enabled, even by an invalid saved config", () => {
   const c = cfg(); c.catalogs.international.fees.cash = 1;
-  assert.throws(() => validateCommercial(c), /no BitePay fee/);
+  assert.throws(() => validateCommercial(c), /no BytePay fee/);
   c.catalogs.international.fees.cash = 0; c.catalogs.local.fees.manual = 2;
-  assert.throws(() => validateCommercial(c), /no BitePay fee/);
+  assert.throws(() => validateCommercial(c), /no BytePay fee/);
 });
 test("saved invoices cannot be repriced and cancellation requires a reason", () => {
   const rec = bill(cfg(), quote());

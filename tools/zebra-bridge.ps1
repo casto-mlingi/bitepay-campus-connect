@@ -1,4 +1,4 @@
-# Passes EPL from BitePay to the installed Windows printer. Changes no printer or driver setting.
+# Passes EPL from BytePay to the installed Windows printer. Changes no printer or driver setting.
 param([Parameter(Mandatory)][string]$Printer, [Parameter(Mandatory)][string]$Origin)
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -11,7 +11,7 @@ public static class Raw {
   [DllImport("winspool.drv")] static extern bool ClosePrinter(IntPtr h);
   public static bool Send(string printer, byte[] data) {
     IntPtr h; if (!OpenPrinter(printer, out h, IntPtr.Zero)) return false;
-    var di = new DocInfo { Name = "BitePay labels", Type = "RAW" };
+    var di = new DocInfo { Name = "BytePay labels", Type = "RAW" };
     int written = 0; bool ok = false;
     if (StartDocPrinter(h, 1, di) > 0) { ok = WritePrinter(h, data, data.Length, out written) && written == data.Length; EndDocPrinter(h); }
     ClosePrinter(h); return ok;
@@ -27,7 +27,7 @@ Write-Host "Ready: labels from $Origin go to '$Printer'. Keep this window open."
 while ($listener.IsListening) {
   $ctx = $listener.GetContext(); $req = $ctx.Request; $res = $ctx.Response
   $message = "ok"
-  # Only the BitePay site named above may print.
+  # Only the BytePay site named above may print.
   if ($req.Headers["Origin"] -ne $Origin) { $res.StatusCode = 403; $message = "This site is not allowed to print" }
   else {
     $res.AddHeader("Access-Control-Allow-Origin", $Origin)

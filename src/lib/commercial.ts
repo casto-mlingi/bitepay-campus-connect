@@ -1,5 +1,5 @@
 /**
- * BitePay commercial rules: one system, two price catalogs (Tanzania and international).
+ * BytePay commercial rules: one system, two price catalogs (Tanzania and international).
  * Pure: the admin console edits a CommercialConfig, and quotes, billing records and
  * revenue reports are all derived from it here.
  *  - The catalog follows the account's registered billing country, or the admin's override; never an IP address.
@@ -39,7 +39,7 @@ export type Channel = "card" | "mobile_money" | "bank" | "cash" | "manual";
 export const CHANNELS: Channel[] = ["card", "mobile_money", "bank", "cash", "manual"];
 export const CHANNEL_LABEL: Record<Channel, string> = { card: "Card payments", mobile_money: "Mobile money", bank: "Bank integrations", cash: "Normal cash POS sales", manual: "Manually recorded payments" };
 export type Catalog = { currency: Currency; annual_months: number; items: CatalogItem[]; fees: Record<Channel, number> };
-/** What a payment processor charges BitePay; kept apart from BitePay's own service fees. */
+/** What a payment processor charges BytePay; kept apart from BytePay's own service fees. */
 export type ProcessorCost = { id: string; name: string; channel: Channel; percent: number; fixed: number; currency: Currency };
 export type TaxRule = { country: string; name: string; percent: number };
 export type Promo = { id: string; code: string; name: string; percent: number; region: Region | "all"; kinds: ItemKind[]; ends_at?: number; active: boolean };
@@ -64,9 +64,9 @@ export function defaultCommercial(): CommercialConfig {
       local: {
         currency: "TZS", annual_months: 12, fees: { card: 0, mobile_money: 0, bank: 0, cash: 0, manual: 0 },
         items: [
-          plan("starter", "BitePay Starter", PLAN_PRICE.starter, "starter"), plan("growth", "BitePay Growth", PLAN_PRICE.growth, "growth"),
-          plan("pro", "BitePay Business Pro", PLAN_PRICE.pro, "pro"), plan("enterprise", "BitePay Enterprise", PLAN_PRICE.enterprise, "enterprise"),
-          plan("hotel", "BitePay Hotel Edition", 100000, "pro"),
+          plan("starter", "BytePay Starter", PLAN_PRICE.starter, "starter"), plan("growth", "BytePay Growth", PLAN_PRICE.growth, "growth"),
+          plan("pro", "BytePay Business Pro", PLAN_PRICE.pro, "pro"), plan("enterprise", "BytePay Enterprise", PLAN_PRICE.enterprise, "enterprise"),
+          plan("hotel", "BytePay Hotel Edition", 100000, "pro"),
           item("addon", "branch", "Additional Branch", 10000, "month"), item("addon", "register", "Additional POS Register", 5000, "month"),
           item("addon", "kds", "Kitchen Display Screen", 10000, "month"), item("addon", "hotel_desk", "Hotel Front Desk Module", 50000, "month"),
           item("addon", "accounting", "Accounting & Tax Export", 15000, "month"),
@@ -77,9 +77,9 @@ export function defaultCommercial(): CommercialConfig {
       international: {
         currency: "USD", annual_months: 10, fees: { card: 0.5, mobile_money: 0.3, bank: 0.3, cash: 0, manual: 0 },
         items: [
-          plan("starter", "BitePay Starter", 19, "starter"), plan("growth", "BitePay Growth", 39, "growth"),
-          plan("pro", "BitePay Business Pro", 79, "pro"), plan("enterprise", "BitePay Enterprise", 149, "enterprise"),
-          plan("hotel", "BitePay Hotel Edition", 129, "pro"),
+          plan("starter", "BytePay Starter", 19, "starter"), plan("growth", "BytePay Growth", 39, "growth"),
+          plan("pro", "BytePay Business Pro", 79, "pro"), plan("enterprise", "BytePay Enterprise", 149, "enterprise"),
+          plan("hotel", "BytePay Hotel Edition", 129, "pro"),
           item("addon", "branch", "Additional Branch", 5, "month"), item("addon", "register", "Additional POS Register", 5, "month"),
           item("addon", "kds", "Kitchen Display Screen", 9, "month"), item("addon", "hotel_desk", "Hotel Front Desk Module", 29, "month"),
           item("addon", "accounting", "Accounting & Tax Export", 15, "month"), item("addon", "api", "API Integration", 49, "month", true),
@@ -199,12 +199,12 @@ function totals(cfg: CommercialConfig, region: Region, country: string | undefin
   return { region, ...(country ? { country: country.trim().toUpperCase() } : {}), currency, lines, subtotal, discount, ...(promoCode && discount > 0 ? { promo_code: promoCode } : {}),
     ...(rule ? { tax_name: rule.name, tax_percent: rule.percent } : {}), tax, total: roundMoney(subtotal - discount + tax, currency) };
 }
-/** BitePay's own service fee on a customer's processed volume. The volume itself is not revenue. */
+/** BytePay's own service fee on a customer's processed volume. The volume itself is not revenue. */
 export function feeQuote(cfg: CommercialConfig, region: Region, channel: Channel, volume: number, country?: string): { ok: true; quote: Quote; percent: number } | { ok: false; reason: string } {
   const cat = cfg.catalogs[region];
   const percent = cat.fees[channel] ?? 0;
   if (!(volume > 0)) return { ok: false, reason: "Enter the processed amount." };
-  if (!(percent > 0)) return { ok: false, reason: `${CHANNEL_LABEL[channel]} carry no BitePay fee in this catalog.` };
+  if (!(percent > 0)) return { ok: false, reason: `${CHANNEL_LABEL[channel]} carry no BytePay fee in this catalog.` };
   const fee = roundMoney((volume * percent) / 100, cat.currency);
   const line: QuoteLine = { item_id: `fee_${channel}`, name: `Service fee ${percent}% · ${CHANNEL_LABEL[channel]}`, kind: "fee", qty: 1, unit_price: fee, total: fee, discount: 0, net: fee };
   return { ok: true, percent, quote: totals(cfg, region, country, cat.currency, [line]) };
@@ -220,7 +220,7 @@ export type BillingRecord = Quote & {
   method: Channel; reference: string; note?: string;
   /** Customer volume a service fee was charged on; reported separately, never as revenue. */
   volume?: number;
-  /** What BitePay actually received, in the currency it was received in, before processor costs. */
+  /** What BytePay actually received, in the currency it was received in, before processor costs. */
   settlement_currency: Currency; settlement_amount: number;
   /** Settlement units for one unit of the invoice currency, fixed when the record was made. */
   rate_used?: number;
@@ -272,7 +272,7 @@ export type RevenueReport = {
   tax: Money; gateway_costs: Money; fx: Money; records: number;
 };
 export type LegacyPayment = { amount: number; at: number };
-/** Recognised BitePay revenue (after discounts, before tax), each amount kept in its own currency. */
+/** Recognised BytePay revenue (after discounts, before tax), each amount kept in its own currency. */
 export function revenueReport(records: BillingRecord[], legacyLocal: LegacyPayment[], from = 0, to = Number.MAX_SAFE_INTEGER): RevenueReport {
   const blank = (): Record<RevenueGroup, Money> => ({ subscription: {}, addon: {}, fee: {}, service: {}, sms: {} });
   const out: RevenueReport = { revenue: { local: blank(), international: blank() }, volume: { local: {}, international: {} }, tax: {}, gateway_costs: {}, fx: {}, records: 0 };
@@ -310,7 +310,7 @@ export function validateCommercial(value: unknown): CommercialConfig {
       if (it.kind === "plan" && (it.per !== "month" || !["starter", "growth", "pro", "enterprise"].includes(String(it.entitlement)))) throw new Error("Choose an existing package entitlement for each plan.");
     }
     for (const c of CHANNELS) if (!finite(cat.fees[c], 100)) throw new Error("Service fees must be between 0 and 100 percent.");
-    if (cat.fees.cash !== 0 || cat.fees.manual !== 0) throw new Error("Normal cash and manually recorded payments carry no BitePay fee.");
+    if (cat.fees.cash !== 0 || cat.fees.manual !== 0) throw new Error("Normal cash and manually recorded payments carry no BytePay fee.");
   }
   for (const c of CURRENCIES) {
     if (typeof cfg.currencies[c] !== "boolean") throw new Error("Invalid currency setting.");

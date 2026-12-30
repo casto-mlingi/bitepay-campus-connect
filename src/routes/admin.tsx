@@ -19,10 +19,10 @@ import { activeDbProfile, DB_PROFILE_KEY, type DbProfileId } from "@/lib/use-sna
 export const Route = createFileRoute("/admin")({
   component: AdminPage,
   head: () => ({ meta: [
-    { title: "Admin Console — BitePay" },
-    { name: "description", content: "BitePay SaaS admin console — monitor stores, subscriptions, payments and support tickets." },
-    { property: "og:title", content: "BitePay Admin Console" },
-    { property: "og:description", content: "Super admin dashboard for BitePay." },
+    { title: "Admin Console — BytePay" },
+    { name: "description", content: "BytePay SaaS admin console — monitor stores, subscriptions, payments and support tickets." },
+    { property: "og:title", content: "BytePay Admin Console" },
+    { property: "og:description", content: "Super admin dashboard for BytePay." },
     { property: "og:type", content: "website" },
     { name: "twitter:card", content: "summary" },
   ] }),

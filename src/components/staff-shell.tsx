@@ -96,7 +96,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
             <Link to="/staff" className="flex items-center gap-2 min-w-0">
               <BrandLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" />
               <div className="min-w-0">
-                <div className="font-bold leading-tight truncate text-sm md:text-base">{store?.name ?? "BitePay"}</div>
+                <div className="font-bold leading-tight truncate text-sm md:text-base">{store?.name ?? "BytePay"}</div>
                 <div className="hidden md:block text-[10px] uppercase tracking-wider text-muted-foreground truncate">{t("Staff Console")}</div>
               </div>
             </Link>
@@ -248,7 +248,7 @@ function SubscriptionBanner({ daysLeft, blocked, status }: { daysLeft: number; b
   if (blocked) {
     return (
       <div className="bg-destructive text-destructive-foreground px-4 py-3 text-sm text-center font-semibold">
-        {status === "suspended" ? "Your BitePay account is suspended." : "Your BitePay subscription has expired."} Contact <Link to="/support" className="underline">support</Link> to reactivate.
+        {status === "suspended" ? "Your BytePay account is suspended." : "Your BytePay subscription has expired."} Contact <Link to="/support" className="underline">support</Link> to reactivate.
       </div>
     );
   }

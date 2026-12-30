@@ -75,7 +75,7 @@ export function QRScannerModal({ onClose, onScan }: { onClose: () => void; onSca
         {error ? (
           <div className="mt-3 text-sm text-destructive">{error}</div>
         ) : (
-          <div className="mt-3 text-xs text-muted-foreground text-center">Point the camera at the customer's BitePay ID card.</div>
+          <div className="mt-3 text-xs text-muted-foreground text-center">Point the camera at the customer's BytePay ID card.</div>
         )}
       </div>
     </Modal>

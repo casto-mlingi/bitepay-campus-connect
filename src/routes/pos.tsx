@@ -32,7 +32,7 @@ import { hasRooms, canCheckOut, folio } from "@/lib/hotel";
 
 export const Route = createFileRoute("/pos")({
   component: POS,
-  head: () => ({ meta: [{ title: "Walk-in POS — BitePay Staff" }, { name: "description", content: "Point of sale with wallet, cash and mobile money (Lipa Namba), receipts, refunds and offline queue." }, { property: "og:title", content: "Walk-in POS — BitePay Staff" }, { property: "og:description", content: "Point of sale with wallet, cash and mobile money (Lipa Namba), receipts, refunds and offline queue." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: () => ({ meta: [{ title: "Walk-in POS — BytePay Staff" }, { name: "description", content: "Point of sale with wallet, cash and mobile money (Lipa Namba), receipts, refunds and offline queue." }, { property: "og:title", content: "Walk-in POS — BytePay Staff" }, { property: "og:description", content: "Point of sale with wallet, cash and mobile money (Lipa Namba), receipts, refunds and offline queue." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
 });
 
 type Line = { product: Product; qty: number };

@@ -14,9 +14,9 @@ type Lookup = { found: true; reference: string; amount: number; used: boolean; r
 export const Route = createFileRoute("/topups")({
   component: TopupsDesk,
   head: () => ({ meta: [
-    { title: "Top-up confirmations — BitePay" },
+    { title: "Top-up confirmations — BytePay" },
     { name: "description", content: "Confirm customers' Lipa Namba and cash top-up references." },
-    { property: "og:title", content: "Top-up confirmations — BitePay" },
+    { property: "og:title", content: "Top-up confirmations — BytePay" },
     { property: "og:description", content: "Confirm customers' Lipa Namba and cash top-up references." },
     { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
   ] }),
@@ -220,6 +220,6 @@ function TopupsDesk() {
 
 function GwBadge({ l }: { l: Lookup }) {
   if (l.found && l.used) return <div className="mt-1 inline-block rounded bg-destructive/15 text-destructive px-2 py-0.5 text-xs font-semibold">Receipt {l.reference} already used — do not credit</div>;
-  if (l.found) return <div className="mt-1 inline-block rounded bg-success/15 text-success px-2 py-0.5 text-xs font-semibold">✓ Confirmed by BitePay: receipt {l.reference} · TZS {l.amount.toLocaleString()}</div>;
+  if (l.found) return <div className="mt-1 inline-block rounded bg-success/15 text-success px-2 py-0.5 text-xs font-semibold">✓ Confirmed by BytePay: receipt {l.reference} · TZS {l.amount.toLocaleString()}</div>;
   return <div className="mt-1 inline-block rounded bg-muted text-muted-foreground px-2 py-0.5 text-xs font-semibold">Not on payment phone yet{l.suggestion ? ` · did you mean ${l.suggestion}?` : ""}</div>;
 }

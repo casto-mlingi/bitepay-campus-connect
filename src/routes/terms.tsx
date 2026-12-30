@@ -2,14 +2,14 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { LegalPage, LegalSection as Section, LegalContact, SELLER_NAME, linkClass } from "@/components/legal-page";
 
 const description =
-  "Terms and Conditions for BitePay, the POS, stock and prepaid wallet system provided by Computerized Africa Company Limited.";
+  "Terms and Conditions for BytePay, the POS, stock and prepaid wallet system provided by Computerized Africa Company Limited.";
 
 export const Route = createFileRoute("/terms")({
   head: () => ({
     meta: [
-      { title: "Terms & Conditions — BitePay" },
+      { title: "Terms & Conditions — BytePay" },
       { name: "description", content: description },
-      { property: "og:title", content: "Terms & Conditions — BitePay" },
+      { property: "og:title", content: "Terms & Conditions — BytePay" },
       { property: "og:description", content: description },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -23,28 +23,28 @@ function TermsPage() {
     <LegalPage title="Terms & Conditions" updated="11 December 2026">
       <Section title="1. Who you are contracting with">
         <p>
-          BitePay is provided by <b>{SELLER_NAME}</b> ("we", "us"), a company registered in
-          Tanzania. When you use BitePay you are entering into a contract with {SELLER_NAME}.
+          BytePay is provided by <b>{SELLER_NAME}</b> ("we", "us"), a company registered in
+          Tanzania. When you use BytePay you are entering into a contract with {SELLER_NAME}.
         </p>
       </Section>
 
       <Section title="2. Acceptance">
         <p>
-          By creating an account or continuing to use BitePay you agree to these terms. If you use
-          BitePay for a business, you confirm you have authority to accept them for that business.
+          By creating an account or continuing to use BytePay you agree to these terms. If you use
+          BytePay for a business, you confirm you have authority to accept them for that business.
           If you do not agree, please do not use the service.
         </p>
       </Section>
 
       <Section title="3. The service">
         <p>
-          BitePay is an online point-of-sale, stock, accounting and prepaid wallet system for
+          BytePay is an online point-of-sale, stock, accounting and prepaid wallet system for
           shops, supermarkets, restaurants, bars, hotels and canteens. The tools and the number of
           stores available to you depend on the package you choose: Starter, Growth, Business Pro
           or Enterprise. New accounts start with a free trial.
         </p>
         <p>
-          We give you a limited, non-exclusive, non-transferable right to use BitePay for your own
+          We give you a limited, non-exclusive, non-transferable right to use BytePay for your own
           business while your package is active.
         </p>
       </Section>
@@ -57,7 +57,7 @@ function TermsPage() {
       </Section>
 
       <Section title="5. Acceptable use">
-        <p>You must not misuse BitePay. In particular you must not:</p>
+        <p>You must not misuse BytePay. In particular you must not:</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>use it for anything unlawful, or to record false or fraudulent transactions;</li>
           <li>send spam or deceive customers, staff or other users;</li>
@@ -69,8 +69,8 @@ function TermsPage() {
 
       <Section title="6. Ownership">
         <p>
-          {SELLER_NAME} owns BitePay and all its intellectual property, including the software,
-          documentation, design and the BitePay name and logo. These terms do not transfer any of
+          {SELLER_NAME} owns BytePay and all its intellectual property, including the software,
+          documentation, design and the BytePay name and logo. These terms do not transfer any of
           it to you. The business records you enter remain yours; you allow us to host and process
           them only to provide the service.
         </p>
@@ -96,14 +96,14 @@ function TermsPage() {
 
       <Section title="8. Service level">
         <p>
-          We work to keep BitePay available and accurate, but we do not guarantee that it will be
-          uninterrupted or error-free. To the fullest extent the law allows, BitePay is provided
+          We work to keep BytePay available and accurate, but we do not guarantee that it will be
+          uninterrupted or error-free. To the fullest extent the law allows, BytePay is provided
           "as is" without implied warranties.
         </p>
       </Section>
 
       <Section title="9. Suspension and termination">
-        <p>We may suspend or end access to BitePay for:</p>
+        <p>We may suspend or end access to BytePay for:</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>a material breach of these terms;</li>
           <li>non-payment;</li>
@@ -111,7 +111,7 @@ function TermsPage() {
           <li>repeated or serious violations of these terms.</li>
         </ul>
         <p>
-          You may stop using BitePay at any time. When access ends, your records stay saved for a
+          You may stop using BytePay at any time. When access ends, your records stay saved for a
           reasonable period so you can renew or ask for a copy.
         </p>
       </Section>

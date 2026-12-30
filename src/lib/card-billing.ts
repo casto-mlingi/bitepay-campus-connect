@@ -1,5 +1,5 @@
 /**
- * Card (Paddle) billing rules for BitePay account packages.
+ * Card (Paddle) billing rules for BytePay account packages.
  * Pure: the webhook and server functions feed events in, and the result is
  * written to the shared records under a row lock.
  *  - A verified payment activates the package for every store of the owner at once.

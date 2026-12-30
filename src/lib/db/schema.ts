@@ -1,5 +1,5 @@
 /**
- * Drizzle schema mirroring the BitePay Postgres 18 database.
+ * Drizzle schema mirroring the BytePay Postgres 18 database.
  * Kept server-only via the .server-adjacent import from db.server.ts.
  * All monetary/quantity numerics are exposed as string (postgres.js default)
  * to avoid float rounding — cast at the application boundary.

@@ -23,9 +23,9 @@ export const Route = createFileRoute("/hotel")({
   validateSearch: (s: Record<string, unknown>): { tab: Tab; days?: number; q?: string; period?: GuestPeriod } => ({ tab: (TABS as readonly string[]).includes(String(s["tab"])) ? (s["tab"] as Tab) : "rooms", ...((PERIODS as readonly number[]).includes(Number(s["days"])) ? { days: Number(s["days"]) } : {}), ...(typeof s["q"] === "string" && s["q"] ? { q: s["q"].slice(0, 60) } : {}), ...(GUEST_PERIODS.includes(String(s["period"])) ? { period: s["period"] as GuestPeriod } : {}) }),
   component: HotelPage,
   head: () => ({ meta: [
-    { title: "Rooms & guests — BitePay Staff" },
+    { title: "Rooms & guests — BytePay Staff" },
     { name: "description", content: "Room board, guest check-in with NIDA card scan, guest register, departures queue and membership packages." },
-    { property: "og:title", content: "Rooms & guests — BitePay Staff" },
+    { property: "og:title", content: "Rooms & guests — BytePay Staff" },
     { property: "og:description", content: "Run hotel rooms, guest folios, check-outs and memberships." },
     { property: "og:type", content: "website" },
     { name: "twitter:card", content: "summary" },

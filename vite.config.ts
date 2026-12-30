@@ -36,19 +36,20 @@ export default defineConfig({
         outDir: "dist/client",
         devOptions: { enabled: false },
         manifest: {
-          name: "BitePay — Prepaid Canteen & Hotel Wallet",
-          short_name: "BitePay",
+          name: "BytePay — Smart POS & Business Management",
+          short_name: "BytePay",
           description:
-            "Prepaid wallet, ordering and canteen management that keeps working offline.",
+            "Sell, track stock and know your profit — POS, credit and wallets for shops, supermarkets, restaurants, bars, hotels and canteens. Keeps working offline.",
+          id: "/",
           start_url: "/",
           scope: "/",
           display: "standalone",
           background_color: "#ffffff",
-          theme_color: "#0f766e",
+          theme_color: "#f97316",
           icons: [
-            { src: "/bitepay-icon.png", sizes: "192x192", type: "image/png", purpose: "any" },
-            { src: "/bitepay-icon.png", sizes: "512x512", type: "image/png", purpose: "any" },
-            { src: "/bitepay-icon.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+            { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+            { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+            { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
           ],
         },
         workbox: {

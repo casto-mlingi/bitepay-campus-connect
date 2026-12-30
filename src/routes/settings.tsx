@@ -37,11 +37,11 @@ import { Modal } from "@/components/ui/modal";
 export const Route = createFileRoute("/settings")({
   component: SettingsPage,
   head: () => ({ meta: [
-    { title: "Store settings — BitePay Staff" },
-    { name: "description", content: "Configure your BitePay store profile and feature toggles." },
+    { title: "Store settings — BytePay Staff" },
+    { name: "description", content: "Configure your BytePay store profile and feature toggles." },
   
-      { property: "og:title", content: "Store settings — BitePay Staff" },
-      { property: "og:description", content: "Configure your BitePay store profile and feature toggles." },
+      { property: "og:title", content: "Store settings — BytePay Staff" },
+      { property: "og:description", content: "Configure your BytePay store profile and feature toggles." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },] }),
 });
@@ -163,7 +163,7 @@ function SettingsPage() {
 
   const pickPlan = (p: SubscriptionPlan) => {
     if (card?.live && p !== "trial") setChangeTo(p);
-    else if (region === "international" && !cardReady) { setToast("International packages are invoiced by BitePay. Tap Contact billing to request yours."); setTimeout(() => setToast(""), 4000); }
+    else if (region === "international" && !cardReady) { setToast("International packages are invoiced by BytePay. Tap Contact billing to request yours."); setTimeout(() => setToast(""), 4000); }
     else setPayPlan(p);
   };
   const payByCard = async (p: CardPlan) => {

@@ -5,7 +5,7 @@ import { inIframe, notify, permissionState, requestAlerts } from "@/lib/push-not
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 
 /**
- * Phone banner: offers "Install BitePay" (Android Chrome install prompt) and,
+ * Phone banner: offers "Install BytePay" (Android Chrome install prompt) and,
  * once the app runs from the home screen, asks to turn on order alerts.
  */
 export function InstallAlertsBanner() {
@@ -41,7 +41,7 @@ export function InstallAlertsBanner() {
   const enable = async () => {
     const r = await requestAlerts();
     setNeedsAlerts(false);
-    if (r === "granted") void notify({ title: "BitePay alerts are on", body: "New orders will ring here." });
+    if (r === "granted") void notify({ title: "BytePay alerts are on", body: "New orders will ring here." });
   };
   const close = () => { sessionStorage.setItem("bitepay.banner.hide", "1"); setHidden(true); };
 
@@ -49,7 +49,7 @@ export function InstallAlertsBanner() {
     <div className="fixed top-2 inset-x-2 z-[60] mx-auto max-w-md rounded-xl border bg-surface shadow-xl p-3 flex items-center gap-3">
       {installEvt ? <Download className="w-5 h-5 text-primary shrink-0" /> : <BellRing className="w-5 h-5 text-primary shrink-0" />}
       <div className="flex-1 text-sm">
-        <div className="font-semibold">{installEvt ? "Install BitePay" : "Turn on order alerts"}</div>
+        <div className="font-semibold">{installEvt ? "Install BytePay" : "Turn on order alerts"}</div>
         <div className="text-xs text-muted-foreground">{installEvt ? "Add it to your home screen for alerts and offline use." : "Ring this phone when a new order arrives."}</div>
       </div>
       <button onClick={installEvt ? install : enable} className="h-9 px-3 rounded-lg bg-primary text-primary-foreground text-sm font-semibold">

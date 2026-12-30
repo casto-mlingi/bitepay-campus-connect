@@ -23,10 +23,10 @@ export const Route = createFileRoute("/finance")({
   component: FinancePage,
   head: () => ({
     meta: [
-      { title: "Finance & Treasury — BitePay Staff" },
-      { name: "description", content: "Manage BitePay cash, stock purchases, customer balances, supplier bills and financial reports." },
-      { property: "og:title", content: "Finance & Treasury — BitePay Staff" },
-      { property: "og:description", content: "Treasury and accounting for BitePay retail and hospitality businesses." },
+      { title: "Finance & Treasury — BytePay Staff" },
+      { name: "description", content: "Manage BytePay cash, stock purchases, customer balances, supplier bills and financial reports." },
+      { property: "og:title", content: "Finance & Treasury — BytePay Staff" },
+      { property: "og:description", content: "Treasury and accounting for BytePay retail and hospitality businesses." },
     
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },],

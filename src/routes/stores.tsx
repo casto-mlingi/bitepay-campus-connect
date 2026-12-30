@@ -14,10 +14,10 @@ export const Route = createFileRoute("/stores")({
   component: StoresPage,
   head: () => ({
     meta: [
-      { title: "My stores — BitePay Staff" },
-      { name: "description", content: "Manage hospitality and retail branches within your BitePay account package." },
-      { property: "og:title", content: "My stores — BitePay Staff" },
-      { property: "og:description", content: "Manage hospitality and retail branches within your BitePay account package." },
+      { title: "My stores — BytePay Staff" },
+      { name: "description", content: "Manage hospitality and retail branches within your BytePay account package." },
+      { property: "og:title", content: "My stores — BytePay Staff" },
+      { property: "og:description", content: "Manage hospitality and retail branches within your BytePay account package." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
