@@ -56,3 +56,24 @@ test("createMemo hands back the same result until an input changes", () => {
   assert.notEqual(x3, x1); assert.equal(runs, 2);
   assert.equal(memo("other", [a], () => ({ v: 9 })).v, 9);
 });
+
+test("returned goods keep the books tied: held, written off and restocked all leave the opening catch-up unchanged", () => {
+  const sale = order("s", D(2026, 12, 20), 3000, { items: [{ product_id: "p1", name: "Milk", price: 1000, qty: 3 }], cost_amount: 1800 });
+  const credit = order("c", D(2026, 12, 21), -1000, { is_reversal: true, reversal_of: "s", cancel_reason: "Expired", cash_paid: -1000, cash_delta: -1000, cost_amount: -600, items: [{ product_id: "p1", name: "Milk", price: 1000, qty: -1, held: true, unit_cost: 600, return_reason: "Expired" }] });
+  const base = { orders: [sale, credit] as never, products: [{ id: "p1", store_id: "s1", opening_stock: 10, cost_price: 600 }] as never, expenses: [] };
+  const decision = (restock: number, lost: number) => ({ kind: "decision", id: "rd:c:0", store_id: "s1", case_id: "c:0", order_id: "c", product_id: "p1", name: "Milk", unit_cost: 600, reason: "Expired", restock_qty: restock, supplier_qty: 0, writeoff_qty: lost, loss_reason: lost ? "Expired" : undefined, restock_date: D(2026, 12, 22), date: D(2026, 12, 22), by_id: "u", by_name: "U", created_at: D(2026, 12, 22) }) as never;
+
+  const held = branch({ ...base, returnRecords: [] });
+  const lost = branch({ ...base, returnRecords: [decision(0, 1)] });
+  const back = branch({ ...base, returnRecords: [decision(1, 0)] });
+  const [bh, bl, bb] = [held, lost, back].map((d) => storeBooks(d));
+
+  assert.equal(bh.heldReturns.value, 600, "waiting goods are still ours");
+  assert.equal(bl.heldReturns.value, 0);
+  assert.equal(bl.opex - bh.opex, 600, "the write-off is a cost of exactly its value");
+  assert.equal(bb.opex, bh.opex, "restocking costs nothing");
+  assert.equal(bh.totalInventoryValue, 7 * 600 + 600, "7 on the shelf (10 − 3 sold) plus the 1 waiting, at cost");
+  const plug = (d: BranchData, b: ReturnType<typeof storeBooks>) => balances(storeLedger(d, b))["3000"];
+  assert.equal(plug(lost, bl), plug(held, bh));
+  assert.equal(plug(back, bb), plug(held, bh));
+});

@@ -8,7 +8,7 @@ import { repriced } from "./shelf-label";
 import { nextBarcodes } from "./shelf-label";
 import { STAFF_CREDIT_LIMIT } from "./staff-debts";
 import { staffDebtBalances } from "./staff-debts";
-import { buildReturn, type ReturnLine } from "./returns";
+import { buildReturn, reasonSummary, type ReturnLine } from "./returns";
 import { storeFeatures } from "./store-modules";
 import { createMemo, type BranchData } from "./store-finance";
 import { saleTax, orderTaxFields, validTaxCode, type TaxCode, type TaxSettings } from "./vat";
@@ -37,7 +37,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { hasTableService, isRetail, canApproveRefund, validScanGrant, newOrderId, type ScanGrant, type BusinessType } from "@/lib/business-rules";
 import { ownerPackage, businessFeatures, storeCreationReason, PLAN_PRICE, PLAN_LABEL, type SubscriptionPlan } from "./subscription-rules";
-import { retailStock, retailStockMap, retailUnitCost, type TradeUnit } from "./retail-stock";
+import { retailStock, retailStockMap, retailUnitCost, retailUnitCostMap, type TradeUnit } from "./retail-stock";
+import { returnCases as buildReturnCases, settlementCash, restockedMap, decisionByCase, settlementByCase, buildDecision, buildSettlement, type ReturnCase, type ReturnRecord, type DecisionInput, type SettlementInput } from "./return-cases";
 import { voucherTotal, validPercent } from "./costing-rules";
 import { normalizePack } from "./pack-units";
 import { canAutofillCount } from "./shift-stock";
@@ -420,7 +421,15 @@ export type Product = {
 export type OrderStatus = "new" | "in-progress" | "ready" | "completed";
 export type DeliveryType = "pickup" | "delivery";
 
-export type OrderItem = { product_id: string; name: string; price: number; qty: number; tax_code?: TaxCode; damaged?: boolean };
+export type OrderItem = {
+  product_id: string; name: string; price: number; qty: number; tax_code?: TaxCode; damaged?: boolean;
+  /** Credit-note lines only: the goods are held for the GRN manager and are not back in stock yet (return-cases). */
+  held?: boolean;
+  /** Credit-note lines only: cost per unit when the goods came back, so the loss can be valued. */
+  unit_cost?: number;
+  /** Credit-note lines only: why the customer brought it back. */
+  return_reason?: string;
+};
 export type Order = {
   cost_amount?: number;
   id: string;
@@ -908,7 +917,14 @@ type Ctx = {
   returnWalletCredit: (customerId: string, amount: number, pin: string) => Ok | Fail;
   reverseSale: (orderId: string, reason: string) => SaleResult;
   recordVoid: (item: { product_id: string; name: string; price: number; qty: number }) => void;
-  returnItems: (orderId: string, lines: ReturnLine[], reason: string, damaged: boolean) => SaleResult;
+  /** `held`: send the goods to the GRN manager for inspection instead of back on the shelf. */
+  returnItems: (orderId: string, lines: ReturnLine[], reason: string, held: boolean) => SaleResult;
+  /** Append-only inspection decisions and supplier answers for returned goods (return-cases). */
+  returnRecords: ReturnRecord[];
+  /** Every returned line that was held for inspection, oldest first. */
+  returnCases: ReturnCase[];
+  decideReturn: (caseId: string, input: DecisionInput) => Ok | Fail;
+  settleReturn: (caseId: string, input: SettlementInput) => Ok | Fail;
   findCustomer: (query: string) => Profile | null;
   addCustomer: (input: { full_name: string; phone: string; initial_balance?: number; default_password?: string }) => Profile | null;
   addRawMaterial: (r: Omit<RawMaterial, "id" | "store_id">) => void;
@@ -1213,6 +1229,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [riderHandovers, setRiderHandovers] = useState<RiderHandover[]>([]);
   const [vendorPayments, setVendorPayments] = useState<VendorPayment[]>([]);
   const [staffDebtPayments, setStaffDebtPayments] = useState<StaffDebtPayment[]>([]);
+  const [returnRecords, setReturnRecords] = useState<ReturnRecord[]>([]);
   const [safeMovements, setSafeMovements] = useState<SafeMovement[]>([]);
   const [hotelRooms, setHotelRooms] = useState<HotelRoom[]>([]);
   const [hotelStays, setHotelStays] = useState<HotelStay[]>([]);
@@ -1303,13 +1320,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
       purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
       smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
       adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq,
     }),
     [profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
      purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
      smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
      adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq],
   );
   type Snapshot = typeof snapshot;
@@ -1350,6 +1367,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (s.riderHandovers) setRiderHandovers(s.riderHandovers);
     if (s.vendorPayments) setVendorPayments(s.vendorPayments);
     if (s.staffDebtPayments) setStaffDebtPayments(s.staffDebtPayments);
+    if (s.returnRecords) setReturnRecords(s.returnRecords);
     if (s.safeMovements) setSafeMovements(s.safeMovements);
     if (s.hotelRooms) setHotelRooms(s.hotelRooms);
     if (s.hotelStays) setHotelStays(s.hotelStays);
@@ -1386,6 +1404,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       : (rawUser?.store_id ?? null);
   const currentStoreId = activeStoreId;
   const store = stores.find((s) => s.id === currentStoreId) ?? null;
+  /** Returned goods the GRN manager put back on the shelf, per product, for the active store. */
+  const restockedHere = useMemo(() => restockedMap(returnRecords.filter((r) => r.store_id === currentStoreId)), [returnRecords, currentStoreId]);
   const hasOwner = profiles.some((p) => p.role === "staff" && p.staff_role === "owner" && !p.disabled);
   const LOW_BALANCE_THRESHOLD = store?.low_balance_threshold ?? 3000;
 
@@ -1710,6 +1730,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const cartTotal = useMemo(() => cart.reduce((s, c) => s + c.product.price * c.qty, 0), [cart]);
 
 
+  /** Each credit note gets its own number for the day: one more than the credit notes already issued today. */
+  const creditNoteNo = () => {
+    const prefix = `CN-${todayKey()}-`;
+    return `${prefix}${pad(orders.filter((o) => o.is_reversal && (o.receipt_no ?? "").startsWith(prefix)).length + 1)}`;
+  };
   const nextReceiptNo = () => {
     const day = todayKey();
     let no = "";
@@ -1768,7 +1793,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       for (const i of items) quantities.set(i.product_id, (quantities.get(i.product_id) ?? 0) + i.qty);
       for (const [productId, qty] of quantities) {
         const p = products.find((p) => p.id === productId && p.store_id === currentStoreId && !p.archived_at);
-        if (!p || qty > retailStock(p, purchases.filter((r) => r.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId))) return { ok: false, reason: "Not enough product stock" };
+        if (!p || qty > retailStock(p, purchases.filter((r) => r.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId), restockedHere)) return { ok: false, reason: "Not enough product stock" };
       }
       prepare = false;
     }
@@ -1802,7 +1827,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const post = { ...cust, wallet_balance: custWallet - walletCharge + loyalty, store_id: currentStoreId };
     pushNudgeIfLow(post);
     return { ok: true, order };
-  }, [can, profiles, currentUser, activeShift, pushNudgeIfLow, currentStoreId, adjustBank, adjustCash, setWallet, consumePlates, attributionFor, waiterFor, stores, products, purchases, orders, store, taxCodeOf]);
+  }, [can, profiles, currentUser, activeShift, pushNudgeIfLow, currentStoreId, adjustBank, adjustCash, setWallet, consumePlates, attributionFor, waiterFor, stores, products, purchases, orders, store, taxCodeOf, restockedHere]);
 
 
   const _executeCashSale = useCallback((items: OrderItem[], cashReceived: number, customerName: string, tender: "cash" | "mobile", reference?: string, table_no?: string, kitchen_note?: string, prepare = false, waiterId?: string, changeCustomer?: { phone: string; name?: string }): SaleResult => {
@@ -1829,7 +1854,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       for (const i of items) quantities.set(i.product_id, (quantities.get(i.product_id) ?? 0) + i.qty);
       for (const [productId, qty] of quantities) {
         const p = products.find((p) => p.id === productId && p.store_id === currentStoreId && !p.archived_at);
-        if (!p || qty > retailStock(p, purchases.filter((r) => r.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId))) return { ok: false, reason: "Not enough product stock" };
+        if (!p || qty > retailStock(p, purchases.filter((r) => r.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId), restockedHere)) return { ok: false, reason: "Not enough product stock" };
       }
       prepare = false;
     }
@@ -1859,11 +1884,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTransactions((prev) => [{ id: uid("change"), store_id: currentStoreId, customer_id: target.id, order_id: id, type: "topup", balance_before: walletFor(target, currentStoreId), amount: settlement.changeSaved, description: `Change saved · ${receipt_no}`, created_at: Date.now(), tender, by_name: currentUser?.full_name }, ...prev]);
     }
     return { ok: true, order };
-  }, [can, currentUser, activeShift, currentStoreId, adjustBank, adjustCash, consumePlates, attributionFor, waiterFor, profiles, setWallet, cash, orgIdOfId, products, purchases, orders, store, taxCodeOf]);
+  }, [can, currentUser, activeShift, currentStoreId, adjustBank, adjustCash, consumePlates, attributionFor, waiterFor, profiles, setWallet, cash, orgIdOfId, products, purchases, orders, store, taxCodeOf, restockedHere]);
 
   // Stock lookups are built once per data change so screens with thousands of items read them instantly.
   const retailMode = isRetail(store?.business_type);
-  const retailStockById = useMemo(() => retailMode && currentStoreId ? retailStockMap(products.filter((p) => p.store_id === currentStoreId), scopedPurchases, scopedOrders) : null, [retailMode, currentStoreId, products, scopedPurchases, scopedOrders]);
+  const returnCasesHere = useMemo(() => buildReturnCases(scopedOrders), [scopedOrders]);
+  const retailStockById = useMemo(() => retailMode && currentStoreId ? retailStockMap(products.filter((p) => p.store_id === currentStoreId), scopedPurchases, scopedOrders, restockedHere) : null, [retailMode, currentStoreId, products, scopedPurchases, scopedOrders, restockedHere]);
   const batchPlatesById = useMemo(() => {
     const m = new Map<string, number>();
     for (const b of scopedBatches) m.set(b.product_id, (m.get(b.product_id) ?? 0) + b.plates_remaining);
@@ -1900,6 +1926,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       transactions: branchMemo(k("tx"), [transactions], () => transactions.filter((x) => x.store_id === storeId)),
       shifts: branchMemo(k("shifts"), [shifts], () => shifts.filter((x) => x.store_id === storeId)),
       staffDebtPayments: branchMemo(k("debtpay"), [staffDebtPayments], () => staffDebtPayments.filter((x) => x.store_id === storeId)),
+      returnRecords: branchMemo(k("retrec"), [returnRecords], () => returnRecords.filter((x) => x.store_id === storeId)),
       cash: treasury.cash, bank: treasury.bank,
       customers: branchMemo(k("customers"), [profiles, transactions, stores], () => profiles
         .filter((p) => p.role === "customer" && (siblings.has(p.store_id ?? "") || p.store_id === orgId))
@@ -1914,7 +1941,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Same object while nothing in it changed, so results cached on it stay valid.
     return branchMemo(k("obj"), Object.values(out), () => out);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, staffDebtPayments, profiles, openBills, payLaterRequests, riderHandovers]);
+  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, staffDebtPayments, returnRecords, profiles, openBills, payLaterRequests, riderHandovers]);
 
   const value: Ctx = useMemo(() => ({
     currentUser, sessionReady, profiles: scopedProfiles.map((p) => p.role === "customer" ? { ...p, wallet_balance: walletFor(p, currentStoreId) } : p), allProfiles: profiles, products: scopedProducts, archivedProducts,
@@ -2481,27 +2508,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTransactions((prev) => [{ id: uid("payout"), store_id: currentStoreId, customer_id: customerId, type: "deduction", amount, description: `Customer change returned in cash · by ${currentUser.full_name}`, created_at: Date.now(), wallet_payout: true, tender: "cash", balance_before: balance, by_name: currentUser.full_name, shift_id: activeShift.id }, ...prev]);
       return { ok: true };
     },
-    returnItems(orderId, lines, reason, damaged) {
+    returnItems(orderId, lines, reason, held) {
       if (!currentUser || currentUser.role !== "staff" || !["owner", "supervisor", "cashier"].includes(currentUser.staff_role ?? "")) return { ok: false, reason: "Only a cashier, supervisor or the owner can receive returns" };
       const original = orders.find((o) => o.id === orderId && o.store_id === currentStoreId);
       if (!original || !currentStoreId || !isRetail(store?.business_type) || original.reversed || original.is_reversal || original.payment_status !== "paid") return { ok: false, reason: "This sale cannot be returned" };
       if (original.staff_debtor_id || (original.wallet_paid ?? 0) > 0 || (original.change_saved ?? 0) > 0 || (original.debt_added ?? 0) > 0) return { ok: false, reason: "Wallet or credit sale: use the full Refund" };
-      const back = buildReturn(original, orders, lines, damaged);
+      if (lines.some((l) => !(l.reason ?? reason).trim())) return { ok: false, reason: "Choose the reason for each item" };
+      const why = reasonSummary(lines, reason), anyHeld = lines.some((l) => l.held ?? held);
+      const costs = retailUnitCostMap(products.filter((p) => p.store_id === currentStoreId), purchases.filter((r) => r.store_id === currentStoreId));
+      const back = buildReturn(original, orders, lines, held, reason, (id) => costs.get(id) ?? 0);
       if (!back) return { ok: false, reason: "Check the quantities to return" };
       const mobile = original.tender === "mobile";
       const share = (v?: number) => v == null ? undefined : -Math.round(v * back.ratio);
       const credit: Order = {
-        ...original, id: nextOrderId(), receipt_no: `CN-${todayKey()}-${pad(receiptSeq.n + 1)}`,
+        ...original, id: nextOrderId(), receipt_no: creditNoteNo(),
         items: back.items, total_amount: -back.amount, cash_paid: -back.amount, wallet_paid: 0,
-        cost_amount: damaged ? 0 : share(original.cost_amount), vat_amount: share(original.vat_amount),
+        // The sale cost always comes back off the cost of sales; goods held for inspection stay in inventory value until the GRN manager decides.
+        cost_amount: share(original.cost_amount), vat_amount: share(original.vat_amount),
         cash_delta: mobile ? 0 : -back.amount, bank_delta: mobile ? -back.amount : 0,
         loyalty_earned: 0, delivery_fee: 0, amount_received: undefined, change_returned: undefined, change_debt_settled: undefined, wallet_charge: undefined, debt_added: undefined, payments: [],
         created_at: Date.now(), status: "completed", shift_id: activeShift?.id, cashier_id: currentUser.id, cashier_name: currentUser.full_name,
-        is_reversal: true, reversal_of: original.id, cancel_reason: reason,
+        is_reversal: true, reversal_of: original.id, cancel_reason: why,
       };
       setOrders((prev) => [credit, ...prev]);
       if (mobile) adjustBank((b) => b - back.amount); else adjustCash((c) => c - back.amount);
-      if (currentUser.staff_role === "cashier") for (const manager of scopedProfiles.filter((p) => p.role === "staff" && canApproveRefund(p.staff_role))) pushNotification({ store_id: currentStoreId, user_id: manager.id, kind: "info", title: "Customer return", body: `${currentUser.full_name} refunded TZS ${back.amount.toLocaleString()} on ${original.receipt_no ?? original.id}: ${reason}` });
+      if (currentUser.staff_role === "cashier") for (const manager of scopedProfiles.filter((p) => p.role === "staff" && canApproveRefund(p.staff_role))) pushNotification({ store_id: currentStoreId, user_id: manager.id, kind: "info", title: "Customer return", body: `${currentUser.full_name} refunded TZS ${back.amount.toLocaleString()} on ${original.receipt_no ?? original.id}: ${why}` });
+      if (anyHeld) for (const person of scopedProfiles.filter((p) => p.role === "staff" && !p.disabled && p.id !== currentUser.id && (p.staff_role === "grn_manager" || canApproveRefund(p.staff_role)))) pushNotification({ store_id: currentStoreId, user_id: person.id, kind: "info", title: "Returned goods to inspect", body: `${back.items.filter((i) => i.held).map((i) => `${-i.qty} × ${i.name}`).join(", ")} · ${why} · ${credit.receipt_no}` });
       return { ok: true, order: credit };
     },
     recordVoid(item) {
@@ -2517,7 +2549,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (original.reversed || original.is_reversal) return { ok: false, reason: "Already reversed" };
       if (orders.some((o) => o.reversal_of === original.id)) return { ok: false, reason: "Items already returned: use Customer return for the rest" };
       const id = nextOrderId();
-      const receipt_no = `CN-${todayKey()}-${pad(receiptSeq.n + 1)}`;
+      const receipt_no = creditNoteNo();
       const credit: Order = {
         ...original, id, receipt_no,
         items: original.items.map((i) => ({ ...i, qty: -i.qty })),
@@ -3412,6 +3444,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     staffDebtPayments: currentStoreId ? staffDebtPayments.filter((p) => p.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
+    returnRecords: currentStoreId ? returnRecords.filter((r) => r.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
+    returnCases: returnCasesHere,
     safeMovements: currentStoreId ? safeMovements.filter((m) => m.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
     hotelRooms: currentStoreId ? hotelRooms.filter((r) => r.store_id === currentStoreId).sort((a, b) => a.room_no.localeCompare(b.room_no, undefined, { numeric: true })) : [],
     hotelStays: currentStoreId ? hotelStays.filter((x) => x.store_id === currentStoreId).sort((a, b) => b.check_in_at - a.check_in_at) : [],
@@ -3629,7 +3663,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const person = profiles.find((p) => p.id === staffId && p.role === "staff" && !p.disabled);
       if (!person || staffId === currentUser.id) return { ok: false, reason: "Someone else must approve your own credit" };
       if (!items.length || items.some((i) => !(i.qty > 0) || !(i.price >= 0))) return { ok: false, reason: "Invalid basket" };
-      const stock = retailStockMap(products.filter((p) => p.store_id === currentStoreId), purchases.filter((p) => p.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId));
+      const stock = retailStockMap(products.filter((p) => p.store_id === currentStoreId), purchases.filter((p) => p.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId), restockedHere);
       if (items.some((i) => i.qty > (stock.get(i.product_id) ?? 0))) return { ok: false, reason: "Not enough stock" };
       const total = Math.round(items.reduce((n, i) => n + i.price * i.qty, 0));
       const month = new Date().toISOString().slice(0, 7);
@@ -3645,10 +3679,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setOrders((prev) => [order, ...prev]);
       return { ok: true, order };
     },
+    decideReturn(caseId, input) {
+      if (!currentStoreId || !currentUser || !can("grn.receive")) return { ok: false, reason: "Only the GRN manager, a supervisor or the owner can inspect returned goods" };
+      const mine = returnRecords.filter((r) => r.store_id === currentStoreId);
+      const c = returnCasesHere.find((x) => x.id === caseId);
+      if (!c) return { ok: false, reason: "Return not found" };
+      if (decisionByCase(mine).has(caseId)) return { ok: false, reason: "This return was already decided" };
+      const res = buildDecision(c, input, { id: currentUser.id, name: currentUser.full_name }, Date.now());
+      if (!res.ok) return res;
+      setReturnRecords((prev) => [res.record, ...prev]);
+      const lossValue = Math.round((res.record.writeoff_qty + res.record.supplier_qty) * res.record.unit_cost);
+      if (lossValue > 0) for (const person of scopedProfiles.filter((p) => p.role === "staff" && !p.disabled && p.id !== currentUser.id && canApproveRefund(p.staff_role))) pushNotification({ store_id: currentStoreId, user_id: person.id, kind: "info", title: "Returned goods lost", body: `${currentUser.full_name}: ${res.record.writeoff_qty > 0 ? `${res.record.writeoff_qty} × ${c.name} written off (${res.record.loss_reason})` : ""}${res.record.writeoff_qty > 0 && res.record.supplier_qty > 0 ? ", " : ""}${res.record.supplier_qty > 0 ? `${res.record.supplier_qty} × ${c.name} sent to ${res.record.supplier}` : ""} · TZS ${lossValue.toLocaleString()} at cost` });
+      return { ok: true };
+    },
+    settleReturn(caseId, input) {
+      if (!currentStoreId || !currentUser || !can("grn.approve")) return { ok: false, reason: "Only a supervisor or the owner can record money from a supplier" };
+      const mine = returnRecords.filter((r) => r.store_id === currentStoreId);
+      const d = decisionByCase(mine).get(caseId);
+      if (!d) return { ok: false, reason: "Return not found" };
+      if (settlementByCase(mine).has(caseId)) return { ok: false, reason: "The supplier's answer is already recorded" };
+      if (input.outcome === "credited" && input.method === "cash" && !activeShift) return { ok: false, reason: "Open a shift to take cash into the drawer, or choose bank" };
+      const res = buildSettlement(d, { ...input, shift_id: activeShift?.id }, { id: currentUser.id, name: currentUser.full_name }, Date.now());
+      if (!res.ok) return res;
+      setReturnRecords((prev) => [res.record, ...prev]);
+      if (res.record.amount > 0) { if (res.record.method === "bank") adjustBank((b) => b + res.record.amount); else adjustCash((c) => c + res.record.amount); }
+      return { ok: true };
+    },
     wasteStock(productId, qty, reason) {
       if (!currentStoreId || !currentUser || !can("grn.receive")) return { ok: false, reason: "Not allowed to record wastage" };
       const product = products.find((p) => p.id === productId && p.store_id === currentStoreId);
-      const stock = product ? retailStockMap([product], purchases.filter((p) => p.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId)).get(productId) ?? 0 : 0;
+      const stock = product ? retailStockMap([product], purchases.filter((p) => p.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId), restockedHere).get(productId) ?? 0 : 0;
       if (!product || !(qty > 0) || qty > stock) return { ok: false, reason: "Quantity is more than the stock" };
       const row: Purchase = { id: crypto.randomUUID(), store_id: currentStoreId, product_id: productId, raw_id: "", raw_name: product.name, qty: -qty, total_cost: 0, date: Date.now(), supplier: "Wastage", payment_method: "cash", waste_reason: reason, waste_by: currentUser.full_name };
       setPurchases((prev) => [row, ...prev]);
@@ -3688,7 +3748,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can adjust stock" };
       const mine = products.filter((p) => p.store_id === currentStoreId);
       const bought = purchases.filter((p) => p.store_id === currentStoreId);
-      const stock = retailStockMap(mine, bought, orders.filter((o) => o.store_id === currentStoreId));
+      const stock = retailStockMap(mine, bought, orders.filter((o) => o.store_id === currentStoreId), restockedHere);
       const now = Date.now();
       const rows = lines.flatMap((l): Purchase[] => {
         const product = mine.find((p) => p.id === l.productId);
@@ -3782,7 +3842,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!activeShift || !currentUser || activeShift.cashier_id !== currentUser.id) throw new Error("Only the shift cashier can submit the count");
       if (!isOnline) throw new Error("Connect to confirm witnessed handover");
       await sync.pushNow();
-      const evidence = shiftEvidence(activeShift.id, [...orders, ...transactions, ...purchases, ...expenses, ...vendorPayments, ...fundTransfers, ...riderHandovers]);
+      const evidence = shiftEvidence(activeShift.id, [...orders, ...transactions, ...purchases, ...expenses, ...vendorPayments, ...fundTransfers, ...riderHandovers, ...settlementCash(returnRecords)]);
       const closed = await confirmHandover({ data: { ...input, shift_id: activeShift.id, evidence } });
       setShifts((prev) => prev.map((s) => s.id === closed.id ? closed : s));
       setActiveShiftId(null);
@@ -4626,7 +4686,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
+  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is

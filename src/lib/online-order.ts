@@ -9,6 +9,7 @@ import { deliveryQuote, podReason, validPoint, normalizeTzPhone, type GeoPoint, 
 import { storeFeatures } from "./store-modules";
 import { isRetail, newOrderId, type BusinessType } from "./business-rules";
 import { activeLipaNumbers } from "./lipa-numbers";
+import { restockedMap, type ReturnRecord } from "./return-cases";
 import { canonicalWallet, liveWallet, loyaltyReward } from "./wallet-balances";
 import { saleTax, orderTaxFields, validTaxCode } from "./vat";
 
@@ -38,8 +39,11 @@ export function stockFor(snapshot: Snapshot, storeId: string, ids: Set<string>):
   for (const r of rows(snapshot, "purchases")) if (r.store_id === storeId && ids.has(r.product_id)) out.set(r.product_id, (out.get(r.product_id) ?? 0) + Number(r.qty ?? 0));
   for (const o of rows(snapshot, "orders")) {
     if (o.store_id !== storeId) continue;
-    for (const i of o.items ?? []) if (ids.has(i.product_id)) out.set(i.product_id, (out.get(i.product_id) ?? 0) - Number(i.qty ?? 0));
+    // Same rule as retail-stock: returned goods that are damaged, or held for inspection, do not come back into stock.
+    for (const i of o.items ?? []) if (ids.has(i.product_id) && !i.damaged && !i.held) out.set(i.product_id, (out.get(i.product_id) ?? 0) - Number(i.qty ?? 0));
   }
+  // Goods the GRN manager put back on the shelf after inspecting a return.
+  for (const [id, qty] of restockedMap(rows(snapshot, "returnRecords").filter((r) => r.store_id === storeId) as unknown as ReturnRecord[])) if (ids.has(id)) out.set(id, (out.get(id) ?? 0) + qty);
   return out;
 }
 

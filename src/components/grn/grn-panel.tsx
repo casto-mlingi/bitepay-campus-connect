@@ -21,20 +21,23 @@ import { isRetail } from "@/lib/business-rules";
 import { PACK_UNITS } from "@/lib/pack-units";
 import { grnTotals, grnVariance, lineValue, linePieces, pieceCost, postBlock, markupMargin, priceChange, remainingByItem, grnLabel, nextGrnNo, prefillPackPrice, type PaidFrom, type VatMode } from "@/lib/grn";
 import { Modal } from "@/components/ui/modal";
+import { ReturnedGoods } from "@/components/grn/returned-goods";
+import { openCases } from "@/lib/return-cases";
 
 /**
  * Suppliers & GRN (Inventory tab): receive supplier goods without a PO.
  * Drafts save without touching stock or money; posting is final and can only
  * be undone by a return to supplier or a reversal (manager PIN + reason).
  */
-type Section = "receive" | "received" | "prices" | "labels";
+type Section = "receive" | "received" | "returned" | "prices" | "labels";
 
 export function GrnPanel() {
-  const { can, goodsReceipts } = useStore();
+  const { can, goodsReceipts, returnCases, returnRecords } = useStore();
+  const waitingReturns = openCases(returnCases, returnRecords).length;
   const [section, setSection] = useState<Section>("receive");
   const [editing, setEditing] = useState<GoodsReceipt | null>(null);
   const pending = goodsReceipts.reduce((n, g) => n + (g.price_requests ?? []).filter((r) => r.status === "pending").length, 0);
-  const sections: [Section, string][] = [["receive", "Receive goods"], ["received", "Received goods"], ["labels", "Shelf labels"], ...(can("grn.approve") ? [["prices", `Price approvals${pending ? ` (${pending})` : ""}`] as [Section, string]] : [])];
+  const sections: [Section, string][] = [["receive", "Receive goods"], ["received", "Received goods"], ["returned", `Returned goods${waitingReturns ? ` (${waitingReturns})` : ""}`], ["labels", "Shelf labels"], ...(can("grn.approve") ? [["prices", `Price approvals${pending ? ` (${pending})` : ""}`] as [Section, string]] : [])];
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
@@ -48,6 +51,7 @@ export function GrnPanel() {
       <StockCount />
       <WastagePanel />
       <GrnList onContinue={(g) => { setEditing(g); setSection("receive"); }} /></>}
+      {section === "returned" && <ReturnedGoods />}
       {section === "prices" && <PriceApprovals />}
       {section === "labels" && <ShelfLabels />}
     </div>

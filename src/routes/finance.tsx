@@ -1,4 +1,5 @@
 import { VatReportPanel } from "@/components/vat-report";
+import { ReturnsLossesReport } from "@/components/returns-losses-report";
 import { GrnBills } from "@/components/grn-bills";
 import { Paged } from "@/components/paged";
 import { Button } from "@/components/ui/button";
@@ -38,9 +39,9 @@ type Section = "overview" | "operations" | "reports";
 const FINANCE_SECTIONS: Record<Section, { value: Tab; label: string }[]> = {
   overview: [{ value: "dashboard", label: "Dashboard" }, { value: "treasury", label: "Treasury" }, { value: "receivables", label: "Customer Balances" }, { value: "payables", label: "Suppliers & Bills" }, { value: "safe", label: "Safe & Owner Handover" }],
   operations: [{ value: "procurement", label: "Record Purchase / Bill" }, { value: "expenses", label: "Operating Expenses" }],
-  reports: [{ value: "vat", label: "VAT report" }, { value: "pnl", label: "Income Statement" }, { value: "journal", label: "Daily Journal" }, { value: "books", label: "Books & Balance Sheet" }],
+  reports: [{ value: "vat", label: "VAT report" }, { value: "returns", label: "Returns & losses" }, { value: "pnl", label: "Income Statement" }, { value: "journal", label: "Daily Journal" }, { value: "books", label: "Books & Balance Sheet" }],
 };
-type Tab = "dashboard" | "vat" | "safe" | "treasury" | "receivables" | "payables" | "procurement" | "expenses" | "pnl" | "journal" | "books";
+type Tab = "dashboard" | "vat" | "returns" | "safe" | "treasury" | "receivables" | "payables" | "procurement" | "expenses" | "pnl" | "journal" | "books";
 
 // Charts are loaded only when the Dashboard opens, so the rest of Finance stays light.
 const FinanceDashboard = lazy(() => import("@/components/finance-dashboard"));
@@ -54,7 +55,7 @@ function FinancePage() {
   const [tab, setTab] = useState<Tab>("dashboard");
   const riders = useMemo(() => riderBooks(orders, riderHandovers), [orders, riderHandovers]);
   const [section, setSection] = useState<Section>("overview");
-  useEffect(() => { if (window.location.hash === "#vat") { setSection("reports"); setTab("vat"); } }, []);
+  useEffect(() => { if (window.location.hash === "#vat") { setSection("reports"); setTab("vat"); } else if (window.location.hash === "#returns") { setSection("reports"); setTab("returns"); } }, []);
   useEffect(() => {
     if (!sessionReady) return;
     if (!currentUser) navigate({ to: "/" });
@@ -95,7 +96,7 @@ function FinancePage() {
           ))}
         </div>
         <select aria-label="Finance view" value={tab} onChange={(e) => setTab(e.target.value as Tab)} className="h-11 w-full sm:max-w-sm rounded-lg border bg-background px-3 text-sm font-semibold">
-          {FINANCE_SECTIONS[section].map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          {FINANCE_SECTIONS[section].filter((item) => item.value !== "returns" || retail).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
         </select>
       </div>
       {!retail && hospitality.uncostedQuantity > 0 && <p role="status" className="mb-4 border-l-2 border-destructive pl-3 text-sm text-muted-foreground">Cost history is incomplete for {hospitality.uncostedQuantity} sold or refunded units. Profit includes recorded costs only.</p>}
@@ -114,6 +115,7 @@ function FinancePage() {
         />
       )}
       {tab === "vat" && <VatReportPanel />}
+      {tab === "returns" && <ReturnsLossesReport />}
       {tab === "procurement" && <Procurement onSubmit={recordPurchase} />}
       {tab === "receivables" && <ReceivablesPanel />}
       {tab === "payables" && <><GrnBills /><PayablesPanel /></>}

@@ -4,6 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 import type { Order, Store } from "./store";
 import { formatTZS } from "./store";
 import { activeLipaNumbers, LIPA_PROVIDERS } from "./lipa-numbers";
+import { receiptScanText } from "./returns";
 
 export const VENDOR_WHATSAPP = "+255 765 03 5656";
 export const VENDOR_WHATSAPP_LINK = "https://wa.me/qr/ZEMXKSGCS52ZG1";
@@ -82,6 +83,9 @@ export function receiptHtml(order: Order, extras: ReceiptExtras = {}) {
     h.push(`</div>`);
   }
 
+  // A QR with the receipt number: the cashier scans it on the Customer return screen to find this sale at once.
+  if (!extras.bill && !order.is_reversal && order.receipt_no) h.push(`<hr><div class="c rq">${qr(receiptScanText(order.receipt_no), narrow ? 72 : 84)}<div class="b">${esc(order.receipt_no)}</div><div>Keep this receipt for returns</div></div>`);
+
   h.push(`<div class="c thanks">THANK YOU, KARIBU TENA!</div><hr class="solid">`);
   h.push(`<div class="c foot"><div>Want this system? Contact</div><div class="b">${VENDOR_WHATSAPP}</div><div>via WhatsApp</div>${qr(VENDOR_WHATSAPP_LINK, narrow ? 70 : 80)}</div>`);
   return h.join("");
@@ -93,7 +97,7 @@ const CSS = `*{box-sizing:border-box}body{font-family:"Courier New",ui-monospace
 hr{border:0;border-top:1px dashed #000;margin:6px 0}hr.solid{border-top:1.5px solid #000}
 .row{display:flex;justify-content:space-between;gap:8px}.row span:last-child{text-align:right;white-space:nowrap}.row.b{font-size:15px}
 .lipa{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:4px}.lq{text-align:center;width:130px}.lq svg{display:block;margin:0 auto 2px}.big{font-size:14px}
-.thanks{margin:8px 0 4px}.foot{font-size:11px}.foot svg{display:block;margin:4px auto 0}
+.thanks{margin:8px 0 4px}.foot{font-size:11px}.foot svg,.rq svg{display:block;margin:4px auto 0}.rq{font-size:11px}
 @media print{@page{size:80mm auto;margin:2mm}body{width:76mm;padding:0}}`;
 
 /** 58mm handheld printers: ~48mm printable, ~32 chars per line. */

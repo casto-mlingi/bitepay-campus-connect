@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { shiftTotals, transferTotals } from "@/lib/shift-controls";
+import { settlementCash } from "@/lib/return-cases";
 import { useEffect, useMemo, useState } from "react";
 import { Boxes, ClipboardCheck, Play, Square, CheckCircle2, ArrowLeftRight, Printer, Zap } from "lucide-react";
 import { useStore, formatTZS, type Shift, type ShiftStockLine } from "@/lib/store";
@@ -23,9 +24,9 @@ export const Route = createFileRoute("/shift")({
 });
 
 function ShiftPage() {
-  const { currentUser, sessionReady, activeShift, openShift, closeShift, profiles, isOnline, orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers } = useStore();
+  const { currentUser, sessionReady, activeShift, openShift, closeShift, profiles, isOnline, orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords } = useStore();
   const expectedCash = activeShift ? shiftTotals(activeShift.id, activeShift.opening_float,
-    [...orders, ...riderHandovers.map((h) => ({ shift_id: h.shift_id, cash_delta: h.amount, bank_delta: 0 }))], transactions,
+    [...orders, ...riderHandovers.map((h) => ({ shift_id: h.shift_id, cash_delta: h.amount, bank_delta: 0 })), ...settlementCash(returnRecords)], transactions,
     [...purchases.filter((p) => !p.on_credit).map((p) => ({ shift_id: p.shift_id, amount: p.total_cost, method: p.payment_method })), ...expenses.map((p) => ({ shift_id: p.shift_id, amount: p.amount, method: p.payment_method })), ...vendorPayments]).expected_cash + transferTotals(activeShift.id, fundTransfers).cash : 0;
   const navigate = useNavigate();
   const [float, setFloat] = useState<number>(50000);
