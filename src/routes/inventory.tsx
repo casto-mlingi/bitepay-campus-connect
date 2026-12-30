@@ -46,9 +46,9 @@ export const Route = createFileRoute("/inventory")({
   component: InventoryPage,
   head: () => ({
     meta: [
-      { title: "Store & Inventory — BitePay Staff" },
+      { title: "Store & Inventory — BytePay Staff" },
       { name: "description", content: "Manage raw materials, log cooking batches, and auto-cost every plate." },
-      { property: "og:title", content: "Store & Inventory — BitePay Staff" },
+      { property: "og:title", content: "Store & Inventory — BytePay Staff" },
       { property: "og:description", content: "Raw material stock, batch costing, and finished goods for your business." },
     
       { property: "og:type", content: "website" },

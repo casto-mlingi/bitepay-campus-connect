@@ -13,7 +13,7 @@ import { Modal } from "@/components/ui/modal";
 
 export const Route = createFileRoute("/dashboard")({
   component: Dashboard,
-  head: () => ({ meta: [{ title: "Dashboard — BitePay" }, { name: "description", content: "Your BitePay wallet, quick actions, digital ID and recent orders." }, { property: "og:title", content: "Dashboard — BitePay" }, { property: "og:description", content: "Your BitePay wallet, quick actions, digital ID and recent orders." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: () => ({ meta: [{ title: "Dashboard — BytePay" }, { name: "description", content: "Your BytePay wallet, quick actions, digital ID and recent orders." }, { property: "og:title", content: "Dashboard — BytePay" }, { property: "og:description", content: "Your BytePay wallet, quick actions, digital ID and recent orders." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
 });
 
 function Dashboard() {
@@ -111,7 +111,7 @@ function Dashboard() {
           )}
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-xs font-bold text-primary uppercase tracking-wider">Your BitePay ID</div>
+          <div className="text-xs font-bold text-primary uppercase tracking-wider">Your BytePay ID</div>
           <div className="font-bold truncate">{currentUser.full_name}</div>
           <div className="text-xs text-muted-foreground">{currentUser.wallet_pin ? "PIN protected — tap to unlock" : "Show at POS to pay from wallet"}</div>
         </div>
@@ -210,7 +210,7 @@ function Dashboard() {
         <div className="fixed inset-0 z-50 bg-black/60 grid place-items-center p-4" onClick={() => setShowId(false)}>
           <div className="bg-background rounded-3xl w-full max-w-sm p-6 text-center" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-3">
-              <div className="text-sm font-bold text-primary uppercase tracking-wider">My BitePay ID</div>
+              <div className="text-sm font-bold text-primary uppercase tracking-wider">My BytePay ID</div>
               <button onClick={() => setShowId(false)} className="p-1 rounded hover:bg-muted"><X className="w-4 h-4" /></button>
             </div>
             <div className="bg-white p-5 rounded-2xl inline-block">

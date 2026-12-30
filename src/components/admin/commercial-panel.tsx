@@ -65,7 +65,7 @@ export function CommercialPanel() {
     <div className="space-y-4">
       <div className="bg-surface border rounded-2xl p-4 sm:p-5">
         <h2 className="font-extrabold text-lg">International Pricing Management</h2>
-        <p className="text-xs text-muted-foreground mt-1">One BitePay system with two price catalogs: Tanzania and international. Each customer's catalog follows their registered billing country unless you override it.</p>
+        <p className="text-xs text-muted-foreground mt-1">One BytePay system with two price catalogs: Tanzania and international. Each customer's catalog follows their registered billing country unless you override it.</p>
         <div role="tablist" aria-label="Pricing sections" className="flex gap-1.5 flex-wrap mt-3">
           {VIEWS.map(([id, label]) => <button key={id} role="tab" aria-selected={view === id} onClick={() => setView(id)} className={`px-3 h-9 rounded-full text-xs font-bold border ${view === id ? "bg-primary text-primary-foreground border-primary" : "bg-surface hover:bg-muted"}`}>{label}</button>)}
         </div>
@@ -141,7 +141,7 @@ function CatalogsView({ draft, edit }: EditProps) {
           </Card>
         );
       })}
-      <Card title={`BitePay service fees · ${REGION_LABEL[region]}`} hint="BitePay's own fee on money a customer processes. What a payment processor charges BitePay is set separately under Currencies, tax & costs.">
+      <Card title={`BytePay service fees · ${REGION_LABEL[region]}`} hint="BytePay's own fee on money a customer processes. What a payment processor charges BytePay is set separately under Currencies, tax & costs.">
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {CHANNELS.map((c) => (
             <label key={c} className="text-xs font-semibold text-muted-foreground grid gap-1">{CHANNEL_LABEL[c]} (%)
@@ -187,7 +187,7 @@ function CostsView({ draft, edit }: EditProps) {
           </div>
         )}
       </Card>
-      <Card title="Payment processing costs" hint="What each payment processor charges BitePay. Kept separate from BitePay's service fees and reported as a cost, never as revenue." action={<Button variant="outline" className="h-9" onClick={() => edit((d) => { d.processor_costs.push({ id: newId("proc"), name: "", channel: "card", percent: 0, fixed: 0, currency: "USD" }); })}><Plus className="w-4 h-4 mr-1" /> Add</Button>}>
+      <Card title="Payment processing costs" hint="What each payment processor charges BytePay. Kept separate from BytePay's service fees and reported as a cost, never as revenue." action={<Button variant="outline" className="h-9" onClick={() => edit((d) => { d.processor_costs.push({ id: newId("proc"), name: "", channel: "card", percent: 0, fixed: 0, currency: "USD" }); })}><Plus className="w-4 h-4 mr-1" /> Add</Button>}>
         {draft.processor_costs.length === 0 ? <p className="text-sm text-muted-foreground">No processor added. Add each one you use with its own charges.</p> : (
           <div className="space-y-3">
             {draft.processor_costs.map((p, i) => {
@@ -289,11 +289,11 @@ function printQuotation(q: Quote, customer: string, invoice?: BillingRecord) {
   const m = (n: number) => esc(formatMoney(n, q.currency));
   const rows = q.lines.map((l) => `<tr><td>${esc(l.name)}${l.cycle ? ` (${l.cycle === "annual" ? "yearly" : "monthly"})` : ""}</td><td class="r">${l.qty}</td><td class="r">${m(l.unit_price)}</td><td class="r">${m(l.total)}</td></tr>`).join("");
   const today = invoice ? new Date(invoice.created_at) : new Date();
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>BitePay quotation</title><style>
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>BytePay quotation</title><style>
     body{font-family:system-ui,Arial,sans-serif;color:#111;margin:40px;font-size:14px}h1{font-size:22px;margin:0}table{width:100%;border-collapse:collapse;margin-top:24px}
     th,td{padding:8px 6px;border-bottom:1px solid #ddd;text-align:left}.r{text-align:right}.t td{border:0}.b{font-weight:700;font-size:16px}.s{color:#555;font-size:12px}
   </style></head><body>
-    <h1>BitePay — ${invoice ? `Invoice ${esc(invoice.number)}` : "Quotation"}</h1><p class="s">Computerized Africa Company Limited · ${esc(REGION_LABEL[q.region])} price list · ${today.toLocaleDateString("en-GB")}</p>
+    <h1>BytePay — ${invoice ? `Invoice ${esc(invoice.number)}` : "Quotation"}</h1><p class="s">Computerized Africa Company Limited · ${esc(REGION_LABEL[q.region])} price list · ${today.toLocaleDateString("en-GB")}</p>
     <p><b>Prepared for:</b> ${esc(customer || "—")}${q.country ? ` · ${esc(q.country)}` : ""}</p>
     <table><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Amount</th></tr></thead><tbody>${rows}</tbody></table>
     <table class="t" style="margin-top:12px"><tr><td class="r">Subtotal</td><td class="r" style="width:160px">${m(q.subtotal)}</td></tr>
@@ -397,7 +397,7 @@ function QuotesView({ cfg, accounts, records, onRecord, onVoid, flash, unsaved }
         ) : (
           <div className="mt-3 grid sm:grid-cols-2 gap-3">
             <label className="text-xs font-semibold text-muted-foreground grid gap-1">Payment type<select aria-label="Payment type" className={sel} value={feeChannel} onChange={(e) => setFeeChannel(e.target.value as Channel)}>{CHANNELS.map((c) => <option key={c} value={c}>{CHANNEL_LABEL[c]} — {cat.fees[c]}%</option>)}</select></label>
-            <label className="text-xs font-semibold text-muted-foreground grid gap-1">Amount the customer processed ({cat.currency})<Num label="Processed amount" value={volume} onChange={setVolume} /><span className="font-normal text-muted-foreground">This amount is the customer's money, not BitePay revenue. Only the fee is revenue.</span></label>
+            <label className="text-xs font-semibold text-muted-foreground grid gap-1">Amount the customer processed ({cat.currency})<Num label="Processed amount" value={volume} onChange={setVolume} /><span className="font-normal text-muted-foreground">This amount is the customer's money, not BytePay revenue. Only the fee is revenue.</span></label>
           </div>
         )}
 
@@ -478,7 +478,7 @@ function RevenueView({ records, legacy }: { records: BillingRecord[]; legacy: { 
   );
   return (
     <>
-      <Card title="Recognised BitePay revenue" hint="After offers and before tax, each amount in the currency it was billed in. Currencies are never added together." action={
+      <Card title="Recognised BytePay revenue" hint="After offers and before tax, each amount in the currency it was billed in. Currencies are never added together." action={
         <div className="flex gap-2 items-center">
           <select aria-label="Period" className={sel} value={days} onChange={(e) => setDays(Number(e.target.value))}><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={365}>Last 12 months</option><option value={0}>All time</option></select>
           <Button variant="outline" className="h-10" onClick={csv}><Download className="w-4 h-4 mr-1" /> CSV</Button>
@@ -487,7 +487,7 @@ function RevenueView({ records, legacy }: { records: BillingRecord[]; legacy: { 
         <p className="text-xs text-muted-foreground mt-3">{rep.records} payment{rep.records === 1 ? "" : "s"} in this period, including Lipa Namba package payments you approved.</p>
       </Card>
       <Card title="Costs and adjustments" hint="Processing costs and exchange differences are shown in the currency the money was received in.">{table(costs)}</Card>
-      <Card title="Transaction volume" hint="Money customers processed that a service fee was charged on. This is not BitePay revenue; only the fee above is.">{table(volume)}</Card>
+      <Card title="Transaction volume" hint="Money customers processed that a service fee was charged on. This is not BytePay revenue; only the fee above is.">{table(volume)}</Card>
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-// Android Digital Asset Links: verifies the BitePay Play Store app so it opens full screen.
+// Android Digital Asset Links: verifies the BytePay Play Store app so it opens full screen.
 const ASSET_LINKS = [
   {
     relation: ["delegate_permission/common.handle_all_urls"],

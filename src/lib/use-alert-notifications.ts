@@ -68,7 +68,7 @@ export function useAlertNotifications() {
     if (fresh.length > 3) {
       void notify({
         title: `${fresh.length - 3} more updates`,
-        body: "Open BitePay to see everything that just came in.",
+        body: "Open BytePay to see everything that just came in.",
         tag: "bulk",
         silent: true,
       });

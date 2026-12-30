@@ -28,7 +28,7 @@ export function LegalPage({ title, updated, children }: { title: string; updated
     <div className="min-h-screen bg-background">
       <div className="mx-auto max-w-2xl px-4 py-8">
         <Link to="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
-          <ArrowLeft className="h-4 w-4" /> Back to BitePay
+          <ArrowLeft className="h-4 w-4" /> Back to BytePay
         </Link>
         <h1 className="mt-4 text-2xl font-bold text-foreground">{title}</h1>
         <p className="mt-1 text-sm text-muted-foreground">Last updated: {updated}</p>

@@ -7,18 +7,22 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
-import { BrandLogo } from "@/components/brand-logo";
+import wordmark from "@/assets/bytepay-wordmark.png";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useT } from "@/lib/i18n";
 import { PLAN_PRICE, STORE_LIMIT } from "@/lib/subscription-rules";
 import { REGIONS, REGION_LABEL, findItem, formatMoney, cyclePrice, type Region } from "@/lib/commercial";
 
+function Wordmark({ className }: { className?: string }) {
+  return <img src={wordmark} alt="BytePay" width={640} height={173} className={className} />;
+}
+
 export const Route = createFileRoute("/")({
   component: HomePage,
   head: () => ({ meta: [
-    { title: "BitePay — POS for Shops, Wholesale & Hospitality" },
-    { name: "description", content: "BitePay runs sales, stock, customer credit, suppliers and accounts for shops, hardware, supermarkets, wholesale, restaurants, bars, hotels and canteens." },
-    { property: "og:title", content: "BitePay — POS for Shops, Wholesale & Hospitality" },
+    { title: "BytePay — POS for Shops, Wholesale & Hospitality" },
+    { name: "description", content: "BytePay runs sales, stock, customer credit, suppliers and accounts for shops, hardware, supermarkets, wholesale, restaurants, bars, hotels and canteens." },
+    { property: "og:title", content: "BytePay — POS for Shops, Wholesale & Hospitality" },
     { property: "og:description", content: "One simple app for selling, stock, madeni, suppliers and clear money reports — for every kind of business." },
     { property: "og:type", content: "website" },
     { name: "twitter:card", content: "summary" },
@@ -67,20 +71,19 @@ function HomePage() {
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-40 bg-background/80 backdrop-blur border-b">
-        <div className="max-w-6xl mx-auto px-5 h-14 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-5 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <BrandLogo className="w-8 h-8" />
-            <span className="font-extrabold tracking-tight">BitePay</span>
+            <Wordmark className="h-6 sm:h-8 w-auto shrink-0" />
           </div>
           <nav className="hidden md:flex items-center gap-6 text-sm text-muted-foreground">
             <a href="#businesses" className="hover:text-foreground">Businesses</a>
             <a href="#features" className="hover:text-foreground">Features</a>
             <a href="#pricing" className="hover:text-foreground">Pricing</a>
           </nav>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
             <LanguageSwitcher />
-            <Link to="/login" className="text-sm font-semibold px-3 py-2 rounded-lg hover:bg-muted">{t("Sign in")}</Link>
-            <Link to="/setup" className="text-sm font-semibold px-3 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90">Create store</Link>
+            <Link to="/login" className="text-sm font-semibold whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg hover:bg-muted">{t("Sign in")}</Link>
+            <Link to="/setup" className="text-sm font-semibold whitespace-nowrap px-2.5 sm:px-3 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90">Create store</Link>
           </div>
         </div>
       </header>
@@ -97,7 +100,7 @@ function HomePage() {
               Sell, track stock &amp; know your profit — <span className="text-primary">in one simple app.</span>
             </h1>
             <p className="mt-4 text-muted-foreground text-lg max-w-lg">
-              Whether you run a duka, hardware store, supermarket, wholesale, bar, hotel or canteen — BitePay handles sales, stock, customer credit, suppliers and your money reports.
+              Whether you run a duka, hardware store, supermarket, wholesale, bar, hotel or canteen — BytePay handles sales, stock, customer credit, suppliers and your money reports.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link to={startHref}>
@@ -149,7 +152,7 @@ function HomePage() {
       {/* Businesses */}
       <section id="businesses" className="max-w-6xl mx-auto px-5 py-14">
         <h2 className="text-3xl font-extrabold tracking-tight text-center">Built for your type of business.</h2>
-        <p className="text-center text-muted-foreground mt-2 max-w-xl mx-auto">Pick your business when you sign up — BitePay shows only the tools you need.</p>
+        <p className="text-center text-muted-foreground mt-2 max-w-xl mx-auto">Pick your business when you sign up — BytePay shows only the tools you need.</p>
         <div className="mt-8 grid grid-cols-2 sm:grid-cols-4 gap-3">
           {businesses.map((b) => (
             <div key={b.name} className="p-4 rounded-2xl border bg-surface flex items-center gap-3">
@@ -240,8 +243,7 @@ function HomePage() {
       <footer className="border-t bg-surface">
         <div className="max-w-6xl mx-auto px-5 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
           <div className="flex items-center gap-2">
-            <BrandLogo className="w-7 h-7" />
-            <span className="font-semibold text-foreground">BitePay</span>
+            <Wordmark className="h-6 w-auto" />
             <span>© {new Date().getFullYear()}</span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">

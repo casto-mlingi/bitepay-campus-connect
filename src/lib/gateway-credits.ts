@@ -21,7 +21,7 @@ export function applyGatewayCredits(snapshot: Record<string, unknown>, paid: Pai
     approved.set(t.id, amount);
     if (exists) continue;
     newTx.push({ id: `gw-${t.id}`, store_id: t.store_id, customer_id: t.customer_id, type: "topup", amount,
-      description: `Lipa Namba top-up confirmed by BitePay (receipt ${t.reference})`, tender: "mobile", created_at: t.paid_at, reference: `gw:${t.id}` });
+      description: `Lipa Namba top-up confirmed by BytePay (receipt ${t.reference})`, tender: "mobile", created_at: t.paid_at, reference: `gw:${t.id}` });
     credited.push(t.id);
   }
   const nextReqs = reqs.map((r) => {

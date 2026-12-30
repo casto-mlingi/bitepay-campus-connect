@@ -34,9 +34,9 @@ export function NotificationBell({ className = "" }: { className?: string }) {
     refresh();
     if (r === "granted") {
       setMsg("Alerts are on. We'll ring your device for every new order.");
-      void notify({ title: "BitePay alerts are on", body: "You'll be notified here when a new order or request arrives." });
+      void notify({ title: "BytePay alerts are on", body: "You'll be notified here when a new order or request arrives." });
     } else if (r === "open-in-new-tab") {
-      setMsg("Open BitePay in its own browser tab or install it on your phone, then turn alerts on.");
+      setMsg("Open BytePay in its own browser tab or install it on your phone, then turn alerts on.");
     } else if (r === "denied") {
       setMsg("Your browser blocked alerts. Allow notifications for this site in your browser settings, then try again.");
     } else {
@@ -109,9 +109,9 @@ export function NotificationBell({ className = "" }: { className?: string }) {
 
             <div className="mt-4 rounded-2xl bg-surface border p-4 text-xs text-muted-foreground space-y-1.5">
               <div className="flex items-center gap-2 text-foreground font-semibold text-xs uppercase tracking-wider"><Smartphone className="w-4 h-4 text-primary" /> On Android</div>
-              <p>Open BitePay in Chrome, tap the menu and choose <b>Install app</b> / <b>Add to Home screen</b>. Open it from the home screen and turn alerts on here — Android will ask you to allow notifications.</p>
-              <p>On Windows, allow notifications when the browser asks; alerts appear in the action center as long as BitePay stays open in a tab.</p>
-              {inIframe() && <p className="text-amber-600">You're viewing BitePay inside a preview frame — open it in its own tab to switch alerts on.</p>}
+              <p>Open BytePay in Chrome, tap the menu and choose <b>Install app</b> / <b>Add to Home screen</b>. Open it from the home screen and turn alerts on here — Android will ask you to allow notifications.</p>
+              <p>On Windows, allow notifications when the browser asks; alerts appear in the action center as long as BytePay stays open in a tab.</p>
+              {inIframe() && <p className="text-amber-600">You're viewing BytePay inside a preview frame — open it in its own tab to switch alerts on.</p>}
             </div>
 
             {msg && <p className="mt-3 text-sm font-medium">{msg}</p>}

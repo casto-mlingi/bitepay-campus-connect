@@ -13,7 +13,7 @@ import { Modal } from "@/components/ui/modal";
 
 export const Route = createFileRoute("/deliveries")({
   component: DeliveriesPage,
-  head: () => ({ meta: [{ title: "Online orders & delivery — BitePay" }, { name: "description", content: "Accept, pack and deliver online orders; riders collect payment on delivery." }] }),
+  head: () => ({ meta: [{ title: "Online orders & delivery — BytePay" }, { name: "description", content: "Accept, pack and deliver online orders; riders collect payment on delivery." }] }),
 });
 
 const STAGES: DeliveryStage[] = ["awaiting_payment", "new", "packing", "packed", "on_the_way", "done", "cancelled"];

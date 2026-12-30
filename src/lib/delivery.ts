@@ -192,7 +192,7 @@ export function normalizeTzPhone(raw: string): string | null {
   return /^[67]\d{8}$/.test(local) ? `255${local}` : null;
 }
 
-/* ---------- Messaging the customer from the board (opens WhatsApp / SMS on the staff phone; nothing is sent by BitePay) ---------- */
+/* ---------- Messaging the customer from the board (opens WhatsApp / SMS on the staff phone; nothing is sent by BytePay) ---------- */
 
 /** Tanzanian numbers to international digits: 0712… / +255712… / 712… → 255712…; others kept as digits. */
 export function intlPhone(phone?: string | null): string | null {

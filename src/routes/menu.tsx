@@ -11,7 +11,7 @@ import { Modal } from "@/components/ui/modal";
 
 export const Route = createFileRoute("/menu")({
   component: MenuPage,
-  head: () => ({ meta: [{ title: "Menu — BitePay" }, { name: "description", content: "Browse the menu and order with your BitePay wallet." }, { property: "og:title", content: "Menu — BitePay" }, { property: "og:description", content: "Browse the menu and order with your BitePay wallet." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: () => ({ meta: [{ title: "Menu — BytePay" }, { name: "description", content: "Browse the menu and order with your BytePay wallet." }, { property: "og:title", content: "Menu — BytePay" }, { property: "og:description", content: "Browse the menu and order with your BytePay wallet." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
 });
 
 function MenuPage() {

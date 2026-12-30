@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/tables")({
   component: TablesPage,
   head: () => ({ meta: [
-    { title: "Tables & sections — BitePay Staff" },
+    { title: "Tables & sections — BytePay Staff" },
     { name: "description", content: "Assign waiters to tables and sections so every order is credited to the right person." },
-    { property: "og:title", content: "Tables & sections — BitePay Staff" },
+    { property: "og:title", content: "Tables & sections — BytePay Staff" },
     { property: "og:description", content: "Assign waiters to tables and sections for accurate commission attribution." },
     { property: "og:type", content: "website" },
     { name: "twitter:card", content: "summary" },

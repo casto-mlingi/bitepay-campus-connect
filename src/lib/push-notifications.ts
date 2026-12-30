@@ -1,5 +1,5 @@
 /**
- * System (OS-level) notifications for BitePay.
+ * System (OS-level) notifications for BytePay.
  * Works on Android (Chrome / installed app) and Windows desktop browsers.
  * Alerts are raised while the app is running — including when it sits in a
  * background tab or behind other windows.
@@ -120,8 +120,8 @@ export async function notify({ title, body, tag, silent }: NotifyInput) {
   const options: NotificationOptions = {
     body,
     tag,
-    icon: "/bitepay-icon.png",
-    badge: "/bitepay-icon.png",
+    icon: "/icon-192.png",
+    badge: "/bytepay-badge.png",
     ...(tag ? { renotify: true } : {}),
   } as NotificationOptions;
 

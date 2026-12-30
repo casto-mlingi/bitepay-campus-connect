@@ -10,9 +10,9 @@ import { ListFilter, useListFilter } from "@/components/list-filter";
 export const Route = createFileRoute("/credit")({
   component: CreditPage,
   head: () => ({ meta: [
-    { title: "Pay-later credit approvals — BitePay Staff" },
+    { title: "Pay-later credit approvals — BytePay Staff" },
     { name: "description", content: "Approve or decline customer pay-later requests, set credit terms and watch overdue debtor balances." },
-    { property: "og:title", content: "Pay-later credit approvals — BitePay Staff" },
+    { property: "og:title", content: "Pay-later credit approvals — BytePay Staff" },
     { property: "og:description", content: "Approve or decline customer pay-later requests and track overdue debtors." },
     { property: "og:type", content: "website" },
     { name: "twitter:card", content: "summary" },

@@ -16,9 +16,9 @@ import { PotRecipeCook } from "@/components/pot-recipe-cook";
 export const Route = createFileRoute("/kitchen")({
   component: KitchenPage,
   head: () => ({ meta: [
-    { title: "Kitchen Production — BitePay Staff" },
+    { title: "Kitchen Production — BytePay Staff" },
     { name: "description", content: "Log cooked pots in seconds, watch portions left live and record leftovers at closing." },
-    { property: "og:title", content: "Kitchen Production — BitePay Staff" },
+    { property: "og:title", content: "Kitchen Production — BytePay Staff" },
     { property: "og:description", content: "Log cooked pots in seconds, watch portions left live and record leftovers at closing." },
     { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
   ] }),

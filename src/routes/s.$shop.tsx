@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 export const Route = createFileRoute("/s/$shop")({
   validateSearch: z.object({ order: z.string().max(120).optional(), t: z.string().max(64).optional() }),
   component: PublicShopPage,
-  head: () => ({ meta: [{ title: "Shop online — BitePay" }, { name: "description", content: "Browse the store, order online and pay by Lipa Namba. Delivery to your door." }, { property: "og:title", content: "Shop online" }, { property: "og:type", content: "website" }] }),
+  head: () => ({ meta: [{ title: "Shop online — BytePay" }, { name: "description", content: "Browse the store, order online and pay by Lipa Namba. Delivery to your door." }, { property: "og:title", content: "Shop online" }, { property: "og:type", content: "website" }] }),
 });
 
 type Line = { id: string; name: string; price: number; qty: number; tax_code?: string };
@@ -338,7 +338,7 @@ function Tracker({ slug, orderId, token, info }: { slug: string; orderId: string
         <li className="p-3 flex justify-between font-bold"><span>Total</span><span>{formatTZS(o.total_amount)}</span></li>
       </ul>
       {info.phone && <a href={`tel:${info.phone}`} className="mt-4 flex items-center justify-center gap-2 text-sm text-primary"><Phone className="w-4 h-4" />Call {o.store_name}</a>}
-      {info.wallets && info.loyalty > 0 && <Link to="/" className="mt-4 flex items-center gap-2 rounded-2xl bg-success/10 text-success px-4 py-3 text-sm font-semibold"><Gift className="w-4 h-4 shrink-0" />Next time, pay from a BitePay wallet and get {info.loyalty}% back. Open a free account.</Link>}
+      {info.wallets && info.loyalty > 0 && <Link to="/" className="mt-4 flex items-center gap-2 rounded-2xl bg-success/10 text-success px-4 py-3 text-sm font-semibold"><Gift className="w-4 h-4 shrink-0" />Next time, pay from a BytePay wallet and get {info.loyalty}% back. Open a free account.</Link>}
       <Link to="/s/$shop" params={{ shop: slug }} search={{}} className="mt-4 block text-center text-sm text-primary underline">Keep shopping</Link>
     </div>
   );

@@ -2,14 +2,14 @@ import { createFileRoute } from "@tanstack/react-router";
 import { LegalPage, LegalSection as Section, LegalContact, SELLER_NAME, linkClass } from "@/components/legal-page";
 
 const description =
-  "How Computerized Africa Company Limited handles your data in BitePay: account and sales records, payments, device storage, retention and your rights.";
+  "How Computerized Africa Company Limited handles your data in BytePay: account and sales records, payments, device storage, retention and your rights.";
 
 export const Route = createFileRoute("/privacy")({
   head: () => ({
     meta: [
-      { title: "Privacy Policy — BitePay" },
+      { title: "Privacy Policy — BytePay" },
       { name: "description", content: description },
-      { property: "og:title", content: "Privacy Policy — BitePay" },
+      { property: "og:title", content: "Privacy Policy — BytePay" },
       { property: "og:description", content: description },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -23,13 +23,13 @@ function PrivacyPage() {
     <LegalPage title="Privacy Policy" updated="11 December 2026">
       <Section title="1. Who we are">
         <p>
-          BitePay is a point-of-sale, stock and prepaid wallet system used by shops, supermarkets,
+          BytePay is a point-of-sale, stock and prepaid wallet system used by shops, supermarkets,
           restaurants, bars, hotels and canteens. It is provided by <b>{SELLER_NAME}</b> ("we",
           "us"), a company registered in Tanzania.
         </p>
         <p>
           {SELLER_NAME} is the <b>data controller</b> for the personal data of people who create a
-          BitePay account, subscribe to a BitePay package or contact us. For the records a business
+          BytePay account, subscribe to a BytePay package or contact us. For the records a business
           enters about its own customers, guests and staff, that business decides how the data is
           used and we handle it on the business's behalf.
         </p>
@@ -60,7 +60,7 @@ function PrivacyPage() {
 
       <Section title="4. Payments">
         <p>
-          BitePay package subscriptions paid by card are sold by Paddle.com, which acts as our
+          BytePay package subscriptions paid by card are sold by Paddle.com, which acts as our
           reseller and Merchant of Record. Paddle collects and processes your payment details,
           handles invoicing and tax, and manages the subscription. We do not receive or store your
           card number. Paddle's own privacy policy explains how it handles that data.
@@ -79,8 +79,8 @@ function PrivacyPage() {
       <Section title="5. Who we share data with">
         <p>We do not sell personal data. Data is shared only with:</p>
         <ul className="list-disc space-y-1 pl-5">
-          <li><b>Paddle</b>, our Merchant of Record, for the sale of BitePay packages, subscription management, payments, tax compliance and invoicing.</li>
-          <li><b>Service providers</b> that help us run BitePay: Lovable (hosting and visitor analytics), our database hosting provider, and AzamPay (mobile money payments).</li>
+          <li><b>Paddle</b>, our Merchant of Record, for the sale of BytePay packages, subscription management, payments, tax compliance and invoicing.</li>
+          <li><b>Service providers</b> that help us run BytePay: Lovable (hosting and visitor analytics), our database hosting provider, and AzamPay (mobile money payments).</li>
           <li><b>Professional advisers</b>, such as lawyers and accountants, where needed.</li>
           <li><b>Authorities</b>, where the law requires it.</li>
         </ul>
@@ -103,7 +103,7 @@ function PrivacyPage() {
       </Section>
 
       <Section title="8. What is stored on your device">
-        <p>BitePay works offline, so it stores some information in your browser or app:</p>
+        <p>BytePay works offline, so it stores some information in your browser or app:</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>Your sign-in session (a cookie and local storage), so you stay logged in.</li>
           <li>A local copy of recent business data, so sales keep working without internet and sync when the connection returns.</li>
@@ -149,7 +149,7 @@ function PrivacyPage() {
         </p>
         <p>
           Business owners can correct their business records from inside the app. If your data was
-          entered by a business that uses BitePay, you can also ask that business directly.
+          entered by a business that uses BytePay, you can also ask that business directly.
         </p>
       </Section>
 

@@ -1,5 +1,5 @@
 /**
- * Dish photos live in their own Postgres table on the BitePay server so the
+ * Dish photos live in their own Postgres table on the BytePay server so the
  * synced snapshot only carries a short URL instead of a large image.
  */
 import { createServerFn } from "@tanstack/react-start";

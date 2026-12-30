@@ -2,14 +2,14 @@ import { createFileRoute } from "@tanstack/react-router";
 import { LegalPage, LegalSection as Section, LegalContact, SELLER_NAME, linkClass } from "@/components/legal-page";
 
 const description =
-  "BitePay refund policy: a 30-day money-back guarantee on package payments, with refunds processed by Paddle.";
+  "BytePay refund policy: a 30-day money-back guarantee on package payments, with refunds processed by Paddle.";
 
 export const Route = createFileRoute("/refund")({
   head: () => ({
     meta: [
-      { title: "Refund Policy — BitePay" },
+      { title: "Refund Policy — BytePay" },
       { name: "description", content: description },
-      { property: "og:title", content: "Refund Policy — BitePay" },
+      { property: "og:title", content: "Refund Policy — BytePay" },
       { property: "og:description", content: description },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -23,7 +23,7 @@ function RefundPage() {
     <LegalPage title="Refund Policy" updated="11 December 2026">
       <Section title="30-day money-back guarantee">
         <p>
-          BitePay is provided by {SELLER_NAME}. If you are not satisfied with a BitePay package
+          BytePay is provided by {SELLER_NAME}. If you are not satisfied with a BytePay package
           you paid for, you can request a full refund within <b>30 days</b> of your order date.
         </p>
       </Section>

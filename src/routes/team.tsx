@@ -20,11 +20,11 @@ import { staffDebtBalances } from "@/lib/staff-debts";
 export const Route = createFileRoute("/team")({
   component: TeamPage,
   head: () => ({ meta: [
-    { title: "Team — BitePay Staff" },
-    { name: "description", content: "Manage staff accounts, roles and access for your BitePay store." },
+    { title: "Team — BytePay Staff" },
+    { name: "description", content: "Manage staff accounts, roles and access for your BytePay store." },
   
-      { property: "og:title", content: "Team — BitePay Staff" },
-      { property: "og:description", content: "Manage staff accounts, roles and access for your BitePay store." },
+      { property: "og:title", content: "Team — BytePay Staff" },
+      { property: "og:description", content: "Manage staff accounts, roles and access for your BytePay store." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },] }),
 });

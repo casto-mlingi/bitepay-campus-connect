@@ -1,6 +1,6 @@
-# BitePay database run-book (production)
+# BytePay database run-book (production)
 
-Who runs this: the owner, in Coolify. BitePay staff phones keep working during every step.
+Who runs this: the owner, in Coolify. BytePay staff phones keep working during every step.
 Do the steps in order. Each step says whether it can be undone.
 
 ## Before anything: a backup you have tested

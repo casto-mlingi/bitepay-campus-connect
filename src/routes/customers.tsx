@@ -14,7 +14,7 @@ import { Modal } from "@/components/ui/modal";
 
 export const Route = createFileRoute("/customers")({
   component: Customers,
-  head: () => ({ meta: [{ title: "Prepaid Customers — BitePay Staff" }, { name: "description", content: "Manage prepaid wallet customers, top-ups and scannable ID cards." }, { property: "og:title", content: "Prepaid Customers — BitePay Staff" }, { property: "og:description", content: "Manage prepaid wallet customers, top-ups and scannable ID cards." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: () => ({ meta: [{ title: "Prepaid Customers — BytePay Staff" }, { name: "description", content: "Manage prepaid wallet customers, top-ups and scannable ID cards." }, { property: "og:title", content: "Prepaid Customers — BytePay Staff" }, { property: "og:description", content: "Manage prepaid wallet customers, top-ups and scannable ID cards." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
 });
 
 function Customers() {
@@ -313,7 +313,7 @@ function Customers() {
                   setPinPrompt(null);
                   showToast(`Password reset to “${res.password}” — they must change it at next sign-in`);
                   const digits = selected.phone.replace(/\D/g, "").replace(/^0/, "255");
-                  const msg = `Hello ${selected.full_name}, your BitePay temporary password is ${res.password}. Sign in with your phone number and you'll be asked to set a new password.`;
+                  const msg = `Hello ${selected.full_name}, your BytePay temporary password is ${res.password}. Sign in with your phone number and you'll be asked to set a new password.`;
                   window.open(`https://wa.me/${digits}?text=${encodeURIComponent(msg)}`, "_blank");
                 })}
                 className="mt-3 w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-xl border text-sm font-semibold hover:bg-muted"
@@ -498,12 +498,12 @@ function IDCardModal({ customer, onClose }: { customer: Profile; onClose: () => 
       h2{margin:8px 0 2px;} .muted{color:#666;font-size:12px;} .id{font-family:ui-monospace;background:#f4f4f5;padding:4px 8px;border-radius:6px;display:inline-block;margin-top:6px;}
       @media print { @page { margin: 8mm; } }
       </style></head><body><div class="card">
-      <div style="font-weight:800;color:#ea580c">BitePay Prepaid</div>
+      <div style="font-weight:800;color:#ea580c">BytePay Prepaid</div>
       <h2>${customer.full_name}</h2>
       <div class="muted">${customer.phone}</div>
       <div style="margin:14px auto;">${svg}</div>
       <div class="id">${customer.id}</div>
-      <div class="muted" style="margin-top:8px">Scan at any BitePay POS</div>
+      <div class="muted" style="margin-top:8px">Scan at any BytePay POS</div>
       </div></body></html>`);
     w.document.close(); w.focus();
     setTimeout(() => w.print(), 250);
@@ -516,14 +516,14 @@ function IDCardModal({ customer, onClose }: { customer: Profile; onClose: () => 
           <button onClick={onClose} className="p-1 hover:bg-muted rounded"><X className="w-4 h-4" /></button>
         </div>
         <div className="border-2 border-dashed border-primary rounded-2xl p-5">
-          <div className="text-xs font-bold text-primary uppercase tracking-wider">BitePay Prepaid</div>
+          <div className="text-xs font-bold text-primary uppercase tracking-wider">BytePay Prepaid</div>
           <div className="mt-2 font-bold text-lg">{customer.full_name}</div>
           <div className="text-xs text-muted-foreground">{customer.phone}</div>
           <div className="mt-4 grid place-items-center">
             <QRCodeSVG id={`qr-${customer.id}`} value={customer.id} size={160} level="M" />
           </div>
           <div className="mt-3 inline-block font-mono text-xs bg-muted px-2 py-1 rounded">{customer.id}</div>
-          <div className="text-xs text-muted-foreground mt-2">Scan at any BitePay POS</div>
+          <div className="text-xs text-muted-foreground mt-2">Scan at any BytePay POS</div>
         </div>
         <Button onClick={printCard} className="w-full mt-4"><Printer className="w-4 h-4 mr-2" /> Print ID Card</Button>
       </div>

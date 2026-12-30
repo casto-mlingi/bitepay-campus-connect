@@ -13,9 +13,9 @@ export const Route = createFileRoute("/analytics")({
   component: AnalyticsPage,
   head: () => ({
     meta: [
-      { title: "Analytics Dashboard — BitePay Staff" },
+      { title: "Analytics Dashboard — BytePay Staff" },
       { name: "description", content: "Live P&L, batch costs, and wastage tracking for your business." },
-      { property: "og:title", content: "Analytics Dashboard — BitePay Staff" },
+      { property: "og:title", content: "Analytics Dashboard — BytePay Staff" },
       { property: "og:description", content: "Compare today's sales revenue against batch costs in real time." },
     
       { property: "og:type", content: "website" },

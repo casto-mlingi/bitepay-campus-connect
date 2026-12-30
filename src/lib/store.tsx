@@ -1221,7 +1221,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [commercialConfig, setCommercialConfig] = useState<CommercialConfig[]>([]);
   const [billingRecords, setBillingRecords] = useState<BillingRecord[]>([]);
   const commercial = useMemo(() => normalizeCommercial(commercialConfig[0]), [commercialConfig]);
-  const superAdmin: SuperAdmin = { username: "admin", full_name: "BitePay Admin" };
+  const superAdmin: SuperAdmin = { username: "admin", full_name: "BytePay Admin" };
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator === "undefined" ? true : navigator.onLine);
 
   useEffect(() => {
@@ -2186,9 +2186,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTopUpRequests((prev) => prev.map((x) => x.id === id ? { ...x, status: "approved", amount: amt, resolved_at: Date.now() } : x));
       if (transactions.some((t) => t.reference === ref)) return true;
       setWallet(r.customer_id, r.store_id, amt);
-      setTransactions((prev) => prev.some((t) => t.reference === ref) ? prev : [{ id: `gw-${id}`, store_id: r.store_id, customer_id: r.customer_id, type: "topup", amount: amt, description: `Lipa Namba top-up confirmed by BitePay (receipt ${r.reference})`, balance_before: walletFor(currentUser, r.store_id), tender: "mobile", created_at: Date.now(), reference: ref }, ...prev]);
+      setTransactions((prev) => prev.some((t) => t.reference === ref) ? prev : [{ id: `gw-${id}`, store_id: r.store_id, customer_id: r.customer_id, type: "topup", amount: amt, description: `Lipa Namba top-up confirmed by BytePay (receipt ${r.reference})`, balance_before: walletFor(currentUser, r.store_id), tender: "mobile", created_at: Date.now(), reference: ref }, ...prev]);
       adjustBank((b) => b + amt, r.store_id);
-      pushNotification({ store_id: r.store_id, user_id: r.customer_id, title: "Payment confirmed by BitePay", body: `Receipt ${r.reference} · TZS ${amt.toLocaleString()} added to your wallet.`, kind: "topup" });
+      pushNotification({ store_id: r.store_id, user_id: r.customer_id, title: "Payment confirmed by BytePay", body: `Receipt ${r.reference} · TZS ${amt.toLocaleString()} added to your wallet.`, kind: "topup" });
       return true;
     },
     requestTopUpAssist(id) {
@@ -4364,7 +4364,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!to_phone || !currentStoreId) return null;
       const log: SmsLog = {
         id: uid("sms"), store_id: currentStoreId, channel, to_phone, to_name,
-        message: `BitePay receipt ${order.receipt_no ?? order.id} · TZS ${order.total_amount.toLocaleString()} · Thank you!`,
+        message: `BytePay receipt ${order.receipt_no ?? order.id} · TZS ${order.total_amount.toLocaleString()} · Thank you!`,
         kind: "receipt", created_at: Date.now(),
       };
       setSmsLogs((prev) => [log, ...prev]);
