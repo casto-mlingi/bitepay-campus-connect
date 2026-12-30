@@ -3,7 +3,7 @@ import { useStore, formatTZS } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ClipboardCheck, PackageCheck, Truck, Trash2 } from "lucide-react";
-import { LOSS_REASONS, caseStatus, decisionByCase, openCases, returnsReport, settlementByCase, type ReturnCase, type ReturnDecision } from "@/lib/return-cases";
+import { LOSS_REASONS, caseStatus, decisionByCase, openCases, purchaseSources, returnsReport, settlementByCase, type PurchaseSource, type ReturnCase, type ReturnDecision } from "@/lib/return-cases";
 import { ReturnStatusChip } from "@/components/return-status";
 import { useT } from "@/lib/i18n";
 
@@ -64,9 +64,17 @@ export function ReturnedGoods() {
   );
 }
 
+/** Who we bought this item from and what we paid, so the GRN manager knows what to claim. */
+function useSources(c: ReturnCase): PurchaseSource[] {
+  const { purchases } = useStore();
+  return useMemo(() => purchaseSources(c.product_id, purchases.filter((p) => p.store_id === c.store_id)), [purchases, c.product_id, c.store_id]);
+}
+const shortDate = (n: number) => new Date(n).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
 function CaseCard({ c }: { c: ReturnCase }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
+  const sources = useSources(c);
   return (
     <div className="rounded-xl border p-3 space-y-2">
       <div className="flex items-start justify-between gap-2">
@@ -74,7 +82,12 @@ function CaseCard({ c }: { c: ReturnCase }) {
           <div className="font-semibold">{c.qty} × {c.name}</div>
           <div className="text-xs text-muted-foreground">{t(c.reason)} · {c.receipt_no} · {new Date(c.date).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}{c.by_name ? ` · ${c.by_name}` : ""}</div>
         </div>
-        <div className="text-right text-xs whitespace-nowrap"><div className="text-muted-foreground">{t("At cost")}</div><div className="font-semibold">{money(c.qty * c.unit_cost)}</div></div>
+        <div className="text-right text-xs whitespace-nowrap"><div className="text-muted-foreground">{t("At cost")}</div><div className="font-semibold">{money(c.qty * c.unit_cost)}</div><div className="text-muted-foreground">{money(c.unit_cost)} {t("each")}</div></div>
+      </div>
+      <div className="rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
+        {sources.length === 0 ? <span className="text-muted-foreground">{t("No supplier purchase found for this item. The average cost is used.")}</span> : (
+          <ul className="space-y-0.5">{sources.map((x) => <li key={x.supplier} className="flex justify-between gap-2"><span><span className="text-muted-foreground">{t("Bought from")}</span> <b>{x.supplier}</b> · {shortDate(x.date)}{x.invoice_no ? ` · ${x.invoice_no}` : ""}</span><span className="font-semibold whitespace-nowrap">{money(x.unit_cost)} {t("each")}</span></li>)}</ul>
+        )}
       </div>
       {open ? <InspectForm c={c} onCancel={() => setOpen(false)} /> : <Button className="h-11 w-full sm:w-auto" onClick={() => setOpen(true)}>{t("Inspect and decide")}</Button>}
     </div>
@@ -85,17 +98,23 @@ function InspectForm({ c, onCancel }: { c: ReturnCase; onCancel: () => void }) {
   const { t } = useT();
   const { decideReturn, vendors } = useStore();
   const [shelf, setShelf] = useState(String(c.qty)), [supplier, setSupplier] = useState("0"), [lost, setLost] = useState("0");
-  const [vendor, setVendor] = useState(""), [credit, setCredit] = useState(""), [lossReason, setLossReason] = useState(""), [note, setNote] = useState("");
+  const sources = useSources(c);
+  // The supplier we bought it from is filled in; the credit to expect is what we paid them, until the manager types another figure.
+  const [vendor, setVendor] = useState(sources[0]?.supplier ?? ""), [credit, setCredit] = useState<string | null>(null), [lossReason, setLossReason] = useState(""), [note, setNote] = useState("");
   const [date, setDate] = useState(dateKey(Date.now()));
   const [err, setErr] = useState("");
   const s = num(shelf), p = num(supplier), l = num(lost);
   const leftToShare = Math.round((c.qty - s - p - l) * 1000) / 1000;
+  const source = sources.find((x) => x.supplier.toLowerCase() === vendor.trim().toLowerCase());
+  const paid = source?.unit_cost ?? c.unit_cost;
+  const autoCredit = Math.round(p * paid);
+  const creditText = credit ?? String(autoCredit);
   const set = (a: number, b: number, d: number) => { setShelf(String(a)); setSupplier(String(b)); setLost(String(d)); setErr(""); };
 
   const save = () => {
     const res = decideReturn(c.id, {
       restock_qty: s, supplier_qty: p, writeoff_qty: l,
-      supplier: vendor, expected_credit: credit.trim() === "" ? undefined : Number(credit), loss_reason: lossReason, note,
+      supplier: vendor, expected_credit: p > 0 ? (creditText.trim() === "" ? undefined : Number(creditText)) : undefined, loss_reason: lossReason, note,
       restock_date: s > 0 ? new Date(`${date}T00:00:00`).getTime() : undefined,
     });
     if (!res.ok) setErr(res.reason);
@@ -126,7 +145,11 @@ function InspectForm({ c, onCancel }: { c: ReturnCase; onCancel: () => void }) {
             <Input list={`vendors-${c.id}`} value={vendor} placeholder={t("Choose or type the supplier")} onChange={(e) => { setVendor(e.target.value); setErr(""); }} />
             <datalist id={`vendors-${c.id}`}>{vendors.map((v) => <option key={v.id} value={v.name} />)}</datalist>
           </label>
-          <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{t("Credit you expect (TZS)")}</span><Input type="number" inputMode="numeric" min={0} value={credit} onChange={(e) => setCredit(e.target.value)} /></label>
+          <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{t("Credit you expect (TZS)")}</span><Input type="number" inputMode="numeric" min={0} value={creditText} onChange={(e) => setCredit(e.target.value)} /></label>
+          <p className="sm:col-span-2 text-xs text-muted-foreground">
+            {source ? `${t("We paid")} ${source.supplier} ${money(source.unit_cost)} ${t("each")}` : `${t("Average cost")} ${money(c.unit_cost)} ${t("each")}`} · {p} × {money(paid)} = <b>{money(autoCredit)}</b>
+            {sources.length > 1 && <span className="ml-2 inline-flex flex-wrap gap-1.5 align-middle">{sources.map((x) => <button key={x.supplier} type="button" onClick={() => { setVendor(x.supplier); setCredit(null); }} className={`rounded-full border px-2 py-0.5 ${source?.supplier === x.supplier ? "border-primary bg-primary/10" : ""}`}>{x.supplier}</button>)}</span>}
+          </p>
         </div>
       )}
       {l > 0 && (
@@ -167,7 +190,7 @@ function ClaimCard({ d, canSettle }: { d: ReturnDecision; canSettle: boolean }) 
           <div className="font-semibold">{d.supplier_qty} × {d.name}</div>
           <div className="text-xs text-muted-foreground">{t("Sent to")} {d.supplier} · {new Date(d.date).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}</div>
         </div>
-        <div className="text-right text-xs whitespace-nowrap"><div className="text-muted-foreground">{t("Expected credit")}</div><div className="font-semibold">{d.expected_credit != null ? money(d.expected_credit) : "—"}</div></div>
+        <div className="text-right text-xs whitespace-nowrap"><div className="text-muted-foreground">{t("Expected credit")}</div><div className="font-semibold">{d.expected_credit != null ? money(d.expected_credit) : "—"}</div>{d.expected_credit != null && d.supplier_qty > 0 && <div className="text-muted-foreground">{money(d.expected_credit / d.supplier_qty)} {t("each")}</div>}</div>
       </div>
       {!canSettle ? <p className="text-xs text-muted-foreground">{t("A supervisor or the owner records what the supplier paid back.")}</p> : open ? (
         <div className="space-y-2 border-t pt-2">

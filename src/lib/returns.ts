@@ -1,6 +1,13 @@
 import type { Order } from "./store";
 
-export type ReturnLine = { index: number; qty: number };
+/** One line of a return. A line can carry its own reason and its own "held for inspection" choice; the call's values are the default. */
+export type ReturnLine = { index: number; qty: number; reason?: string; held?: boolean };
+
+/** One text for the whole credit note: the reason if every item has the same one, otherwise the distinct reasons together. */
+export function reasonSummary(lines: ReturnLine[], reason = ""): string {
+  const all = lines.map((l) => (l.reason ?? reason).trim()).filter(Boolean);
+  return [...new Set(all)].join(", ");
+}
 
 /** Quantity of each sold line that has not come back yet. */
 export function returnable(order: Order, orders: Order[]): number[] {
@@ -27,7 +34,8 @@ export function buildReturn(order: Order, orders: Order[], lines: ReturnLine[], 
   return {
     items: lines.map((l) => {
       const { damaged: _legacy, held: _h, unit_cost: _u, return_reason: _r, ...item } = order.items[l.index];
-      return { ...item, qty: -l.qty, ...(held ? { held: true } : {}), unit_cost: Math.round(unitCost(item.product_id) * 100) / 100, ...(reason ? { return_reason: reason } : {}) };
+      const why = (l.reason ?? reason).trim();
+      return { ...item, qty: -l.qty, ...((l.held ?? held) ? { held: true } : {}), unit_cost: Math.round(unitCost(item.product_id) * 100) / 100, ...(why ? { return_reason: why } : {}) };
     }),
     ratio,
     amount: Math.round((order.total_amount - (order.delivery_fee ?? 0)) * ratio),

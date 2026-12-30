@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useStore, formatTZS } from "@/lib/store";
-import { returnable, buildReturn, receiptFromScan } from "@/lib/returns";
+import { returnable, buildReturn, receiptFromScan, type ReturnLine } from "@/lib/returns";
 import { RETURN_REASONS, routeReturn, returnsReport, recentReturns } from "@/lib/return-cases";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -90,8 +90,8 @@ export function ReturnDialog() {
   const [scanning, setScanning] = useState(false);
   const [receipt, setReceipt] = useState("");
   const [qty, setQty] = useState<Record<number, number>>({});
-  const [reason, setReason] = useState("");
-  const [doubtful, setDoubtful] = useState(false);
+  const [why, setWhy] = useState<Record<number, string>>({});
+  const [doubt, setDoubt] = useState<Record<number, boolean>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const q = receiptFromScan(receipt).toLowerCase();
   // Two tills can print the same number on the same day, so a number may match more than one sale: the cashier picks the right one.
@@ -99,22 +99,25 @@ export function ReturnDialog() {
   const [pick, setPick] = useState("");
   const order = matches.length > 1 ? matches.find((o) => o.id === pick) : matches[0];
   const left = order && !order.reversed ? returnable(order, orders) : [];
-  const route = reason ? routeReturn(reason, doubtful) : null;
-  const lines = Object.entries(qty).filter(([, n]) => n > 0).map(([i, n]) => ({ index: Number(i), qty: n }));
-  const preview = order && !order.reversed && lines.length ? buildReturn(order, orders, lines, false) : null;
+  // Every item that comes back has its own reason, and the reason decides where that item goes.
+  const routeOf = (i: number) => (why[i] ? routeReturn(why[i], !!doubt[i]) : null);
+  const lines: ReturnLine[] = Object.entries(qty).filter(([, n]) => n > 0).map(([i, n]) => ({ index: Number(i), qty: n, reason: why[Number(i)] ?? "", held: routeOf(Number(i)) === "inspect" }));
+  const ready = lines.length > 0 && lines.every((l) => l.reason);
+  const preview = order && !order.reversed && lines.length ? buildReturn(order, orders, lines, false, "") : null;
+  const toShelf = lines.filter((l) => l.reason && !l.held).length, toGrn = lines.filter((l) => l.held).length;
 
-  const reset = () => { setQty({}); setMsg(null); setReason(""); setDoubtful(false); };
+  const reset = () => { setQty({}); setMsg(null); setWhy({}); setDoubt({}); };
   const close = () => { setOpen(false); setReceipt(""); setPick(""); reset(); };
   const setLine = (i: number, n: number) => setQty((prev) => ({ ...prev, [i]: Math.max(0, Math.min(left[i] ?? 0, Number.isFinite(n) ? n : 0)) }));
 
   const submit = () => {
-    if (!order || !route) return;
-    const res = returnItems(order.id, lines, reason, route === "inspect");
+    if (!order || !ready) return;
+    const res = returnItems(order.id, lines, "", false);
     if (!res.ok) { setMsg({ ok: false, text: res.reason }); return; }
-    setQty({}); setReason(""); setDoubtful(false);
+    setQty({}); setWhy({}); setDoubt({});
     setMsg({
       ok: true,
-      text: `${res.order.receipt_no}: ${t("give back")} ${formatTZS(-res.order.total_amount)} (${res.order.tender === "mobile" ? t("mobile money") : t("cash")}). ${route === "inspect" ? t("The goods went to the GRN manager to inspect.") : t("The goods are back on the shelf.")}`,
+      text: `${res.order.receipt_no}: ${t("give back")} ${formatTZS(-res.order.total_amount)} (${res.order.tender === "mobile" ? t("mobile money") : t("cash")}). ${toShelf && toGrn ? t("Some goods are back on the shelf and some went to the GRN manager to inspect.") : toGrn ? t("The goods went to the GRN manager to inspect.") : t("The goods are back on the shelf.")}`,
     });
   };
 
@@ -127,7 +130,7 @@ export function ReturnDialog() {
 
           <div className="space-y-3 sm:col-start-1 sm:row-start-1 sm:row-span-2">
             <div className="flex gap-2">
-              <Input autoFocus placeholder={t("Receipt number")} aria-label={t("Receipt number")} value={receipt} onChange={(e) => { setReceipt(e.target.value); setPick(""); setQty({}); setMsg(null); }} />
+              <Input autoFocus placeholder={t("Receipt number")} aria-label={t("Receipt number")} value={receipt} onChange={(e) => { setReceipt(e.target.value); setPick(""); reset(); }} />
               <Button type="button" variant="outline" className="h-11 shrink-0" onClick={() => setScanning(true)}><ScanBarcode className="w-4 h-4 mr-2" />{t("Scan receipt")}</Button>
             </div>
             {q && matches.length === 0 && <p className="text-sm text-muted-foreground">{t("No sale with this receipt number.")}</p>}
@@ -136,7 +139,7 @@ export function ReturnDialog() {
                 <p className="text-sm font-semibold">{t("More than one sale has this number. Which one is it?")}</p>
                 <div className="grid gap-2">
                   {matches.map((o) => (
-                    <Button key={o.id} type="button" variant={o.id === pick ? "default" : "outline"} className="h-auto justify-between py-2 text-left" onClick={() => { setPick(o.id); setQty({}); setMsg(null); }}>
+                    <Button key={o.id} type="button" variant={o.id === pick ? "default" : "outline"} className="h-auto justify-between py-2 text-left" onClick={() => { setPick(o.id); reset(); }}>
                       <span className="text-xs">{new Date(o.created_at).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · {o.items.length} {t(o.items.length === 1 ? "item" : "items")}</span>
                       <span className="font-semibold">{formatTZS(o.total_amount)}</span>
                     </Button>
@@ -166,43 +169,46 @@ export function ReturnDialog() {
                           <Button type="button" variant="ghost" className="h-10 px-2 text-xs" onClick={() => setLine(i, left[i])}>{t("All")} ({left[i]})</Button>
                         </div>
                       )}
+                      {(qty[i] ?? 0) > 0 && (
+                        <div className="mt-3 space-y-2 border-t pt-2.5">
+                          <p className="text-xs font-semibold">{t("Why is it coming back?")} <span className="font-normal text-muted-foreground">· {qty[i]} {t(qty[i] === 1 ? "unit" : "units")}</span></p>
+                          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={`${t("Reason")} ${item.name}`}>
+                            {RETURN_REASONS.map((r) => (
+                              <button key={r} type="button" role="radio" aria-checked={why[i] === r} onClick={() => setWhy((prev) => ({ ...prev, [i]: r }))} className={`min-h-11 rounded-lg border px-2 py-2 text-sm font-medium text-left ${why[i] === r ? "border-primary bg-primary/10" : ""}`}>{t(r)}</button>
+                            ))}
+                          </div>
+                          {lines.length > 1 && why[i] && <Button type="button" variant="ghost" className="h-8 px-2 text-xs text-primary underline underline-offset-2" onClick={() => setWhy((prev) => ({ ...prev, ...Object.fromEntries(lines.map((l) => [l.index, why[i]])) }))}>{t("Use this reason for every item")}</Button>}
+                          {routeOf(i) === "shelf" && (
+                            <label className="flex gap-2 text-xs"><input type="checkbox" className="mt-0.5" checked={!!doubt[i]} onChange={(e) => setDoubt((prev) => ({ ...prev, [i]: e.target.checked }))} />{t("Not sure it can be sold again: send it to the GRN manager to check")}</label>
+                          )}
+                          {routeOf(i) && (
+                            <p className={`flex items-start gap-2 rounded-lg p-2 text-xs ${routeOf(i) === "shelf" ? "bg-success/10" : "bg-amber-50 text-amber-900"}`}>
+                              {routeOf(i) === "shelf" ? <PackageCheck className="w-4 h-4 shrink-0" /> : <ClipboardCheck className="w-4 h-4 shrink-0" />}
+                              {routeOf(i) === "shelf" ? t("It goes straight back on the shelf.") : t("It goes to the GRN manager to inspect, and stays out of stock until then.")}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
 
-                {left.some((n) => n > 0) && <div>
-                  <p className="text-sm font-semibold mb-1.5">{t("Why is it coming back?")}</p>
-                  <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t("Reason")}>
-                    {RETURN_REASONS.map((r) => (
-                      <button key={r} type="button" role="radio" aria-checked={reason === r} onClick={() => setReason(r)} className={`min-h-11 rounded-lg border px-2 py-2 text-sm font-medium text-left ${reason === r ? "border-primary bg-primary/10" : ""}`}>{t(r)}</button>
-                    ))}
-                  </div>
-                </div>}
-
-                {route === "shelf" && (
-                  <label className="flex gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={doubtful} onChange={(e) => setDoubtful(e.target.checked)} />{t("Not sure it can be sold again: send it to the GRN manager to check")}</label>
-                )}
-                {route && (
-                  <p className={`flex items-start gap-2 rounded-lg p-2 text-sm ${route === "shelf" ? "bg-success/10" : "bg-amber-50 text-amber-900"}`}>
-                    {route === "shelf" ? <PackageCheck className="w-4 h-4 mt-0.5 shrink-0" /> : <ClipboardCheck className="w-4 h-4 mt-0.5 shrink-0" />}
-                    {route === "shelf" ? t("It goes straight back on the shelf.") : t("It goes to the GRN manager to inspect, and stays out of stock until then.")}
-                  </p>
-                )}
-                {preview && <p className="text-sm">{t("Give back")} <b>{formatTZS(preview.amount)}</b> ({order.tender === "mobile" ? t("mobile money") : t("cash")})</p>}
+                {lines.length > 0 && !ready && <p className="text-xs text-muted-foreground">{t("Choose a reason for each item that comes back.")}</p>}
+                {preview && ready && <p className="text-sm">{t("Give back")} <b>{formatTZS(preview.amount)}</b> ({order.tender === "mobile" ? t("mobile money") : t("cash")}){toShelf > 0 && toGrn > 0 ? ` · ${toShelf} ${t("to the shelf")}, ${toGrn} ${t("to the GRN manager")}` : ""}</p>}
               </>
             )}
 
             {msg && <p role="status" className={`text-sm font-semibold ${msg.ok ? "" : "text-destructive"}`}>{msg.text}</p>}
             <div className="flex gap-2 justify-end">
               <Button variant="outline" onClick={close}>{t("Close")}</Button>
-              <Button onClick={submit} disabled={!order || order.reversed || !lines.length || !route}>{t("Refund items")}</Button>
+              <Button onClick={submit} disabled={!order || order.reversed || !ready}>{t("Refund items")}</Button>
             </div>
           </div>
 
           <RecentReturns />
         </div>
       </Modal>
-      {scanning && <BarcodeScannerModal title={t("Scan receipt")} onClose={() => setScanning(false)} onScan={(code) => { setReceipt(receiptFromScan(code)); setQty({}); setMsg(null); }} />}
+      {scanning && <BarcodeScannerModal title={t("Scan receipt")} onClose={() => setScanning(false)} onScan={(code) => { setReceipt(receiptFromScan(code)); setPick(""); reset(); }} />}
     </>
   );
 }

@@ -204,3 +204,18 @@ describe("recent returns", () => {
     assert.equal(recentReturns([old], []).length, 0);
   });
 });
+
+it("finds who we bought a product from and what we paid, newest supplier first", async () => {
+  const { purchaseSources } = await import("./return-cases");
+  const rows = [
+    { product_id: "a", supplier: "Azam Wholesale", vendor_id: "v1", qty: 10, total_cost: 6000, date: 100, invoice_no: "INV-1" },
+    { product_id: "a", supplier: "Azam Wholesale", vendor_id: "v1", qty: 10, total_cost: 6500, date: 300 },
+    { product_id: "a", supplier: "Kariakoo Traders", qty: 4, total_cost: 2000, date: 200 },
+    { product_id: "a", supplier: "Spoiled stock", qty: 1, total_cost: 1, date: 400, waste_reason: "Expired" },
+    { product_id: "b", supplier: "Other product", qty: 1, total_cost: 5, date: 500 },
+    { product_id: "a", supplier: "", qty: 5, total_cost: 5, date: 600 },
+  ];
+  const s = purchaseSources("a", rows);
+  assert.deepEqual(s.map((x) => [x.supplier, x.unit_cost, x.date]), [["Azam Wholesale", 650, 300], ["Kariakoo Traders", 500, 200]]);
+  assert.deepEqual(purchaseSources("zzz", rows), []);
+});

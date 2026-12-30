@@ -370,3 +370,20 @@ export function returnsReport(orders: Order[], records: ReturnRecord[], from: nu
 export function settlementCash(records: ReturnRecord[]) {
   return settlements(records).filter((s) => s.shift_id && s.amount > 0 && s.method === "cash").map((s) => ({ id: s.id, shift_id: s.shift_id, cash_delta: s.amount, bank_delta: 0 }));
 }
+
+export type PurchaseSource = { supplier: string; vendor_id?: string; unit_cost: number; date: number; invoice_no?: string };
+type PurchaseRow = { product_id?: string; supplier?: string; vendor_id?: string; qty: number; total_cost: number; date: number; waste_reason?: string; invoice_no?: string };
+
+/**
+ * Who we bought a product from and what we paid each time, newest supplier first, one row per supplier (their latest price).
+ * This is what the GRN manager claims back when goods go to a supplier.
+ */
+export function purchaseSources(productId: string, purchases: PurchaseRow[], limit = 3): PurchaseSource[] {
+  const latest = new Map<string, PurchaseSource>();
+  for (const p of [...purchases].sort((a, b) => b.date - a.date)) {
+    if (p.product_id !== productId || p.waste_reason || !(p.qty > 0) || !p.supplier?.trim()) continue;
+    const key = p.vendor_id ?? p.supplier.trim().toLowerCase();
+    if (!latest.has(key)) latest.set(key, { supplier: p.supplier.trim(), vendor_id: p.vendor_id, unit_cost: Math.round((p.total_cost / p.qty) * 100) / 100, date: p.date, invoice_no: p.invoice_no });
+  }
+  return [...latest.values()].slice(0, limit);
+}

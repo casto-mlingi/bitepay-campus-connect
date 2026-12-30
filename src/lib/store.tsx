@@ -8,7 +8,7 @@ import { repriced } from "./shelf-label";
 import { nextBarcodes } from "./shelf-label";
 import { STAFF_CREDIT_LIMIT } from "./staff-debts";
 import { staffDebtBalances } from "./staff-debts";
-import { buildReturn, type ReturnLine } from "./returns";
+import { buildReturn, reasonSummary, type ReturnLine } from "./returns";
 import { storeFeatures } from "./store-modules";
 import { createMemo, type BranchData } from "./store-finance";
 import { saleTax, orderTaxFields, validTaxCode, type TaxCode, type TaxSettings } from "./vat";
@@ -2513,7 +2513,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const original = orders.find((o) => o.id === orderId && o.store_id === currentStoreId);
       if (!original || !currentStoreId || !isRetail(store?.business_type) || original.reversed || original.is_reversal || original.payment_status !== "paid") return { ok: false, reason: "This sale cannot be returned" };
       if (original.staff_debtor_id || (original.wallet_paid ?? 0) > 0 || (original.change_saved ?? 0) > 0 || (original.debt_added ?? 0) > 0) return { ok: false, reason: "Wallet or credit sale: use the full Refund" };
-      if (!reason.trim()) return { ok: false, reason: "Choose the reason for the return" };
+      if (lines.some((l) => !(l.reason ?? reason).trim())) return { ok: false, reason: "Choose the reason for each item" };
+      const why = reasonSummary(lines, reason), anyHeld = lines.some((l) => l.held ?? held);
       const costs = retailUnitCostMap(products.filter((p) => p.store_id === currentStoreId), purchases.filter((r) => r.store_id === currentStoreId));
       const back = buildReturn(original, orders, lines, held, reason, (id) => costs.get(id) ?? 0);
       if (!back) return { ok: false, reason: "Check the quantities to return" };
@@ -2527,12 +2528,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         cash_delta: mobile ? 0 : -back.amount, bank_delta: mobile ? -back.amount : 0,
         loyalty_earned: 0, delivery_fee: 0, amount_received: undefined, change_returned: undefined, change_debt_settled: undefined, wallet_charge: undefined, debt_added: undefined, payments: [],
         created_at: Date.now(), status: "completed", shift_id: activeShift?.id, cashier_id: currentUser.id, cashier_name: currentUser.full_name,
-        is_reversal: true, reversal_of: original.id, cancel_reason: reason,
+        is_reversal: true, reversal_of: original.id, cancel_reason: why,
       };
       setOrders((prev) => [credit, ...prev]);
       if (mobile) adjustBank((b) => b - back.amount); else adjustCash((c) => c - back.amount);
-      if (currentUser.staff_role === "cashier") for (const manager of scopedProfiles.filter((p) => p.role === "staff" && canApproveRefund(p.staff_role))) pushNotification({ store_id: currentStoreId, user_id: manager.id, kind: "info", title: "Customer return", body: `${currentUser.full_name} refunded TZS ${back.amount.toLocaleString()} on ${original.receipt_no ?? original.id}: ${reason}` });
-      if (held) for (const person of scopedProfiles.filter((p) => p.role === "staff" && !p.disabled && p.id !== currentUser.id && (p.staff_role === "grn_manager" || canApproveRefund(p.staff_role)))) pushNotification({ store_id: currentStoreId, user_id: person.id, kind: "info", title: "Returned goods to inspect", body: `${back.items.map((i) => `${-i.qty} × ${i.name}`).join(", ")} · ${reason} · ${credit.receipt_no}` });
+      if (currentUser.staff_role === "cashier") for (const manager of scopedProfiles.filter((p) => p.role === "staff" && canApproveRefund(p.staff_role))) pushNotification({ store_id: currentStoreId, user_id: manager.id, kind: "info", title: "Customer return", body: `${currentUser.full_name} refunded TZS ${back.amount.toLocaleString()} on ${original.receipt_no ?? original.id}: ${why}` });
+      if (anyHeld) for (const person of scopedProfiles.filter((p) => p.role === "staff" && !p.disabled && p.id !== currentUser.id && (p.staff_role === "grn_manager" || canApproveRefund(p.staff_role)))) pushNotification({ store_id: currentStoreId, user_id: person.id, kind: "info", title: "Returned goods to inspect", body: `${back.items.filter((i) => i.held).map((i) => `${-i.qty} × ${i.name}`).join(", ")} · ${why} · ${credit.receipt_no}` });
       return { ok: true, order: credit };
     },
     recordVoid(item) {
