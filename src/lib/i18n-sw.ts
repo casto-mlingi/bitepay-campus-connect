@@ -990,4 +990,5 @@ export const SW_APP: Record<string, string> = {
   "person owes": "mtu anadaiwa",
   "Show all shifts": "Onyesha zamu zote",
   "Show fewer shifts": "Onyesha zamu chache",
+  "Home": "Nyumbani",
 };

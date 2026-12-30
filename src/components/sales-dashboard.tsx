@@ -1,5 +1,5 @@
 /**
- * The supermarket Sales tab: one light page of cards for the chosen day or period.
+ * The supermarket Home tab (route /staff): one light page of cards for the chosen day or period.
  *
  * Light on purpose: nothing is fetched (everything is already on the device), the figures come from one memoised pass
  * (ops-dashboard), the period starts on Today, and the only chart is loaded on demand. Who sees what:

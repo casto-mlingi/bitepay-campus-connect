@@ -278,7 +278,7 @@ function RequestCard({ r, onRespond }: { r: CustomDishRequest; onRespond: (id: s
 }
 
 
-/** The supermarket Sales tab: the dashboard first, with the full sales list and the pay-on-delivery collections one tap away. */
+/** The supermarket Home tab: the dashboard first, with the full sales list and the pay-on-delivery collections one tap away. */
 function RetailSalesHome({ orders }: { orders: Order[] }) {
   const { can, currentUser } = useStore();
   const [tab, setTab] = useState<"dashboard" | "list" | "collections">("dashboard");
@@ -288,7 +288,7 @@ function RetailSalesHome({ orders }: { orders: Order[] }) {
   const listed = useMemo(() => (full || !currentUser ? orders : orders.filter((o) => o.cashier_id === currentUser.id || o.waiter_id === currentUser.id)), [orders, full, currentUser]);
   return (
     <>
-      <div className="mb-4 flex justify-between items-center gap-3"><h1 className="text-2xl font-bold">Sales</h1><Button asChild><Link to="/pos">Open POS</Link></Button></div>
+      <div className="mb-4 flex justify-between items-center gap-3"><h1 className="text-2xl font-bold">Home</h1><Button asChild><Link to="/pos">Open POS</Link></Button></div>
       <div id="sales-tabs" className="mb-4 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="Sales sections">
         {tabs.map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
