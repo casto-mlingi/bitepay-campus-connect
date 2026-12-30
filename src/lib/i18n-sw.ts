@@ -991,4 +991,12 @@ export const SW_APP: Record<string, string> = {
   "Show all shifts": "Onyesha zamu zote",
   "Show fewer shifts": "Onyesha zamu chache",
   "Home": "Nyumbani",
+  "Zebra direct (EPL)": "Zebra moja kwa moja (EPL)",
+  "Measure one label with a ruler: its width, its height, and the gap between two labels.": "Pima lebo moja kwa rula: upana wake, urefu wake, na pengo kati ya lebo mbili.",
+  "Label width (mm)": "Upana wa lebo (mm)",
+  "Label height (mm)": "Urefu wa lebo (mm)",
+  "Gap (mm)": "Pengo (mm)",
+  "Calibrate printer (feeds a few labels)": "Pima printer upya (inatoa lebo chache)",
+  "The printer is measuring the labels; it will feed a few": "Printer inapima lebo; itatoa lebo chache",
+  "Printing uses the paper size set in the printer driver: make it the label's width and height, without the gap. These two boxes only shape the preview.": "Uchapishaji unatumia ukubwa wa karatasi uliowekwa kwenye driver ya printer: uweke upana na urefu wa lebo, bila pengo. Visanduku hivi viwili vinaathiri onyesho tu.",
 };
