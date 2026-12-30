@@ -999,4 +999,5 @@ export const SW_APP: Record<string, string> = {
   "Calibrate printer (feeds a few labels)": "Pima printer upya (inatoa lebo chache)",
   "The printer is measuring the labels; it will feed a few": "Printer inapima lebo; itatoa lebo chache",
   "Printing uses the paper size set in the printer driver: make it the label's width and height, without the gap. These two boxes only shape the preview.": "Uchapishaji unatumia ukubwa wa karatasi uliowekwa kwenye driver ya printer: uweke upana na urefu wa lebo, bila pengo. Visanduku hivi viwili vinaathiri onyesho tu.",
+  "Bottom of the label cut off? Use a minus number in Move down (the printer starts too low). Top cut off? Use a plus number.": "Chini ya lebo inakatwa? Weka namba ya minus kwenye Move down (printer inaanza chini sana). Juu inakatwa? Weka namba ya plus.",
 };

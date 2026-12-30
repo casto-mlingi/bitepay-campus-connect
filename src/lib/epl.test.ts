@@ -1,6 +1,6 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { eplLabel, eplDots, DEFAULT_SIZE, EPL_FONTS, BARCODE_TEXT, EPL_AUTOSENSE, type EplSize } from "./epl";
+import { eplLabel, eplDots, DEFAULT_SIZE, DEFAULT_OFFSET, EPL_FONTS, BARCODE_TEXT, EPL_AUTOSENSE, type EplSize } from "./epl";
 import { code128 } from "./code128";
 
 type Box = { kind: string; x: number; y: number; w: number; h: number };
@@ -68,4 +68,21 @@ it("can draw a frame around the label to check alignment, and an AutoSense comma
   assert.match(eplLabel({ ...samples[0], copies: 1 }, 0, 0, DEFAULT_SIZE, true), /\nX1,1,3,478,318\n/);
   assert.doesNotMatch(eplLabel({ ...samples[0], copies: 1 }), /\nX\d/);
   assert.equal(EPL_AUTOSENSE.trim(), "xa");
+});
+
+it("when the printer starts too low, shortens the design so the barcode digits stay on the label", () => {
+  assert.equal(DEFAULT_OFFSET.y, -28);
+  for (const size of sizes) {
+    const { height } = eplDots(size);
+    for (const s of samples) {
+      const epl = eplLabel({ ...s, copies: 1 }, 0, DEFAULT_OFFSET.y, size);
+      assert.match(epl, new RegExp(`\\nQ${height},\\d+\\n`), "the form length stays the real label length");
+      const b = boxes(epl);
+      for (const x of b) assert.ok(x.y >= 0 && x.y + x.h <= height - 28, `${x.kind} runs below the printable part at ${size.widthMm}x${size.heightMm}: ${JSON.stringify(x)}`);
+      for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) assert.ok(!overlap(b[i], b[j]), `${b[i].kind} overlaps ${b[j].kind}`);
+      assert.equal(b.find((x) => x.kind === "rule")!.y, boxes(eplLabel({ ...s, copies: 1 }, 0, 0, size)).find((x) => x.kind === "rule")!.y, "the top stays where it was");
+    }
+  }
+  const huge = boxes(eplLabel({ ...samples[0], copies: 1 }, 0, -999));
+  assert.ok(Math.max(...huge.map((x) => x.y + x.h)) <= 320 - 80);
 });

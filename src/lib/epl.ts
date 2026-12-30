@@ -52,15 +52,25 @@ export function wrap(name: string, perLine: number): string[] {
 export type EplLabel = { shop: string; name: string; price: number; barcode: string; copies: number };
 
 /**
- * EPL2 for one product; `P` repeats it, one per physical label. `dx`/`dy` nudge alignment.
- * `frame` also draws a box around the whole label, to see how it sits on the real one.
+ * Where this shop's GC420t starts printing: about 3.5 mm (28 dots) below the top edge of the label,
+ * so the design is made shorter by that much instead of running off the bottom.
+ */
+export const DEFAULT_OFFSET = { x: 0, y: -28 };
+
+/**
+ * EPL2 for one product; `P` repeats it, one per physical label.
+ * `dx` moves it right. `dy` moves it down; a negative `dy` means the printer starts too low, so the design is
+ * made that much shorter (nothing can be printed above the first line) and the bottom stays on the label.
+ * `frame` also draws a box around the design, to see how it sits on the real label.
  */
 export function eplLabel(l: EplLabel, dx = 0, dy = 0, size: EplSize = DEFAULT_SIZE, frame = false): string {
-  const { width: W, height: H, gap } = eplDots(size);
+  const { width: W, height: form, gap } = eplDots(size);
   const room = W - 2 * MARGIN;
-  const clamp = (n: number) => Math.max(-MARGIN, Math.min(120, Math.round(n) || 0));
-  const ox = clamp(dx), oy = clamp(dy);
-  const out = ["", "N", `q${W}`, `Q${H},${gap}`];
+  const ox = Math.max(-MARGIN, Math.min(120, Math.round(dx) || 0));
+  const oy = Math.max(0, Math.min(120, Math.round(dy) || 0));
+  const lost = Math.min(80, Math.max(0, -(Math.round(dy) || 0)), Math.max(0, form - 200));
+  const H = form - lost;
+  const out = ["", "N", `q${W}`, `Q${form},${gap}`];
   const text = (y: number, t: { font: Font; mult: number; text: string }, x?: number) => {
     const left = x ?? Math.max(MARGIN, Math.floor((W - t.text.length * PITCH[t.font] * t.mult) / 2));
     out.push(`A${left + ox},${y + oy},0,${t.font},${t.mult},${t.mult},N,"${quote(t.text)}"`);

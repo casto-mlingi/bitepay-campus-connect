@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DEFAULT_SIZE, EPL_AUTOSENSE, eplLabel, sendToZebra, type EplLabel, type EplSize } from "@/lib/epl";
+import { DEFAULT_OFFSET, DEFAULT_SIZE, EPL_AUTOSENSE, eplLabel, sendToZebra, type EplLabel, type EplSize } from "@/lib/epl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -8,11 +8,11 @@ const save = (key: string, value: unknown) => { try { localStorage.setItem(key, 
 
 /** Native EPL2 printing through the local helper, for the real size of the label roll. */
 export function ZebraDirect({ one, selected, onPrinted }: { one?: EplLabel; selected: (EplLabel & { id: string })[]; onPrinted: (ids: string[]) => void }) {
-  const [offset, setOffset] = useState(() => read("zebra-offset", { x: 0, y: 0 }));
+  const [offset, setOffset] = useState(() => read("zebra-offset-v2", DEFAULT_OFFSET));
   const [size, setSize] = useState<EplSize>(() => read("zebra-size", DEFAULT_SIZE));
   const [msg, setMsg] = useState("");
   const total = selected.reduce((n, l) => n + l.copies, 0);
-  const nudge = (next: { x: number; y: number }) => { setOffset(next); save("zebra-offset", next); };
+  const nudge = (next: { x: number; y: number }) => { setOffset(next); save("zebra-offset-v2", next); };
   const resize = (next: EplSize) => { setSize(next); save("zebra-size", next); };
   const send = async (labels: EplLabel[], ids: string[], frame = false) => {
     setMsg("Sending…");
@@ -35,6 +35,7 @@ export function ZebraDirect({ one, selected, onPrinted }: { one?: EplLabel; sele
         <label>Move right (dots)<Input type="number" value={offset.x} onChange={(e) => nudge({ ...offset, x: Number(e.target.value) })} /></label>
         <label>Move down (dots)<Input type="number" value={offset.y} onChange={(e) => nudge({ ...offset, y: Number(e.target.value) })} /></label>
       </div>
+      <p className="text-xs text-muted-foreground">Bottom of the label cut off? Use a minus number in Move down (the printer starts too low). Top cut off? Use a plus number.</p>
       <Button variant="outline" className="w-full" onClick={calibrate}>Calibrate printer (feeds a few labels)</Button>
       <Button variant="outline" className="w-full" onClick={() => send([test], [], true)}>Print test label</Button>
       <Button variant="outline" className="w-full" disabled={!one} onClick={() => one && send([one], [])}>Zebra: print this product</Button>
