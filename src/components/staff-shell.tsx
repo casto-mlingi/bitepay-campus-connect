@@ -13,6 +13,7 @@ import { NotificationBell } from "@/components/notification-bell";
 import { useAlertNotifications } from "@/lib/use-alert-notifications";
 import { Button } from "@/components/ui/button";
 import { UpdateBanner } from "@/components/update-banner";
+import { APP_VERSION } from "@/lib/app-version";
 
 export type StaffTab = "deliveries" | "kitchen" | "orders" | "me" | "pos" | "inventory" | "analytics" | "finance" | "customers" | "shift" | "team" | "settings" | "stores" | "credit" | "tables" | "hotel";
 
@@ -179,7 +180,9 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
       )}
       <UpdateBanner />
       <SubscriptionBanner daysLeft={subscriptionDaysLeft()} blocked={isSubscriptionBlocked()} status={store?.subscription.status} />
-      <main className="max-w-7xl mx-auto min-w-0 px-3 sm:px-4 lg:px-8 py-4 md:py-6 pb-28 md:pb-6">{noSales && active === "orders" ? <Navigate to="/inventory" search={{ tab: "receive", production: "recipes", pots: "active" } as never} /> : children}</main>
+      <main className="max-w-7xl mx-auto min-w-0 px-3 sm:px-4 lg:px-8 py-4 md:py-6 pb-28 md:pb-6">{noSales && active === "orders" ? <Navigate to="/inventory" search={{ tab: "receive", production: "recipes", pots: "active" } as never} /> : children}
+        {APP_VERSION && <p className="mt-6 text-center text-[10px] text-muted-foreground/70 select-text">{t("App version")}: {APP_VERSION}</p>}
+      </main>
       {active !== "pos" && (
         <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-surface border-t flex pb-[env(safe-area-inset-bottom)]">
           {!riderOnly && !noSales && <BottomLink to="/staff" icon={<LayoutDashboard className="w-5 h-5" />} label={t(retail ? "Sales" : "Orders")} active={active === "orders"} />}

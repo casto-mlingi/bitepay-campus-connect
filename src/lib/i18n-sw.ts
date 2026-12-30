@@ -683,4 +683,5 @@ export const SW_APP: Record<string, string> = {
   "Stock and money": "Bidhaa na pesa",
   "Manage": "Usimamizi",
   "My stats": "Takwimu zangu",
+  "App version": "Toleo la programu",
 };
