@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, BellOff, BellRing, X, Volume2, VolumeX, Smartphone } from "lucide-react";
+import { Bell, BellOff, BellRing, Volume2, VolumeX, Smartphone } from "lucide-react";
 import {
   alertsEnabled,
   isSupported,
@@ -12,6 +12,7 @@ import {
   soundEnabled,
   type PermissionState,
 } from "@/lib/push-notifications";
+import { Modal } from "@/components/ui/modal";
 
 export function NotificationBell({ className = "" }: { className?: string }) {
   const [open, setOpen] = useState(false);
@@ -63,15 +64,9 @@ export function NotificationBell({ className = "" }: { className?: string }) {
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className="bg-background w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl p-6 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-xl font-bold flex items-center gap-2"><BellRing className="w-5 h-5 text-primary" /> Notifications</h3>
-                <p className="text-sm text-muted-foreground">Ring this device when a new order, menu request or wallet update arrives.</p>
-              </div>
-              <button onClick={() => setOpen(false)} className="p-1.5 rounded-lg hover:bg-muted"><X className="w-5 h-5" /></button>
-            </div>
+        <Modal title="Notifications" icon={<BellRing className="w-5 h-5" />} onClose={() => setOpen(false)} size="md" z={60}>
+          <div>
+            <p className="text-sm text-muted-foreground">Ring this device when a new order, menu request or wallet update arrives.</p>
 
             <div className="mt-4 rounded-2xl border p-4 flex items-center justify-between gap-3">
               <div>
@@ -121,7 +116,7 @@ export function NotificationBell({ className = "" }: { className?: string }) {
 
             {msg && <p className="mt-3 text-sm font-medium">{msg}</p>}
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );

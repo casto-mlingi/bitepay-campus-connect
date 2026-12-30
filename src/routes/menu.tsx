@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Minus, Plus, ShoppingCart, Search, Sparkles, X, Check, Clock, XCircle } from "lucide-react";
 import { useStore, formatTZS, type Product, type CustomDishRequestStatus } from "@/lib/store";
 import { CustomerShell } from "@/components/customer-shell";
+import { Modal } from "@/components/ui/modal";
 
 export const Route = createFileRoute("/menu")({
   component: MenuPage,
@@ -255,13 +256,8 @@ function RequestDishSection() {
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-[70] bg-black/60 grid place-items-end sm:place-items-center p-0 sm:p-4">
-          <form onSubmit={submit} className="w-full sm:max-w-md bg-background rounded-t-3xl sm:rounded-3xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-lg">Request a dish</h3>
-              <button type="button" onClick={() => setOpen(false)} className="p-1.5 rounded-lg hover:bg-muted"><X className="w-4 h-4" /></button>
-            </div>
-
+        <Modal title="Request a dish" onClose={() => setOpen(false)} size="md" z={70} dismissOnBackdrop={false}>
+          <form onSubmit={submit} className="space-y-3">
             <label className="block text-sm">
               <div className="text-muted-foreground mb-1">Dish name</div>
               <input required placeholder="e.g. Chicken Biryani" className="w-full px-3 py-2.5 rounded-lg border bg-background" value={name} onChange={(e) => setName(e.target.value)} />
@@ -297,7 +293,7 @@ function RequestDishSection() {
 
             <button className="w-full bg-primary text-white rounded-xl h-12 font-bold">Send to kitchen</button>
           </form>
-        </div>
+        </Modal>
       )}
 
       {toast && (

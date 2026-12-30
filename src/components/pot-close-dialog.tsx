@@ -19,7 +19,7 @@ export function PotCloseDialog({ batchId, onClose }: { batchId: string; onClose:
   const { t } = useT();
   if (!batch) return null;
   const carry = store?.allow_safe_carry_over === true;
-  return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}><DialogContent className="w-[calc(100%-2rem)] max-h-[90dvh] overflow-y-auto rounded-lg">
+  return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}><DialogContent>
     <DialogHeader><DialogTitle>{t("Close / Waste")} · {batch.name}</DialogTitle><DialogDescription>{t("Remaining portions")}: {remaining} {batch.unit}</DialogDescription></DialogHeader>
     <form className="grid gap-4" onSubmit={(e) => {
       e.preventDefault();

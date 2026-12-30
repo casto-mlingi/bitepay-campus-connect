@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { X, Camera, Loader2, ImageUp } from "lucide-react";
+import { Camera, Loader2, ImageUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { extractLipaReference } from "@/lib/lipa-reference";
 import { scanBeep } from "@/lib/scan-feedback";
+import { Modal } from "@/components/ui/modal";
 
 /** Reads the receipt code off a customer's phone screen (M-Pesa, Airtel, Mixx…) with the camera. */
 export function ReceiptScannerModal({ onClose, onScan }: { onClose: () => void; onScan: (ref: string) => void }) {
@@ -48,12 +49,8 @@ export function ReceiptScannerModal({ onClose, onScan }: { onClose: () => void; 
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-foreground/70 grid place-items-center p-3" onClick={onClose}>
-      <div role="dialog" aria-label="Scan Lipa receipt" className="bg-background rounded-2xl w-full max-w-md p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-bold flex items-center gap-2"><Camera className="w-5 h-5 text-primary" /> Scan Lipa receipt</h3>
-          <Button variant="ghost" size="icon" aria-label="Close receipt scanner" onClick={onClose}><X className="w-4 h-4" /></Button>
-        </div>
+    <Modal title="Scan Lipa receipt" icon={<Camera className="w-5 h-5" />} onClose={onClose} size="md" z={60}>
+      <div>
         <div className="relative w-full aspect-[4/3] bg-muted rounded-xl overflow-hidden">
           <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
           <div className="pointer-events-none absolute inset-x-[8%] top-[35%] h-[30%] border-2 border-primary rounded-lg" />
@@ -81,6 +78,6 @@ export function ReceiptScannerModal({ onClose, onScan }: { onClose: () => void; 
         )}
         {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
       </div>
-    </div>
+    </Modal>
   );
 }

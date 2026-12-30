@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from "react";
-import { Images, X, Check, AlertTriangle } from "lucide-react";
+import { Images, Check, AlertTriangle } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { uploadImage } from "@/lib/images.functions";
 import { matchPhotos, type PhotoMatch } from "@/lib/photo-match";
+import { Modal } from "@/components/ui/modal";
 
 const MAX_FILES = 300;
 
@@ -71,13 +72,9 @@ export function BulkPhotos() {
         <Images className="size-4" /> Add pictures in bulk
       </button>
       {open && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={close}>
-          <div className="bg-background w-full sm:max-w-2xl max-h-[92vh] rounded-t-2xl sm:rounded-2xl flex flex-col" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between p-4 border-b">
-              <h2 className="font-bold">Add pictures in bulk</h2>
-              <button type="button" aria-label="Close" onClick={close} className="p-1"><X className="size-5" /></button>
-            </div>
-            <div className="p-4 overflow-y-auto grid gap-3 text-sm">
+        <Modal title="Add pictures in bulk" onClose={close} size="xl" className="px-0 py-0 sm:px-0">
+          <div className="flex flex-col">
+            <div className="p-4 grid gap-3 text-sm">
               <p className="text-muted-foreground">Name each photo by the item's <b>barcode</b>, <b>SKU</b> or <b>exact name</b> (for example <code>6201234567890.jpg</code> or <code>Azam Juice 1L.jpg</code>), then choose them all at once. Up to {MAX_FILES} photos at a time.</p>
               <input ref={pick} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => { setFiles(Array.from(e.target.files ?? []).slice(0, MAX_FILES)); setDone({}); setMsg(""); e.target.value = ""; }} />
               <div className="flex flex-wrap gap-2 items-center">
@@ -111,7 +108,7 @@ export function BulkPhotos() {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );

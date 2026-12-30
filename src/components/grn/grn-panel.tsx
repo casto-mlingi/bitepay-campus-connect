@@ -20,6 +20,7 @@ import { scanBeep, scanErrorBeep } from "@/lib/scan-feedback";
 import { isRetail } from "@/lib/business-rules";
 import { PACK_UNITS } from "@/lib/pack-units";
 import { grnTotals, grnVariance, lineValue, linePieces, pieceCost, postBlock, markupMargin, priceChange, remainingByItem, grnLabel, nextGrnNo, prefillPackPrice, type PaidFrom, type VatMode } from "@/lib/grn";
+import { Modal } from "@/components/ui/modal";
 
 /**
  * Suppliers & GRN (Inventory tab): receive supplier goods without a PO.
@@ -378,12 +379,9 @@ function QuickAddDialog({ barcode, onClose, onAdded }: { barcode: string; onClos
 
 function Dialog({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
-      <div className="bg-background w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-5 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <h3 className="font-bold text-lg">{title}</h3>
-        {children}
-      </div>
-    </div>
+    <Modal title={title} onClose={onClose} size="lg">
+      {children}
+    </Modal>
   );
 }
 

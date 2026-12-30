@@ -31,6 +31,7 @@ import { SelcomSettingsCard } from "@/components/selcom-settings-card";
 import { BUSINESS_LABELS, BUSINESS_GROUPS, isRetail, type BusinessType } from "@/lib/business-rules";
 import { stockCountEnabled } from "@/lib/shift-stock";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel } from "@/components/ui/select";
+import { Modal } from "@/components/ui/modal";
 
 
 export const Route = createFileRoute("/settings")({
@@ -620,15 +621,9 @@ function PaymentDialog({ plan, amount, onClose, onSubmit, onCard, cardBusy }: { 
   const [receipt, setReceipt] = useState("");
   const [payer, setPayer] = useState("");
   return (
-    <div className="fixed inset-0 z-50 bg-foreground/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="bg-background w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl p-6 max-h-[92vh] overflow-y-auto">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 className="text-xl font-bold">Pay for {PLAN_LABEL[plan]}</h3>
-            <p className="text-sm text-muted-foreground">Amount due: <span className="font-semibold text-foreground">{amount === 0 ? "Free" : formatTZS(amount)}</span> / month</p>
-          </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted"><X className="w-5 h-5" /></button>
-        </div>
+    <Modal title={`Pay for ${PLAN_LABEL[plan]}`} onClose={onClose} size="md">
+      <div>
+        <p className="text-sm text-muted-foreground">Amount due: <span className="font-semibold text-foreground">{amount === 0 ? "Free" : formatTZS(amount)}</span> / month</p>
 
         {onCard && plan !== "trial" && (
           <div className="mt-4 rounded-2xl border bg-surface p-4">
@@ -668,7 +663,7 @@ function PaymentDialog({ plan, amount, onClose, onSubmit, onCard, cardBusy }: { 
           <p className="text-xs text-muted-foreground text-center">Your plan activates once an admin verifies the receipt.</p>
         </form>
       </div>
-    </div>
+    </Modal>
   );
 }
 

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { X, Camera, Loader2, ImageUp, SwitchCamera, Flashlight, RotateCcw, CheckCircle2, AlertTriangle, ShieldAlert } from "lucide-react";
+import { Camera, Loader2, ImageUp, SwitchCamera, Flashlight, RotateCcw, CheckCircle2, AlertTriangle, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { parseIdText, type IdType } from "@/lib/hotel";
 import { parseNidaCard, nidaRegions, applyRegion, formatNida, isNidaNumber, type NidaKey, type NidaScan, type FieldState, type OcrWord } from "@/lib/nida-ocr";
 import { frameIssue, frameQuality, type FrameIssue } from "@/lib/scan-quality";
 import { scanBeep } from "@/lib/scan-feedback";
+import { Modal } from "@/components/ui/modal";
 
 export type IdScan = { name?: string; id_number?: string; id_type?: IdType; given_names?: string; last_name?: string; dob?: string; sex?: "M" | "F"; id_expiry?: string };
 
@@ -194,12 +195,8 @@ export function IdScannerModal({ onClose, onScan, switcher }: { onClose: () => v
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-foreground/70 grid place-items-center p-3" onClick={onClose}>
-      <div role="dialog" aria-label="Scan NIDA card" className="bg-background rounded-lg w-full max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 mb-3">
-          <h3 className="font-bold flex items-center gap-2 min-w-0"><Camera className="w-5 h-5 shrink-0 text-primary" /><span className="truncate">{reviewing ? "Check the details" : "Scan NIDA card"}</span></h3>
-          <Button variant="ghost" size="icon" aria-label="Close ID scanner" onClick={onClose}><X className="w-4 h-4" /></Button>
-        </div>
+    <Modal title={reviewing ? "Check the details" : "Scan NIDA card"} label="Scan NIDA card" icon={<Camera className="w-5 h-5" />} onClose={onClose} size="lg" z={60}>
+      <div>
 
         {!reviewing && <>
           {switcher}
@@ -245,6 +242,6 @@ export function IdScannerModal({ onClose, onScan, switcher }: { onClose: () => v
           </div>
         </div>}
       </div>
-    </div>
+    </Modal>
   );
 }

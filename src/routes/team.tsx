@@ -5,11 +5,12 @@ import { StaffCard } from "@/components/staff-card";
 import { SalaryPanel } from "@/components/salary-panel";
 import { rolesFor } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
-import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, X, Pencil, ConciergeBell, Activity, Bike } from "lucide-react";
+import { UserPlus, Users, Shield, ShieldCheck, Crown, KeyRound, Ban, CheckCircle2, Pencil, ConciergeBell, Activity, Bike } from "lucide-react";
 import { useStore, type Profile, type StaffRole, type AddStaffInput } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { AccessDenied } from "@/components/access-denied";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
 import { requiresStaffPin } from "@/lib/staff-rules";
 import { Label } from "@/components/ui/label";
@@ -194,18 +195,6 @@ function ResetModal({ p, kind, onClose, onSubmit }: { p: Profile; kind: "passwor
         <Button type="submit" className="w-full">Reset {kind}</Button>
       </form>
     </Modal>
-  );
-}
-
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-50 bg-foreground/50 grid place-items-center p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="bg-surface rounded-2xl w-full max-w-md max-h-[85dvh] overflow-y-auto p-6 relative" onClick={(e) => e.stopPropagation()}>
-        <Button type="button" size="icon" variant="ghost" aria-label="Close" onClick={onClose} className="absolute top-3 right-3"><X className="w-4 h-4" /></Button>
-        <h3 className="font-bold text-lg mb-4">{title}</h3>
-        {children}
-      </div>
-    </div>
   );
 }
 

@@ -7,6 +7,7 @@ import { useStore, formatTZS } from "@/lib/store";
 import { StaffShell } from "@/components/staff-shell";
 import { useFinanceBooks } from "@/lib/use-finance-books";
 import { financeMetrics, presetPeriod } from "@/lib/finance-metrics";
+import { Modal } from "@/components/ui/modal";
 
 export const Route = createFileRoute("/analytics")({
   component: AnalyticsPage,
@@ -125,9 +126,8 @@ function AnalyticsPage() {
       </div>}
 
       {showWaste && (
-        <div className="fixed inset-0 bg-black/50 grid place-items-center z-50 p-4" onClick={() => setShowWaste(false)}>
-          <form onClick={(e) => e.stopPropagation()} onSubmit={submitWaste} className="bg-background rounded-2xl p-6 w-full max-w-md space-y-4">
-            <h3 className="font-bold text-lg flex items-center gap-2"><Trash2 className="w-5 h-5 text-red-500" /> Log Wastage</h3>
+        <Modal title="Log Wastage" icon={<Trash2 className="w-5 h-5 text-red-500" />} onClose={() => setShowWaste(false)} size="md">
+          <form onSubmit={submitWaste} className="space-y-4">
             <label className="block text-sm">
               <div className="text-muted-foreground mb-1">Batch</div>
               <select required value={wasteBatch} onChange={(e) => setWasteBatch(e.target.value)} className="w-full px-3 py-2 rounded-lg border bg-background">
@@ -153,7 +153,7 @@ function AnalyticsPage() {
               <button className="flex-1 py-2 rounded-lg bg-red-500 text-white font-semibold text-sm">Deduct Plates</button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
       <MarginReport />
     </StaffShell>
