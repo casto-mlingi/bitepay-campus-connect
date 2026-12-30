@@ -110,6 +110,13 @@ export function buildShiftReport(shift: Shift, data: ReportData, features: Repor
   if (round(payLater) !== 0) takenLines.push(money("Pay later (not paid yet)", payLater));
   sections.push({ title: "Paid by customers", lines: takenLines });
 
+  // Each payment made out of this shift, with how it was paid.
+  const payments = data.expenses.filter((e) => e.shift_id === id);
+  if (payments.length) sections.push({ title: "Payments made", lines: [
+    ...payments.map((e) => money(`${[e.category, e.description].filter(Boolean).join(": ") || "Payment"}${e.payment_method === "bank" ? " (mobile money)" : " (cash)"}`, -e.amount)),
+    money("Total paid out", -sum(payments.map((e) => e.amount)), { strong: true }),
+  ] });
+
   // The drawer, line by line
   const cash: ReportLine[] = [money("Starting float", shift.opening_float), money("Cash sales", cashSales)];
   if (round(cashRefunds) !== 0) cash.push(money("Cash refunds", cashRefunds));

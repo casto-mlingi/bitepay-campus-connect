@@ -4,7 +4,7 @@
  */
 import { useMemo, useState, type ReactNode } from "react";
 import { Printer, Square, CheckCircle2, AlertTriangle } from "lucide-react";
-import { useStore, formatTZS, type Shift, type ShiftStockLine } from "@/lib/store";
+import { useStore, formatTZS, type Shift, type ShiftStockLine, type ExpenseCategory, type PaymentMethod } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
@@ -82,6 +82,80 @@ export function ShiftSoFar({ shift }: { shift: Shift }) {
   );
 }
 
+const PAYMENT_CATEGORIES: ExpenseCategory[] = ["Transport", "Labor", "Utilities", "Maintenance", "Other"];
+
+/** Payments made out of this shift: cash lowers the expected cash, mobile money lowers the expected mobile money. */
+export function ShiftPaymentsCard({ shift }: { shift: Shift }) {
+  const { t } = useT();
+  const { recordShiftPayment, can, profiles, expenses, currentUser } = useStore();
+  const live = useShiftReport()(shift);
+  const [category, setCategory] = useState<ExpenseCategory>("Transport");
+  const [amount, setAmount] = useState(0);
+  const [note, setNote] = useState("");
+  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [approver, setApprover] = useState("");
+  const [pin, setPin] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const mine = shift.cashier_id === currentUser?.id;
+  const needsApproval = !can("finance.edit");
+  const roleOf = (p: (typeof profiles)[number]) => p.memberships?.find((m) => m.store_id === shift.store_id)?.staff_role ?? (p.store_id === shift.store_id ? p.staff_role : undefined);
+  const approvers = profiles.filter((p) => p.role === "staff" && !p.disabled && p.staff_pin && p.id !== currentUser?.id && (roleOf(p) === "owner" || roleOf(p) === "supervisor"));
+  const paid = expenses.filter((e) => e.shift_id === shift.id);
+  const out = (m: PaymentMethod) => paid.filter((e) => e.payment_method === m).reduce((n, e) => n + e.amount, 0);
+  const tooMuch = amount > (method === "cash" ? live.expectedCash : live.expectedMobile);
+  const tooMuchText = method === "cash" ? "That is more than the cash expected in the drawer." : "That is more than the mobile money expected for this shift.";
+  const record = () => {
+    if (tooMuch) return setMsg({ ok: false, text: t(tooMuchText) });
+    const r = recordShiftPayment({ category, amount, description: note, payment_method: method, approver_id: approver || undefined, approver_pin: pin || undefined });
+    if (!r.ok) return setMsg({ ok: false, text: t(r.reason) });
+    setMsg({ ok: true, text: `${t("Payment recorded")} · ${method === "cash" ? t("expected cash") : t("expected mobile money")} −${formatTZS(amount)}` });
+    setAmount(0); setNote(""); setPin("");
+    setTimeout(() => setMsg(null), 4000);
+  };
+  const blocker = !mine ? "Only the shift cashier records payments." : amount <= 0 ? "" : note.trim().length < 3 ? "Say what the payment was for." : needsApproval && !approver ? "Choose who approves this payment." : needsApproval && !pin ? "Enter the approver's PIN." : "";
+  return (
+    <section className="bg-surface border rounded-2xl p-4 sm:p-5">
+      <h2 className="font-bold text-lg">{t("Payments made this shift")}</h2>
+      <p className="text-xs text-muted-foreground">{t("Money you paid out during the shift. Cash lowers the expected cash; mobile money lowers the expected mobile money.")}</p>
+      {mine && (
+        <div className="mt-3 space-y-3">
+          <div className="flex flex-wrap gap-2">{PAYMENT_CATEGORIES.map((c) => <button key={c} type="button" onClick={() => setCategory(c)} className={`h-10 px-4 rounded-full text-sm font-semibold border ${category === c ? "bg-foreground text-background border-foreground" : "bg-surface border-border"}`}>{t(c)}</button>)}</div>
+          <div className="grid grid-cols-2 gap-2">
+            {([["cash", "Paid from drawer cash"], ["bank", "Paid by mobile money"]] as [PaymentMethod, string][]).map(([m, label]) => <button key={m} type="button" aria-pressed={method === m} onClick={() => setMethod(m)} className={`min-h-11 rounded-lg border text-sm font-semibold px-2 ${method === m ? "bg-primary text-primary-foreground border-primary" : "bg-background"}`}>{t(label)}</button>)}
+          </div>
+          <div className="grid sm:grid-cols-2 gap-2">
+            <Input aria-label="Payment amount" type="number" inputMode="numeric" min={0} placeholder={t("Amount (TZS)")} value={amount || ""} onChange={(e) => setAmount(Math.max(0, Math.floor(Number(e.target.value) || 0)))} className="h-11" />
+            <Input aria-label="Payment note" placeholder={t("What was it for? e.g. fuel for delivery")} value={note} onChange={(e) => setNote(e.target.value)} className="h-11" />
+          </div>
+          {needsApproval && (
+            <div className="grid sm:grid-cols-2 gap-2">
+              <select aria-label="Payment approver" className="w-full min-h-11 rounded-lg border bg-background px-3 text-sm" value={approver} onChange={(e) => setApprover(e.target.value)}><option value="">{t("Approved by (supervisor / owner)")}</option>{approvers.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select>
+              <Input aria-label="Payment approver PIN" type="password" inputMode="numeric" autoComplete="off" placeholder={t("Approver PIN")} value={pin} onChange={(e) => setPin(e.target.value)} className="h-11" />
+            </div>
+          )}
+          {tooMuch && amount > 0 && <p className="text-xs text-destructive">{t(tooMuchText)}</p>}
+          {!(tooMuch && amount > 0) && blocker && <p className="text-xs text-warning-foreground bg-warning/15 rounded-lg px-3 py-2">{t(blocker)}</p>}
+          {msg && <p className={`text-sm font-semibold rounded-lg px-3 py-2 ${msg.ok ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"}`}>{msg.text}</p>}
+          <Button type="button" onClick={record} disabled={amount <= 0 || !!blocker || tooMuch} className="w-full h-11">{t("Record payment")}</Button>
+        </div>
+      )}
+      {paid.length > 0 && (
+        <div className="mt-4">
+          <ul className="divide-y rounded-xl border bg-background">
+            {paid.map((e) => (
+              <li key={e.id} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
+                <div className="min-w-0"><div className="font-medium truncate">{t(e.category)}: {e.description}</div><div className="text-xs text-muted-foreground">{e.payment_method === "bank" ? t("Mobile money") : t("Cash")}{e.approved_by ? ` · ${t("approved by")} ${e.approved_by}` : ""}</div></div>
+                <div className="font-semibold tabular-nums text-destructive shrink-0">−{formatTZS(e.amount)}</div>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-muted-foreground">{t("Paid from drawer")}: {formatTZS(out("cash"))} · {t("Paid by mobile money")}: {formatTZS(out("bank"))}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 const PRINT_KEY = "bp_print_z_report";
 const readPrintPref = () => { try { return localStorage.getItem(PRINT_KEY) !== "0"; } catch { return true; } };
 const savePrintPref = (on: boolean) => { try { localStorage.setItem(PRINT_KEY, on ? "1" : "0"); } catch { /* the choice just is not remembered */ } };
@@ -139,11 +213,11 @@ export function CloseShiftCard({ shift, onClosed, onToast, onLossNeeded }: { shi
           </p>
         )}
         {needsMobile && (
-          <label className="block">
-            <span className="text-xs text-muted-foreground">{t("Mobile money counted (TZS)")}</span>
-            <span className="flex items-center justify-between text-sm font-semibold"><span>{t("System expects")}: {formatTZS(expectedMobile)}</span><button type="button" className="text-xs font-semibold text-primary underline" onClick={() => setMobile(expectedMobile)}>{t("Same as system")}</button></span>
-            <Input aria-label="Counted mobile money" type="number" inputMode="numeric" min={0} value={mobile || ""} onChange={(e) => setMobile(Math.max(0, Math.floor(Number(e.target.value) || 0)))} className="mt-1" />
-          </label>
+          <div className="block">
+            <label htmlFor="counted-mobile" className="text-xs text-muted-foreground">{t("Mobile money counted (TZS)")}</label>
+            <div className="flex items-center justify-between text-sm font-semibold"><span>{t("System expects")}: {formatTZS(expectedMobile)}</span><button type="button" className="text-xs font-semibold text-primary underline min-h-8 px-1" onClick={() => setMobile(Math.max(0, expectedMobile))}>{t("Same as system")}</button></div>
+            <Input id="counted-mobile" aria-label="Counted mobile money" type="number" inputMode="numeric" min={0} value={mobile || ""} onChange={(e) => setMobile(Math.max(0, Math.floor(Number(e.target.value) || 0)))} className="mt-1" />
+          </div>
         )}
         <div className="grid grid-cols-2 gap-3">
           <label className="block"><span className="text-xs text-muted-foreground">{t("Float left in drawer")}</span><Input aria-label="Float left in drawer" type="number" inputMode="numeric" min={0} value={cash ? retained : ""} onChange={(e) => { setFloatTouched(true); setFloatValue(Math.max(0, Math.floor(Number(e.target.value) || 0))); }} className="mt-1" /></label>

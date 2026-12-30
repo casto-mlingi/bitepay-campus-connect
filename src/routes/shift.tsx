@@ -12,7 +12,7 @@ import { validHandover } from "@/lib/shift-controls";
 import { isRetail } from "@/lib/business-rules";
 import { storeFeatures } from "@/lib/store-modules";
 import { stockCountEnabled, canAutofillCount, shiftMovedProductIds, autofillCountLines } from "@/lib/shift-stock";
-import { ShiftSoFar, CloseShiftCard, ShiftReportModal, OpenShiftsNotice, lossText } from "@/components/retail-shift";
+import { ShiftSoFar, ShiftPaymentsCard, CloseShiftCard, ShiftReportModal, OpenShiftsNotice, lossText } from "@/components/retail-shift";
 import { KitchenDisposalSummary } from "@/components/kitchen-disposal-summary";
 import { disposalSummary } from "@/lib/pot-closure";
 import { useT } from "@/lib/i18n";
@@ -114,8 +114,9 @@ function ShiftPage() {
         // On a phone the close form comes right after the summary (and the stock count, when it is on); past shifts last.
         <div className="grid lg:grid-cols-[1fr_400px] gap-4 lg:gap-6 pb-4 lg:items-start">
           <div className="lg:col-start-1"><ShiftSoFar shift={activeShift} /></div>
+          <div className="lg:col-start-1"><ShiftPaymentsCard shift={activeShift} /></div>
           {stockCountEnabled(store, true) && <div className="lg:col-start-1"><StockCount onSaved={show} /></div>}
-          <div className="lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:sticky lg:top-24">
+          <div className="lg:col-start-2 lg:row-start-1 lg:row-span-4 lg:sticky lg:top-24">
             {activeShift.cashier_id === currentUser.id
               ? <CloseShiftCard shift={activeShift} onToast={show} onLossNeeded={() => setLossOpen(true)} onClosed={(closed, printed) => { setReport(closed); setReportPrinted(printed); }} />
               : <aside className="bg-surface border rounded-2xl p-5 h-fit text-sm text-muted-foreground">This shift belongs to {activeShift.cashier_name}. Only the shift cashier closes it.</aside>}

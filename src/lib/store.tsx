@@ -718,6 +718,9 @@ export type Expense = {
   salary_month?: string;
   salary_gross?: number;
   salary_deduction?: number;
+  /** Recorded from the shift screen: who typed it, and the supervisor/owner who approved it (cashiers cannot spend alone). */
+  recorded_by?: string;
+  approved_by?: string;
 };
 
 export type CartItem = { product: Product; qty: number };
@@ -985,6 +988,8 @@ type Ctx = {
   saveVendor: (input: { id?: string; name: string; phone?: string; terms_days: number }) => Vendor | null;
   payVendorBill: (input: { purchase_id: string; amount: number; method: PaymentMethod; reference?: string }) => Ok | Fail;
   recordExpense: (input: { category: ExpenseCategory; amount: number; description: string; payment_method: PaymentMethod; date?: number }) => Expense | null;
+  /** A payment made out of this shift (drawer cash, or mobile money/bank). It lowers the shift's expected cash or expected mobile money. */
+  recordShiftPayment: (input: { category: ExpenseCategory; amount: number; description: string; payment_method: PaymentMethod; approver_id?: string; approver_pin?: string }) => Ok<Expense> | Fail;
   fundTransfers: FundTransfer[];
   transferFunds: (from: PaymentMethod, amount: number) => boolean;
   availablePlates: (product_id: string) => number | null;
@@ -3408,6 +3413,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (payment_method === "bank") adjustBank((b) => b - amount);
       else adjustCash((c) => c - amount);
       return exp;
+    },
+    recordShiftPayment({ category, amount, description, payment_method, approver_id, approver_pin }) {
+      if (!currentUser || currentUser.role !== "staff" || !currentStoreId || !can("shift.manage")) return { ok: false, reason: "Not allowed" };
+      if (!activeShift || activeShift.cashier_id !== currentUser.id) return { ok: false, reason: "Only the shift cashier records payments on the shift" };
+      if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, reason: "Enter an amount above 0" };
+      if (description.trim().length < 3) return { ok: false, reason: "Say what the payment was for" };
+      let approved_by: string | undefined;
+      if (!can("finance.edit")) {
+        // A cashier cannot spend alone: a supervisor or the owner approves each payment with their PIN.
+        const approver = profiles.find((p) => p.id === approver_id && p.role === "staff" && !p.disabled);
+        const role = approver?.memberships?.find((m) => m.store_id === activeShift.store_id)?.staff_role ?? (approver?.store_id === activeShift.store_id ? approver.staff_role : undefined);
+        if (!approver || (role !== "owner" && role !== "supervisor")) return { ok: false, reason: "A supervisor or the owner must approve the payment" };
+        if (!secretMatches(approver.staff_pin, approver_pin ?? "", approver.id, "staff_pin")) return { ok: false, reason: "Wrong approver PIN" };
+        approved_by = approver.full_name;
+      }
+      const exp: Expense = {
+        id: `EX-${Date.now()}`, store_id: currentStoreId, date: Date.now(), category, amount, description: description.trim(), payment_method,
+        shift_id: activeShift.id, recorded_by: currentUser.full_name, ...(approved_by ? { approved_by } : {}),
+      };
+      setExpenses((prev) => [exp, ...prev]);
+      if (payment_method === "bank") adjustBank((b) => b - amount);
+      else adjustCash((c) => c - amount);
+      return { ok: true, value: exp };
     },
     fundTransfers: fundTransfers.filter((t) => t.store_id === currentStoreId),
     transferFunds(from, amount) {

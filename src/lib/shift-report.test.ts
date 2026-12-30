@@ -97,9 +97,28 @@ test("the printed report: X says nothing is closed, Z has signatures, copies are
 });
 
 test("a shift with no mobile money keeps that section off the report", () => {
-  const cashOnly = data({ transactions: [], purchases: [], fundTransfers: [], orders: [sale("o1", { total_amount: 4000, cash_delta: 4000, tender: "cash" })] });
+  const cashOnly = data({ transactions: [], purchases: [], expenses: [], vendorPayments: [], fundTransfers: [], riderHandovers: [], returnRecords: [], orders: [sale("o1", { total_amount: 4000, cash_delta: 4000, tender: "cash" })] });
   const r = buildShiftReport(shift, cashOnly, all);
   assert.deepEqual(r.sections.map((x) => x.title), ["Sales", "Paid by customers", "Cash in drawer"]);
   const withMobile = buildShiftReport(shift, data(), all);
   assert.ok(withMobile.sections.some((x) => x.title === "Mobile money"));
+});
+
+test("payments made during the shift are listed, and each lowers expected cash or expected mobile money by its method", () => {
+  const base = data({ transactions: [], purchases: [], vendorPayments: [], fundTransfers: [], riderHandovers: [], returnRecords: [], expenses: [] });
+  const none = buildShiftReport(shift, base, all);
+  assert.equal(none.sections.some((x) => x.title === "Payments made"), false);
+  const paid = [
+    { shift_id: "SH1", amount: 3000, payment_method: "cash", category: "Transport", description: "Fuel for delivery" },
+    { shift_id: "SH1", amount: 2000, payment_method: "bank", category: "Utilities", description: "Airtime" },
+    { shift_id: "SH2", amount: 9999, payment_method: "cash", category: "Other", description: "Another shift" },
+  ];
+  const r = buildShiftReport(shift, data({ transactions: [], purchases: [], vendorPayments: [], fundTransfers: [], riderHandovers: [], returnRecords: [], expenses: paid }), all);
+  assert.equal(r.expectedCash, none.expectedCash - 3000, "the cash payment lowers expected cash only");
+  assert.equal(r.expectedMobile, none.expectedMobile - 2000, "the mobile payment lowers expected mobile money only");
+  const list = lines(r, "Payments made");
+  assert.deepEqual(list.map((l) => [l.label, l.amount]), [["Transport: Fuel for delivery (cash)", -3000], ["Utilities: Airtime (mobile money)", -2000], ["Total paid out", -5000]]);
+  assert.equal(get(lines(r, "Cash in drawer"), "Paid from drawer: expenses")?.amount, -3000);
+  assert.equal(get(lines(r, "Mobile money"), "Paid by bank/mobile: expenses")?.amount, -2000);
+  assert.equal(get(lines(r, "Cash in drawer"), "Other adjustments"), undefined);
 });
