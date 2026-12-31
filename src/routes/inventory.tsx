@@ -26,6 +26,8 @@ import { StaffShell } from "@/components/staff-shell";
 import { DishImagePicker } from "@/components/dish-image-picker";
 import { ListFilter, useListFilter } from "@/components/list-filter";
 import { ItemBulkTools, Pager } from "@/components/item-bulk-tools";
+import { ItemImportReview, ItemImportHistory } from "@/components/item-import-review";
+import type { Existing, Field, Selection } from "@/lib/import-update";
 import { BulkPhotos } from "@/components/bulk-photos";
 import { PotRecipeEditor } from "@/components/pot-recipe-editor";
 import { productionDishCost } from "@/lib/production-display";
@@ -141,7 +143,9 @@ function RawStatusPill({ status }: { status: "ok" | "low" | "out" }) {
 }
 
 function RawMaterialsPanel() {
-  const { rawMaterials, addRawMaterial, addRawMaterials, updateRawMaterial, convertRawToFinished } = useStore();
+  const { rawMaterials, addRawMaterial, addRawMaterials, updateRawMaterial, convertRawToFinished, hasStaffRole, applyItemImport } = useStore();
+  const isOwner = hasStaffRole("owner");
+  const [review, setReview] = useState<{ rows: Record<string, string>[]; file: string } | null>(null);
   const moveToFinished = (r: RawMaterial) => {
     const v = window.prompt(`Move "${r.name}" to Finished Goods so it sells directly on POS.\nEnter selling price per piece (TZS):`);
     if (v == null) return;
@@ -181,6 +185,11 @@ function RawMaterialsPanel() {
     { key: "avg_cost", label: "Cost per unit", example: 2500 }, { key: "low_threshold", label: "Low stock alert", example: 10 },
     { key: "pack_unit", label: "Pack type", example: "" }, { key: "pack_size", label: "Pieces per pack", example: "" },
   ];
+  const rawFromRow = (x: Record<string, string>): Parameters<typeof addRawMaterials>[0][number] => {
+    const unit = (RAW_UNITS as string[]).includes((x.unit ?? "").toLowerCase()) ? (x.unit.toLowerCase() as RawUnit) : "kg";
+    const pk = normalizePack(x.pack_unit ?? "", Number(x.pack_size) || 0);
+    return { name: (x.name ?? "").trim(), category: x.category ?? "", unit, stock: Math.max(0, Number((x.stock ?? "").replace(/[,\s]/g, "")) || 0), avg_cost: Math.max(0, Number((x.avg_cost ?? "").replace(/[,\s]/g, "")) || 0), low_threshold: Math.max(0, Number(x.low_threshold) || 0), pack_unit: pk.pack_unit, pack_size: pk.pack_size };
+  };
   const importRaw = (list: Record<string, string>[]) => {
     const names = new Set(rawMaterials.map((r) => r.name.trim().toLowerCase()));
     let skipped = 0;
@@ -188,13 +197,13 @@ function RawMaterialsPanel() {
     for (const x of list) {
       const name = (x.name ?? "").trim();
       if (!name || names.has(name.toLowerCase())) { skipped++; continue; }
-      const unit = (RAW_UNITS as string[]).includes((x.unit ?? "").toLowerCase()) ? (x.unit.toLowerCase() as RawUnit) : "kg";
-      const pk = normalizePack(x.pack_unit ?? "", Number(x.pack_size) || 0);
-      rows.push({ name, category: x.category ?? "", unit, stock: Math.max(0, Number(x.stock) || 0), avg_cost: Math.max(0, Number(x.avg_cost) || 0), low_threshold: Math.max(0, Number(x.low_threshold) || 0), pack_unit: pk.pack_unit, pack_size: pk.pack_size });
+      rows.push(rawFromRow(x));
       names.add(name.toLowerCase());
     }
     return { added: addRawMaterials(rows), skipped };
   };
+  const existingRaw: Existing[] = useMemo(() => rawMaterials.filter((r) => !r.converted_product_id).map((r) => ({ id: r.id, name: r.name, category: r.category, unit: r.unit, low_stock: r.low_threshold, cost: r.avg_cost, stock: r.stock })), [rawMaterials]);
+  const applyRaw = (sel: Selection, file: string) => applyItemImport({ kind: "raw", file_name: file, updates: sel.updates.map((u) => ({ id: u.id, changes: u.changes.map((c) => ({ field: c.field, after: c.after })) })), zero: sel.zero.map((z) => z.id), news: sel.news.map((r) => rawFromRow(r.file)) });
 
   const pack = normalizePack(form.pack_unit, Number(form.pack_size) || 0);
   const packMissing = !!form.pack_unit && !pack.pack_size;
@@ -241,7 +250,10 @@ function RawMaterialsPanel() {
           </button>
         </>}
       />
-      <ItemBulkTools cols={rawCols} fileBase="raw-materials" rows={filtered.map(({ r }) => ({ ...r, pack_unit: r.pack_unit ?? "", pack_size: r.pack_size ?? "" }))} onImport={importRaw} />
+      <ItemBulkTools cols={rawCols} fileBase="raw-materials" rows={filtered.map(({ r }) => ({ ...r, pack_unit: r.pack_unit ?? "", pack_size: r.pack_size ?? "" }))} onImport={importRaw} onReview={isOwner ? (rows, file) => setReview({ rows, file }) : undefined}>
+        {isOwner && <ItemImportHistory kind="raw" />}
+      </ItemBulkTools>
+      {review && <ItemImportReview kind="raw" fileName={review.file} file={review.rows} existing={existingRaw} units={RAW_UNITS} categories={cats} defaultTax="A" allowed={["stock", "cost", "category", "unit", "low_stock"]} onApply={applyRaw} onClose={() => setReview(null)} />}
 
       {showForm && (
         <form onSubmit={submit} className="bg-surface border rounded-2xl p-4 space-y-4">
@@ -498,8 +510,10 @@ function FinishedGoodsPanel() {
 
 function MenuPanel() {
   const { t } = useT();
-  const { products, archivedProducts, addProduct, addProducts, updateProduct, setProductArchived, store, availablePlates, can } = useStore();
+  const { products, archivedProducts, addProduct, addProducts, updateProduct, setProductArchived, store, availablePlates, can, hasStaffRole, applyItemImport } = useStore();
   const retail = isRetail(store?.business_type);
+  const isOwner = hasStaffRole("owner");
+  const [review, setReview] = useState<{ rows: Record<string, string>[]; file: string } | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<Omit<Product, "id" | "store_id">>({
@@ -534,23 +548,33 @@ function MenuPanel() {
     { key: "name", label: "Name", example: retail ? "Sugar 1kg" : "Pilau" }, { key: "category", label: "Category", example: retail ? "Groceries" : "Main Course" },
     { key: "price", label: "Price (TZS)", example: 3000 }, { key: "description", label: "Description", example: "" },
     { key: "department", label: "POS section", example: "resale" }, { key: "tax_code", label: "Tax code (A–E)", example: "A" },
-    ...(retail ? [{ key: "unit", label: "Sale unit", example: "pcs" }, { key: "sku", label: "SKU", example: "" }, { key: "barcode", label: "Barcode", example: "" }, { key: "cost_price", label: "Cost per unit", example: 2400 }, { key: "opening_stock", label: "Opening stock", example: 20 }, { key: "low_stock_threshold", label: "Low-stock alert", example: 5 }] : []),
+    ...(retail ? [{ key: "unit", label: "Sale unit", example: "pcs" }, { key: "sku", label: "SKU", example: "" }, { key: "barcode", label: "Barcode", example: "" }, { key: "cost_price", label: "Cost per unit", example: 2400 }, { key: "stock", label: "Stock", aliases: ["opening_stock", "Opening stock"], example: 20 }, { key: "low_stock_threshold", label: "Low-stock alert", example: 5 }] : []),
   ];
+  const productFromRow = (x: Record<string, string>): Omit<Product, "id" | "store_id" | "updated_at"> => {
+    const n = (v?: string) => Math.max(0, Number((v ?? "").replace(/[,\s]/g, "")) || 0);
+    return { name: (x.name ?? "").trim(), description: x.description ?? "", price: Math.round(n(x.price)), category: x.category ?? "", department: x.department?.trim() || undefined, tax_code: validTaxCode(x.tax_code?.trim().toUpperCase()) ? x.tax_code.trim().toUpperCase() as TaxCode : undefined, emoji: "🍽️", gradient: GRADIENTS[0], image: undefined,
+      ...(retail ? { unit: ((TRADE_UNITS as readonly string[]).includes((x.unit ?? "").toLowerCase()) ? x.unit.toLowerCase() : "pcs") as Product["unit"], sku: x.sku || undefined, barcode: x.barcode || undefined, cost_price: Math.round(n(x.cost_price)), opening_stock: n(x.stock ?? x.opening_stock), low_stock_threshold: n(x.low_stock_threshold) } : {}) };
+  };
   const importMenu = (list: Record<string, string>[]) => {
     const names = new Set(products.map((p) => p.name.trim().toLowerCase()));
     let skipped = 0;
     const rows: Omit<Product, "id" | "store_id">[] = [];
     for (const x of list) {
-      const name = (x.name ?? "").trim(); const price = Math.round(Number(x.price) || 0);
-      if (!name || price <= 0 || names.has(name.toLowerCase())) { skipped++; continue; }
-      const n = (v?: string) => Math.max(0, Number(v) || 0);
-      rows.push({ name, description: x.description ?? "", price, category: x.category ?? "", department: x.department?.trim() || undefined, tax_code: validTaxCode(x.tax_code?.trim().toUpperCase()) ? x.tax_code.trim().toUpperCase() as TaxCode : undefined, emoji: "🍽️", gradient: GRADIENTS[0], image: undefined,
-        ...(retail ? { unit: ((TRADE_UNITS as readonly string[]).includes(x.unit) ? x.unit : "pcs") as Product["unit"], sku: x.sku || undefined, barcode: x.barcode || undefined, cost_price: Math.round(n(x.cost_price)), opening_stock: n(x.opening_stock), low_stock_threshold: n(x.low_stock_threshold) } : {}) });
-      names.add(name.toLowerCase());
+      const row = productFromRow(x);
+      if (!row.name || row.price <= 0 || names.has(row.name.toLowerCase())) { skipped++; continue; }
+      rows.push(row);
+      names.add(row.name.toLowerCase());
     }
     const added = addProducts(rows);
     return { added, skipped: skipped + rows.length - added };
   };
+  const existingProducts: Existing[] = useMemo(() => products.filter((p) => !p.archived_at).map((p) => {
+    const stock = retail ? availablePlates(p.id) : null;
+    return { id: p.id, name: p.name, barcode: p.barcode, sku: p.sku, category: p.category, unit: retail ? p.unit ?? "pcs" : undefined, tax_code: p.tax_code, low_stock: retail ? p.low_stock_threshold ?? 0 : undefined, price: p.price, cost: retail ? p.cost_price ?? 0 : undefined, stock: stock == null ? undefined : stock };
+  }), [products, retail, availablePlates]);
+  const productCats = useMemo(() => [...new Set(products.map((p) => p.category).filter(Boolean))].sort(), [products]);
+  const applyProducts = (sel: Selection, file: string) => applyItemImport({ kind: "product", file_name: file, updates: sel.updates.map((u) => ({ id: u.id, changes: u.changes.map((c) => ({ field: c.field, after: c.after })) })), zero: sel.zero.map((z) => z.id), news: sel.news.map((r) => productFromRow(r.file)) });
+  const allowedProductFields: Field[] = retail ? ["stock", "price", "cost", "category", "unit", "tax_code", "low_stock"] : ["price", "category", "tax_code"];
 
   const reset = () => { setEditingId(null);
     setForm({ name: "", description: "", price: 0, category: "", emoji: "🍽️", gradient: GRADIENTS[0], image: undefined }); };
@@ -639,7 +663,10 @@ function MenuPanel() {
         </form>
       )}
 
-      <ItemBulkTools cols={menuCols} fileBase={retail ? "products" : "menu"} rows={filteredMenu.map(({ p }) => ({ ...p }))} onImport={importMenu} />
+      <ItemBulkTools cols={menuCols} fileBase={retail ? "products" : "menu"} rows={filteredMenu.map(({ p, stock }) => ({ ...p, stock: stock ?? "" }))} onImport={importMenu} onReview={isOwner ? (rows, file) => setReview({ rows, file }) : undefined}>
+        {isOwner && <ItemImportHistory kind="product" />}
+      </ItemBulkTools>
+      {review && <ItemImportReview kind="product" fileName={review.file} file={review.rows} existing={existingProducts} units={TRADE_UNITS} categories={productCats} defaultTax={validTaxCode(store?.tax?.default_code) ? store!.tax!.default_code! : "A"} allowed={allowedProductFields} onApply={applyProducts} onClose={() => setReview(null)} />}
       {can("inventory.edit") && <BulkPhotos />}
       {retail && <Button asChild variant="outline"><Link to="/finance">Record stock purchase</Link></Button>}
       {products.length === 0 ? (

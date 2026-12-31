@@ -47,8 +47,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { hasTableService, isRetail, canApproveRefund, validScanGrant, newOrderId, type ScanGrant, type BusinessType } from "@/lib/business-rules";
 import { ownerPackage, businessFeatures, storeCreationReason, PLAN_PRICE, PLAN_LABEL, type SubscriptionPlan } from "./subscription-rules";
 import { buildWasteRows, nextWasteNo } from "./wastage";
+import { MAX_KEPT_CHANGES, canRevert, keyOf, normalizeValue, stockDiff, undoCounted, type Change, type Field, type ItemImport, type Kind as ImportKind } from "./import-update";
 import { ACCOUNT_LABEL, accountForReceipt, accountRows, applyDelta, bankAndMobile, isAccountId, methodOf, planBalanceSet, shortfall, withBalance, type AccountId, type BalanceAdjustment, type Treasury } from "./accounts";
-import { retailStock, retailStockMap, retailUnitCost, retailUnitCostMap, type TradeUnit } from "./retail-stock";
+import { TRADE_UNITS, retailStock, retailStockMap, retailUnitCost, retailUnitCostMap, type TradeUnit } from "./retail-stock";
 import { returnCases as buildReturnCases, settlementCash, restockedMap, decisionByCase, settlementByCase, buildDecision, buildSettlement, type ReturnCase, type ReturnRecord, type DecisionInput, type SettlementInput } from "./return-cases";
 import { voucherTotal, validPercent } from "./costing-rules";
 import { normalizePack } from "./pack-units";
@@ -846,6 +847,12 @@ export type AppNotification = {
 };
 
 type SaleResult = { ok: true; order: Order } | { ok: false; reason: string };
+export type ItemImportInput = { file_name: string; updates: { id: string; changes: { field: Field; after: string | number }[] }[]; /** Items not in the file that the owner chose to set to zero stock. */ zero: string[] } & (
+  | { kind: "product"; news: Omit<Product, "id" | "store_id" | "updated_at">[] }
+  | { kind: "raw"; news: Omit<RawMaterial, "id" | "store_id">[] }
+);
+export type ItemImportDone = { id: string; added: number; updated: number; stock_up: number; stock_down: number; zeroed: number; skipped: number; sheet_no?: number; can_undo: boolean };
+export type ItemImportUndone = { restored: number; skipped: number; archived: number; kept: number };
 type Ok<T = undefined> = T extends undefined ? { ok: true } : { ok: true; value: T };
 type Fail = { ok: false; reason: string };
 
@@ -897,6 +904,12 @@ type Ctx = {
   accounts: { id: AccountId; label: string; balance: number }[];
   /** Balances set by hand, newest first, for the current store. */
   balanceAdjustments: BalanceAdjustment[];
+  /** Files that updated items, newest first, for the current store. Only the owner sees them. */
+  itemImports: ItemImport[];
+  /** Saves a reviewed file: new items, changed fields and counted stock, as one history entry. Owner only. */
+  applyItemImport: (input: ItemImportInput) => Ok<ItemImportDone> | Fail;
+  /** Takes an import back. Stock goes back by what the import changed (sales since are kept); a field is restored only if nobody has changed it since. Owner only. */
+  undoItemImport: (id: string) => Ok<ItemImportUndone> | Fail;
   /** A supervisor or the owner sets the real balance of one account. It is logged with the reason; the owner is told when a supervisor does it. */
   setAccountBalance: (account: AccountId, amount: number, reason: string) => Ok | Fail;
   /** Moves money between two accounts (cash, bank, M-Pesa and so on). */
@@ -1288,7 +1301,30 @@ const todayKey = () => {
 };
 
 const roleRank: Record<StaffRole, number> = { kitchen: 0, delivery: 0, waiter: 1, cashier: 1, grn_manager: 1, supervisor: 2, owner: 3 };
+const RAW_UNIT_LIST: readonly string[] = ["kg", "liters", "pcs"];
 const uid = (prefix: string) => `${prefix}${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+
+/**
+ * One stock count (or one import) written as one numbered stock sheet: a signed row for every item whose
+ * count differs from the stock it has now. Nothing is saved here; the caller stores the rows.
+ * `allowDecimals` lets kg and liter items be counted in fractions; the shelf count keeps whole numbers.
+ */
+function buildStockSheet(a: {
+  storeId: string; by: string; reason: string; allowDecimals: boolean; now: number;
+  products: Product[]; bought: Purchase[]; stock: Map<string, number>;
+  lines: { productId: string; counted: number }[];
+}): { rows: Purchase[]; sheet: string; no: number } {
+  const sheet = crypto.randomUUID(), no = nextWasteNo(a.bought, a.storeId);
+  const rows = a.lines.flatMap((l): Purchase[] => {
+    const product = a.products.find((p) => p.id === l.productId);
+    const okCount = a.allowDecimals ? Number.isFinite(l.counted) : Number.isSafeInteger(l.counted);
+    if (!product || !okCount || l.counted < 0) return [];
+    const diff = a.allowDecimals ? stockDiff(a.stock.get(product.id) ?? 0, l.counted) : l.counted - (a.stock.get(product.id) ?? 0);
+    if (!diff) return [];
+    return [{ id: crypto.randomUUID(), store_id: a.storeId, product_id: product.id, raw_id: "", raw_name: product.name, qty: diff, total_cost: 0, date: a.now, supplier: "Stock count", payment_method: "cash", waste_reason: a.reason, waste_by: a.by, counted: l.counted, loss_value: Math.round(-diff * retailUnitCost(product, a.bought)), waste_group: sheet, waste_no: no, waste_retail: Math.round(-diff * product.price) }];
+  });
+  return { rows, sheet, no };
+}
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -1324,6 +1360,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
   const [fundTransfers, setFundTransfers] = useState<FundTransfer[]>([]);
   const [balanceAdjustments, setBalanceAdjustments] = useState<BalanceAdjustment[]>([]);
+  const [itemImports, setItemImports] = useState<ItemImport[]>([]);
   const [riderHandovers, setRiderHandovers] = useState<RiderHandover[]>([]);
   const [vendorPayments, setVendorPayments] = useState<VendorPayment[]>([]);
   const [staffDebtPayments, setStaffDebtPayments] = useState<StaffDebtPayment[]>([]);
@@ -1428,13 +1465,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
       purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
       smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
       adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq,
     }),
     [profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
      purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
      smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
      adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq],
   );
   type Snapshot = typeof snapshot;
@@ -1485,6 +1522,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (s.members) setMembers(s.members);
     if (s.fundTransfers) setFundTransfers(s.fundTransfers);
     if (s.balanceAdjustments) setBalanceAdjustments(s.balanceAdjustments);
+    if (s.itemImports) setItemImports(s.itemImports);
     if (s.commissionPayouts) setCommissionPayouts(s.commissionPayouts);
     if (s.stores) setStores(s.stores);
     if (s.tickets) setTickets(s.tickets);
@@ -3599,6 +3637,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     fundTransfers: fundTransfers.filter((t) => t.store_id === currentStoreId),
     accounts: accountRows(treasury),
     balanceAdjustments: currentStoreId ? balanceAdjustments.filter((a) => a.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
+    itemImports: currentStoreId && hasStaffRole("owner") ? itemImports.filter((i) => i.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
     setAccountBalance(account, amount, reason) {
       if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can set a balance" };
       const now = Date.now();
@@ -4062,21 +4101,202 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const mine = products.filter((p) => p.store_id === currentStoreId);
       const bought = purchases.filter((p) => p.store_id === currentStoreId);
       const stock = retailStockMap(mine, bought, orders.filter((o) => o.store_id === currentStoreId), restockedHere);
-      const now = Date.now();
       // One count is one numbered sheet (same number series as wastage), so it can be printed.
-      const sheet = crypto.randomUUID(), sheetNo = nextWasteNo(bought, currentStoreId);
-      const rows = lines.flatMap((l): Purchase[] => {
-        const product = mine.find((p) => p.id === l.productId);
-        if (!product || !Number.isSafeInteger(l.counted) || l.counted < 0) return [];
-        const diff = l.counted - (stock.get(product.id) ?? 0);
-        if (!diff) return [];
-        return [{ id: crypto.randomUUID(), store_id: currentStoreId, product_id: product.id, raw_id: "", raw_name: product.name, qty: diff, total_cost: 0, date: now, supplier: "Stock count", payment_method: "cash", waste_reason: reason, waste_by: currentUser.full_name, counted: l.counted, loss_value: Math.round(-diff * retailUnitCost(product, bought)), waste_group: sheet, waste_no: sheetNo, waste_retail: Math.round(-diff * product.price) }];
-      });
+      const { rows, sheet, no: sheetNo } = buildStockSheet({ storeId: currentStoreId, by: currentUser.full_name, reason, allowDecimals: false, now: Date.now(), products: mine, bought, stock, lines });
       if (!rows.length) return { ok: false, reason: "Nothing to change" };
       setPurchases((prev) => [...rows, ...prev]);
       const lost = rows.filter((r) => r.qty < 0);
       if (lost.length && !hasStaffRole("owner")) for (const boss of scopedProfiles.filter((p) => p.role === "staff" && p.staff_role === "owner")) pushNotification({ store_id: currentStoreId, user_id: boss.id, kind: "info", title: "Stock reduced", body: `${currentUser.full_name} reduced ${lost.length} items, TZS ${lost.reduce((n, r) => n + (r.loss_value ?? 0), 0).toLocaleString()} at cost: ${reason}` });
       return { ok: true, value: { id: sheet, no: sheetNo } };
+    },
+    applyItemImport(input) {
+      if (!currentStoreId || !currentUser || !hasStaffRole("owner")) return { ok: false, reason: "Only the owner can update items from a file" };
+      const kind: ImportKind = input.kind, now = Date.now(), storeId = currentStoreId;
+      const check = { units: kind === "product" ? (TRADE_UNITS as readonly string[]) : RAW_UNIT_LIST, validTax: (c: string) => validTaxCode(c) };
+      const file = input.file_name.trim().slice(0, 120) || "file";
+      const changes: ItemImport["changes"] = [], added_ids: string[] = [], touched = new Set<string>();
+      let up = 0, down = 0, zeroed = 0, skipped = 0, sheet_id: string | undefined, sheet_no: number | undefined;
+      const zero = new Set(input.zero);
+
+      if (input.kind === "product") {
+        const mine = products.filter((p) => p.store_id === storeId);
+        const live = new Map(mine.filter((p) => !p.archived_at).map((p) => [p.id, p]));
+        const bought = purchases.filter((p) => p.store_id === storeId);
+        const stock = retailMode ? retailStockMap(mine, bought, orders.filter((o) => o.store_id === storeId), restockedHere) : null;
+        const patches = new Map<string, Record<string, unknown>>();
+        const counts = new Map<string, number>();
+        for (const u of input.updates) {
+          const p = live.get(u.id);
+          if (!p) { skipped++; continue; }
+          for (const c of u.changes) {
+            const v = normalizeValue("product", c.field, c.after, check);
+            if (v === null || (!retailMode && (c.field === "unit" || c.field === "cost" || c.field === "low_stock"))) { skipped++; continue; }
+            if (c.field === "stock") { if (stock) counts.set(p.id, v as number); continue; }
+            const key = keyOf("product", c.field)!;
+            const before = c.field === "tax_code" ? (p.tax_code ?? (validTaxCode(store?.tax?.default_code) ? store!.tax!.default_code : "A")) : c.field === "unit" ? (p.unit ?? "pcs") : c.field === "low_stock" ? (p.low_stock_threshold ?? 0) : ((p as Record<string, unknown>)[key] ?? (c.field === "cost" ? 0 : ""));
+            if (String(before) === String(v)) continue;
+            patches.set(p.id, { ...patches.get(p.id), [key]: v });
+            changes.push([p.id, c.field, before as string | number, v]);
+            touched.add(p.id);
+          }
+        }
+        if (stock) for (const id of zero) if (live.has(id)) counts.set(id, 0); else skipped++;
+        let sheetRows: Purchase[] = [];
+        if (counts.size) {
+          const sheet = buildStockSheet({ storeId, by: currentUser.full_name, reason: `Import update: ${file}`, allowDecimals: true, now, products: mine, bought, stock: stock!, lines: [...counts].map(([productId, counted]) => ({ productId, counted })) });
+          sheetRows = sheet.rows;
+          if (sheetRows.length) { sheet_id = sheet.sheet; sheet_no = sheet.no; }
+          for (const r of sheetRows) {
+            if (zero.has(r.product_id ?? "")) zeroed++; else if (r.qty > 0) up++; else down++;
+            touched.add(r.product_id ?? "");
+          }
+        }
+        const nameTaken = new Set(mine.filter((p) => !p.archived_at).map((p) => p.name.trim().toLowerCase()));
+        const codesTaken = new Set(mine.flatMap((p) => [p.barcode, p.sku]).filter(Boolean).map((c) => String(c).trim().toLowerCase()));
+        const fresh: Product[] = [];
+        for (const n of input.news) {
+          const name = (n.name ?? "").trim(), cost = n.cost_price ?? 0, open = n.opening_stock ?? 0;
+          const codes = [n.barcode, n.sku].filter(Boolean).map((c) => String(c).trim().toLowerCase());
+          if (!name || nameTaken.has(name.toLowerCase()) || codes.some((c) => codesTaken.has(c)) || !Number.isSafeInteger(n.price) || n.price <= 0 || !Number.isSafeInteger(cost) || cost < 0 || !Number.isFinite(open) || open < 0 || (n.unit && !TRADE_UNITS.includes(n.unit))) { skipped++; continue; }
+          nameTaken.add(name.toLowerCase()); codes.forEach((c) => codesTaken.add(c));
+          const code = n.tax_code && validTaxCode(n.tax_code) ? n.tax_code : validTaxCode(store?.tax?.default_code) ? store?.tax?.default_code : undefined;
+          fresh.push({ ...n, name, ...(code ? { tax_code: code } : {}), id: `p${crypto.randomUUID()}`, store_id: storeId, updated_at: now });
+        }
+        if (!fresh.length && !touched.size) return { ok: false, reason: "Nothing to change" };
+        if (patches.size) {
+          setProducts((prev) => prev.map((x) => {
+            const patch = patches.get(x.id);
+            if (!patch || x.store_id !== storeId) return x;
+            const priced = typeof patch.price === "number" ? repriced(x, patch.price, currentUser.full_name) : x;
+            return { ...priced, ...patch, updated_at: now };
+          }));
+        }
+        if (fresh.length) { setProducts((prev) => [...prev, ...fresh]); added_ids.push(...fresh.map((f) => f.id)); }
+        if (sheetRows.length) setPurchases((prev) => [...sheetRows, ...prev]);
+        return finishImport(fresh.length);
+      }
+
+      // Kitchen items: stock goes through the raw-stock boundary, which records the movements.
+      const mine = rawMaterials.filter((r) => r.store_id === storeId && !r.converted_product_id);
+      const byId = new Map(mine.map((r) => [r.id, r]));
+      const patches = new Map<string, Record<string, unknown>>();
+      const setStock = new Map<string, number>();
+      for (const u of input.updates) {
+        const r = byId.get(u.id);
+        if (!r) { skipped++; continue; }
+        for (const c of u.changes) {
+          const v = normalizeValue("raw", c.field, c.after, check);
+          if (v === null) { skipped++; continue; }
+          if (c.field === "stock") { setStock.set(r.id, v as number); continue; }
+          const key = keyOf("raw", c.field);
+          if (!key) { skipped++; continue; }
+          const before = (r as Record<string, unknown>)[key] as string | number;
+          if (String(before) === String(v)) continue;
+          patches.set(r.id, { ...patches.get(r.id), [key]: v });
+          changes.push([r.id, c.field, before, v]);
+          touched.add(r.id);
+        }
+      }
+      for (const id of zero) if (byId.has(id)) setStock.set(id, 0); else skipped++;
+      for (const [id, v] of setStock) {
+        const r = byId.get(id)!;
+        if (stockDiff(r.stock, v) === 0) { setStock.delete(id); continue; }
+        if (zero.has(id)) zeroed++; else if (v > r.stock) up++; else down++;
+        changes.push([id, "stock", r.stock, v]);
+        touched.add(id);
+      }
+      const nameTaken = new Set(mine.map((r) => r.name.trim().toLowerCase()));
+      const fresh: RawMaterial[] = [];
+      for (const n of input.news) {
+        const name = (n.name ?? "").trim();
+        const unit = String(n.unit ?? "").toLowerCase();
+        if (!name || nameTaken.has(name.toLowerCase()) || !RAW_UNIT_LIST.includes(unit) || !Number.isFinite(n.stock) || n.stock < 0 || !Number.isFinite(n.avg_cost) || n.avg_cost < 0 || !Number.isFinite(n.low_threshold) || n.low_threshold < 0) { skipped++; continue; }
+        nameTaken.add(name.toLowerCase());
+        const pack = normalizePack(n.pack_unit, n.pack_size);
+        const row: RawMaterial = { ...n, name, unit: unit as RawMaterial["unit"], avg_cost: Math.round(n.avg_cost), pack_unit: pack.pack_unit, pack_size: pack.pack_size, id: `r${crypto.randomUUID()}`, store_id: storeId };
+        fresh.push(row);
+        if (row.stock > 0) changes.push([row.id, "stock", 0, row.stock]);
+      }
+      if (!fresh.length && !touched.size) return { ok: false, reason: "Nothing to change" };
+      added_ids.push(...fresh.map((f) => f.id));
+      setRawMaterials((prev) => [...prev.map((r) => {
+        if (r.store_id !== storeId) return r;
+        const patch = patches.get(r.id), st = setStock.get(r.id);
+        return patch || st !== undefined ? { ...r, ...patch, ...(st !== undefined ? { stock: st } : {}) } : r;
+      }), ...fresh]);
+      return finishImport(fresh.length);
+
+      function finishImport(added: number): Ok<ItemImportDone> {
+        const tooMany = changes.length > MAX_KEPT_CHANGES;
+        const rec: ItemImport = {
+          id: crypto.randomUUID(), store_id: storeId, kind, file_name: file, created_at: now, updated_at: now, by_id: currentUser!.id, by_name: currentUser!.full_name,
+          added, updated: touched.size, stock_up: up, stock_down: down, zeroed, ...(sheet_id ? { sheet_id, sheet_no } : {}), added_ids,
+          changes: tooMany ? [] : changes, ...(tooMany ? { no_undo: true } : {}),
+        };
+        setItemImports((prev) => [rec, ...prev]);
+        return { ok: true, value: { id: rec.id, added, updated: touched.size, stock_up: up, stock_down: down, zeroed, skipped, sheet_no, can_undo: !tooMany } };
+      }
+    },
+    undoItemImport(id) {
+      if (!currentStoreId || !currentUser || !hasStaffRole("owner")) return { ok: false, reason: "Only the owner can take an import back" };
+      const storeId = currentStoreId, now = Date.now();
+      const rec = itemImports.find((i) => i.id === id && i.store_id === storeId);
+      if (!rec) return { ok: false, reason: "Import not found" };
+      if (rec.undone_at) return { ok: false, reason: "This import was already taken back" };
+      if (rec.no_undo) return { ok: false, reason: "This import changed too many items to be taken back" };
+      let restored = 0, skipped = 0, archived = 0, kept = 0;
+      const byItem = new Map<string, ItemImport["changes"]>();
+      for (const c of rec.changes) byItem.set(c[0], [...(byItem.get(c[0]) ?? []), c]);
+
+      if (rec.kind === "product") {
+        const mine = products.filter((p) => p.store_id === storeId);
+        const bought = purchases.filter((p) => p.store_id === storeId);
+        const patches = new Map<string, Record<string, unknown>>();
+        const defaultTax = validTaxCode(store?.tax?.default_code) ? store!.tax!.default_code : "A";
+        for (const p of mine) for (const [, field, before, after] of byItem.get(p.id) ?? []) {
+          const key = keyOf("product", field)!;
+          const now_ = field === "tax_code" ? (p.tax_code ?? defaultTax) : field === "unit" ? (p.unit ?? "pcs") : field === "low_stock" ? (p.low_stock_threshold ?? 0) : (p as Record<string, unknown>)[key];
+          if (!canRevert(now_, after)) { skipped++; continue; }
+          patches.set(p.id, { ...patches.get(p.id), [key]: before });
+          restored++;
+        }
+        let rows: Purchase[] = [];
+        if (rec.sheet_id) {
+          const stock = retailStockMap(mine, bought, orders.filter((o) => o.store_id === storeId), restockedHere);
+          const lines = bought.filter((r) => r.waste_group === rec.sheet_id && r.product_id).map((r) => ({ productId: r.product_id!, counted: undoCounted(stock.get(r.product_id!) ?? 0, r.qty) }));
+          rows = buildStockSheet({ storeId, by: currentUser.full_name, reason: `Undo import: ${rec.file_name}`, allowDecimals: true, now, products: mine, bought, stock, lines }).rows;
+          restored += rows.length;
+        }
+        const gone = new Set(rec.added_ids.filter((pid) => mine.some((p) => p.id === pid && !p.archived_at)));
+        archived = gone.size;
+        if (patches.size || gone.size) setProducts((prev) => prev.map((x) => {
+          if (x.store_id !== storeId) return x;
+          const patch = patches.get(x.id);
+          const priced = patch && typeof patch.price === "number" ? repriced(x, patch.price, currentUser.full_name) : x;
+          return patch || gone.has(x.id) ? { ...priced, ...patch, ...(gone.has(x.id) ? { archived_at: now } : {}), updated_at: now } : x;
+        }));
+        if (rows.length) setPurchases((prev) => [...rows, ...prev]);
+      } else {
+        const mine = rawMaterials.filter((r) => r.store_id === storeId);
+        const patches = new Map<string, Record<string, unknown>>();
+        for (const r of mine) for (const [, field, before, after] of byItem.get(r.id) ?? []) {
+          if (field === "stock") {
+            // Give back what the import changed; use and purchases since then stay.
+            const next = undoCounted(r.stock, Number(after) - Number(before));
+            patches.set(r.id, { ...patches.get(r.id), stock: next });
+            restored++;
+            continue;
+          }
+          const key = keyOf("raw", field)!;
+          if (!canRevert((r as Record<string, unknown>)[key], after)) { skipped++; continue; }
+          patches.set(r.id, { ...patches.get(r.id), [key]: before });
+          restored++;
+        }
+        kept = rec.added_ids.filter((rid) => mine.some((r) => r.id === rid)).length;
+        if (patches.size) setRawMaterials((prev) => prev.map((r) => (r.store_id === storeId && patches.has(r.id) ? { ...r, ...patches.get(r.id) } : r)));
+      }
+      setItemImports((prev) => prev.map((i) => (i.id === id ? { ...i, undone_at: now, undone_by: currentUser.full_name, updated_at: now } : i)));
+      return { ok: true, value: { restored, skipped, archived, kept } };
     },
     payGrn(grnId, amount, method, reference) {
       if (!currentStoreId || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can pay suppliers" };
@@ -5043,7 +5263,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, adjustAccount, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, staffDebtPayments, roster, rosterHere, rosterPolicy, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
+  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, adjustAccount, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, staffDebtPayments, roster, rosterHere, rosterPolicy, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is

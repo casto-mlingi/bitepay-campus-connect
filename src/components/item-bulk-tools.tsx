@@ -1,18 +1,22 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Download, Upload, FileSpreadsheet } from "lucide-react";
 
-export type Col = { key: string; label: string; example?: string | number };
+export type Col = { key: string; label: string; example?: string | number; /** Other column names a file may use for this column (older exports). */ aliases?: string[] };
 
 function save(wb: unknown, XLSX: typeof import("xlsx"), name: string) {
   XLSX.writeFile(wb as never, name);
 }
 
 /** Export, template download and Excel/CSV import for item lists. */
-export function ItemBulkTools({ cols, rows, fileBase, onImport }: {
+export function ItemBulkTools({ cols, rows, fileBase, onImport, onReview, children }: {
   cols: Col[];
   rows: Record<string, unknown>[];
   fileBase: string;
   onImport: (rows: Record<string, string>[]) => { added: number; skipped: number };
+  /** Owner only: instead of adding new items straight away, hand the file to a review screen that can also update existing items. */
+  onReview?: (rows: Record<string, string>[], fileName: string) => void;
+  /** More buttons for the row, such as the import history. */
+  children?: ReactNode;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState("");
@@ -33,7 +37,7 @@ export function ItemBulkTools({ cols, rows, fileBase, onImport }: {
     const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[wb.SheetNames[0]], { defval: "" });
     const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
     const byHeader = new Map<string, Col>();
-    for (const c of cols) for (const h of [norm(c.label), norm(c.key)]) if (!byHeader.has(h)) byHeader.set(h, c);
+    for (const c of cols) for (const h of [norm(c.label), norm(c.key), ...(c.aliases ?? []).map(norm)]) if (!byHeader.has(h)) byHeader.set(h, c);
     const mapped = raw.map((r) => {
       const out: Record<string, string> = {};
       for (const [k, v] of Object.entries(r)) {
@@ -42,6 +46,7 @@ export function ItemBulkTools({ cols, rows, fileBase, onImport }: {
       }
       return out;
     });
+    if (onReview) { onReview(mapped.filter((r) => Object.values(r).some(Boolean)), f.name); return; }
     const { added, skipped } = onImport(mapped);
     setMsg(`Imported ${added} item(s)${skipped ? `, skipped ${skipped} (missing name or duplicate)` : ""}.`);
     } finally { setBusy(false); }
@@ -50,9 +55,10 @@ export function ItemBulkTools({ cols, rows, fileBase, onImport }: {
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={`${btn} disabled:opacity-50`} disabled={busy} onClick={() => ref.current?.click()}><Upload className="w-4 h-4" /> {busy ? "Reading file…" : "Import Excel"}</button>
+        <button type="button" className={`${btn} disabled:opacity-50`} disabled={busy} onClick={() => ref.current?.click()}><Upload className="w-4 h-4" /> {busy ? "Reading file…" : onReview ? "Import / update from Excel" : "Import Excel"}</button>
         <button type="button" className={btn} onClick={() => sheet([Object.fromEntries(cols.map((c) => [c.key, c.example ?? ""]))], `${fileBase}-template.xlsx`)}><FileSpreadsheet className="w-4 h-4" /> Template</button>
         <button type="button" className={btn} onClick={() => sheet(rows, `${fileBase}-${new Date().toISOString().slice(0, 10)}.xlsx`)}><Download className="w-4 h-4" /> Export</button>
+        {children}
         <input ref={ref} type="file" hidden accept=".xlsx,.xls,.csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFile(f); e.target.value = ""; }} />
       </div>
       {msg && <div className="text-xs text-success font-semibold">{msg}</div>}
