@@ -24,7 +24,7 @@ const orgOf = (store: Row) => String(store.owner_user_id ?? store.id);
 
 /** Business records customers never download, even for their own canteen. */
 const STAFF_ONLY = new Set([
-  "expenses", "purchases", "goodsReceipts", "shifts", "safeMovements", "fundTransfers", "balanceAdjustments", "staffDebtPayments", "roster", "vendors", "vendorPayments",
+  "expenses", "purchases", "goodsReceipts", "shifts", "safeMovements", "fundTransfers", "balanceAdjustments", "itemImports", "staffDebtPayments", "roster", "vendors", "vendorPayments",
   "commissionPayouts", "smsLogs", "pendingSales", "hotelStays", "members", "subscriptionPayments", "billingRecords",
   "adminAuditLog", "tickets", "menuAudits", "tableAssignments", "openBills", "rawMaterials", "rawStockMovements",
   "cookedPotRecipes", "batches", "wastage", "riderHandovers", "returnRecords",
