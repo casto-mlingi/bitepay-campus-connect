@@ -24,14 +24,12 @@ export function lossText(l: ShiftStockLine) {
 
 /** The report of one shift, worked out from what this device holds. X while the shift is open, Z once it is closed. */
 export function useShiftReport() {
-  const { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store, bank, can } = useStore();
-  // Only people who may see the finances get the bank balance on the paper.
-  const bankBalance = can("finance.view") ? bank : undefined;
+  const { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store } = useStore();
   return useMemo(() => {
     const features = { delivery: storeFeatures(store).onlineOrders, wallets: storeFeatures(store).prepaidWallet, vat: vatActive(store) };
     const data = { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords };
-    return (shift: Shift): ShiftReport => buildShiftReport(shift, data, features, { describeLoss: lossText, bankBalance });
-  }, [orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store, bankBalance]);
+    return (shift: Shift): ShiftReport => buildShiftReport(shift, data, features, { describeLoss: lossText });
+  }, [orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store]);
 }
 
 const toneClass = (l: ReportLine) => l.tone === "bad" ? "text-destructive" : l.tone === "good" ? "text-success" : "";

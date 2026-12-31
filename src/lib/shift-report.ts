@@ -46,8 +46,6 @@ export type ReportData = {
 export type ReportFeatures = { delivery: boolean; wallets: boolean; vat: boolean };
 export type ReportOptions = {
   describeLoss?: (l: ShiftStockLine) => string;
-  /** The bank and mobile money the system holds right now. Only an open (X) report prints it. */
-  bankBalance?: number;
   /** For tests: the time the report is made at. */
   now?: number;
 };
@@ -96,7 +94,7 @@ export function buildShiftReport(shift: Shift, data: ReportData, features: Repor
 
   const cashSales = sum(sales.map(cashOf)), cashRefunds = sum(credits.map(cashOf));
   const mobileByChannel = sales.reduce<Record<string, number>>((m, o) => { const v = mobOf(o); if (v) { const k = channelLabel(o.pay_channel); m[k] = (m[k] ?? 0) + v; } return m; }, {});
-  const mobileSales = sum(Object.values(mobileByChannel)), mobileRefunds = sum(credits.map(mobOf));
+  const mobileSales = sum(Object.values(mobileByChannel));
   const bankSales = mobileByChannel[BANK_LABEL] ?? 0;
   const walletSales = sum(sales.map((o) => o.wallet_paid ?? o.wallet_charge ?? 0));
   const payLater = sum(sales.map((o) => o.debt_added ?? 0));
@@ -104,7 +102,6 @@ export function buildShiftReport(shift: Shift, data: ReportData, features: Repor
   const tx = data.transactions.filter((t) => t.shift_id === id && !t.order_id);
   const walletPayout = sum(tx.filter((t) => t.wallet_payout).map((t) => t.amount));
   const topCash = sum(tx.filter((t) => !t.wallet_payout && t.type === "topup" && t.tender === "cash").map((t) => t.amount));
-  const topMobile = sum(tx.filter((t) => !t.wallet_payout && t.type === "topup" && t.tender === "mobile").map((t) => t.amount));
   const rider = sum(data.riderHandovers.filter((h) => h.shift_id === id).map((h) => h.amount));
   const supplierCredit = sum(settlementCash(data.returnRecords).filter((s) => s.shift_id === id).map((s) => s.cash_delta));
 
@@ -119,13 +116,12 @@ export function buildShiftReport(shift: Shift, data: ReportData, features: Repor
   // What the drawer should hold: the lines above, checked against the shared drawer rule.
   const lineCash = shift.opening_float + cashSales + cashRefunds - walletPayout + topCash + rider + supplierCredit
     - out(outflows.purchases, false) - out(outflows.expenses, false) - out(outflows.suppliers, false) + transfers.cash;
-  const lineMobile = mobileSales + mobileRefunds + topMobile - out(outflows.purchases, true) - out(outflows.expenses, true) - out(outflows.suppliers, true) + transfers.mobile;
   const canon = shiftTotals(id, shift.opening_float,
     [...data.orders, ...data.riderHandovers.map((h) => ({ shift_id: h.shift_id, cash_delta: h.amount, bank_delta: 0 })), ...settlementCash(data.returnRecords)], data.transactions,
     [...outflows.purchases, ...outflows.expenses, ...outflows.suppliers].map((r) => ({ shift_id: id, amount: r.amount, method: r.method ?? "cash" })));
   const expectedCash = shift.closed_at && shift.expected_cash != null ? shift.expected_cash : canon.expected_cash + transfers.cash;
   const expectedMobile = shift.closed_at && shift.expected_mobile != null ? shift.expected_mobile : canon.expected_mobile + transfers.mobile;
-  const cashOther = round(expectedCash - lineCash), mobileOther = round(expectedMobile - lineMobile);
+  const cashOther = round(expectedCash - lineCash);
 
   const closed = !!shift.closed_at;
   const show = (on: boolean, amount: number) => on || round(amount) !== 0;
@@ -179,25 +175,6 @@ export function buildShiftReport(shift: Shift, data: ReportData, features: Repor
       money("Float left in drawer", shift.retained_float ?? 0), money("Handed to manager / safe", shift.cash_drop ?? 0));
   }
   sections.push({ title: "Cash in drawer", lines: cash });
-
-  // Bank and mobile money: always on the paper, so the bank side is never missing from a report.
-  const mobile: ReportLine[] = [money("Received by bank / card", bankSales), money("Received by mobile money", mobileSales - bankSales)];
-  if (round(mobileRefunds) !== 0) mobile.push(money("Mobile refunds", mobileRefunds));
-  if (show(features.wallets, topMobile)) mobile.push(money("Wallet top-ups by mobile", topMobile));
-  for (const [label, rows] of [["Paid by bank/mobile: expenses", outflows.expenses], ["Paid by bank/mobile: purchases", outflows.purchases], ["Paid by bank/mobile: supplier payments", outflows.suppliers]] as const) {
-    const v = out(rows, true);
-    if (round(v) !== 0) mobile.push(money(label, -v));
-  }
-  if (round(transfers.mobile) !== 0) mobile.push(money(transfers.mobile > 0 ? "Moved from drawer to bank" : "Moved from bank to drawer", transfers.mobile));
-  if (mobileOther !== 0) mobile.push(money("Other adjustments", mobileOther));
-  mobile.push(money("Expected bank + mobile money", expectedMobile, { strong: true }));
-  if (closed) {
-    const diff = shift.mobile_variance ?? (shift.counted_mobile ?? 0) - expectedMobile;
-    mobile.push(money("Counted mobile money", shift.counted_mobile ?? 0), money(diff < 0 ? "Shortage" : diff > 0 ? "Surplus" : "Difference", diff, { strong: true, tone: diff < 0 ? "bad" : diff > 0 ? "good" : undefined }));
-  } else if (options.bankBalance !== undefined) {
-    mobile.push(money("Bank + mobile balance in system now", options.bankBalance));
-  }
-  sections.push({ title: "Bank and mobile money", lines: mobile });
 
   const voids = shift.voids ?? [];
   if (voids.length) sections.push({ title: "Voided items", lines: [money("Total value", sum(voids.map((v) => v.price * v.qty)), { strong: true }), ...voids.map((v) => ({ label: `${v.name} × ${v.qty}`, amount: round(v.price * v.qty) }))] });

@@ -43,8 +43,7 @@ test("every figure of expected cash is listed and the lines add up to it", () =>
     ["Paid from drawer: expenses", -1200], ["Paid from drawer: purchases", -800], ["Paid from drawer: supplier payments", -600], ["Moved from drawer to bank", -1500]] as const) assert.equal(get(cash, label)?.amount, amount, label);
   // mobile money: +5,000 sales +1,000 top-up −2,000 bank purchase +1,500 moved in from the drawer
   assert.equal(r.expectedMobile, 5500);
-  const mob = lines(r, "Bank and mobile money");
-  assert.equal(mob.slice(0, mob.findIndex((l) => l.label === "Expected bank + mobile money")).reduce((n, l) => n + (l.amount ?? 0), 0), 5500);
+  
 });
 
 test("sales part: receipt count, numbers, net sales, VAT and how customers paid", () => {
@@ -84,7 +83,6 @@ test("a closed shift keeps its stored figures; what the lines cannot explain sho
   assert.equal(get(cash, "Shortage")?.amount, -800);
   assert.equal(get(cash, "Shortage")?.tone, "bad");
   assert.equal(get(cash, "Handed to manager / safe")?.amount, 15000);
-  assert.equal(get(lines(r, "Bank and mobile money"), "Difference")?.amount, 0);
   assert.equal(r.receiver, "Juma");
 });
 
@@ -96,12 +94,16 @@ test("the printed report: X says nothing is closed, Z has signatures, copies are
   assert.match(z, /Z REPORT · COPY/); assert.match(z, /Receiver: Juma/); assert.match(z, /65,300/);
 });
 
-test("the bank and mobile money section is always on the report, even for a cash-only shift", () => {
+test("there is no separate bank and mobile money section: banks and networks live in Paid by customers only", () => {
   const cashOnly = data({ transactions: [], purchases: [], expenses: [], vendorPayments: [], fundTransfers: [], riderHandovers: [], returnRecords: [], orders: [sale("o1", { total_amount: 4000, cash_delta: 4000, tender: "cash" })] });
-  const r = buildShiftReport(shift, cashOnly, all);
-  assert.deepEqual(r.sections.map((x) => x.title), ["Sales", "Paid by customers", "Cash in drawer", "Bank and mobile money"]);
-  const b = lines(r, "Bank and mobile money");
-  assert.deepEqual(b.map((l) => [l.label, l.amount]), [["Received by bank / card", 0], ["Received by mobile money", 0], ["Wallet top-ups by mobile", 0], ["Expected bank + mobile money", 0]]);
+  for (const d of [cashOnly, data()]) {
+    const r = buildShiftReport(shift, d, all);
+    assert.ok(!r.sections.some((x) => /mobile|bank/i.test(x.title)), "no bank / mobile section");
+    const text = JSON.stringify(r.sections);
+    assert.doesNotMatch(text, /Expected bank|Expected mobile|Received by mobile|Counted mobile/);
+  }
+  assert.deepEqual(buildShiftReport(shift, cashOnly, all).sections.map((x) => x.title), ["Sales", "Paid by customers", "Cash in drawer"]);
+  assert.equal(buildShiftReport(shift, data(), all).expectedMobile, 5500, "the figure is still kept for the payments check");
 });
 
 test("every network is listed even with nothing on it, and what each took is split by network", () => {
@@ -117,10 +119,6 @@ test("every network is listed even with nothing on it, and what each took is spl
   const r = buildShiftReport(shift, mixed, all);
   const paid = lines(r, "Paid by customers");
   assert.deepEqual(paid.map((l) => [l.label, l.amount]), [["Cash", 1000], ["Bank / card", 4000], ["M-Pesa", 800], ["Mixx by Yas", 2000], ["Airtel Money", 0], ["HaloPesa (Halotel)", 3000], ["AzamPesa", 700], ["Other mobile money", 500], ["Customer wallet", 0], ["Total received", 12000]]);
-  const b = lines(r, "Bank and mobile money");
-  assert.equal(get(b, "Received by bank / card")?.amount, 4000);
-  assert.equal(get(b, "Received by mobile money")?.amount, 7000);
-  assert.equal(get(b, "Expected bank + mobile money")?.amount, 11000);
   assert.equal(r.expectedMobile, 11000, "the split never changes the total");
 });
 
@@ -147,14 +145,6 @@ test("an open shift older than a day is flagged as one that was never closed; a 
   assert.equal(openForText(0), "0 min"); assert.equal(openForText(DAY), "1 day 0 h"); assert.equal(openForText(3 * HOUR), "3 h");
 });
 
-test("the bank balance in the system is printed on an open (X) report only, and only when it is given", () => {
-  const x = buildShiftReport(shift, data(), all, { bankBalance: 123456 });
-  assert.equal(get(lines(x, "Bank and mobile money"), "Bank + mobile balance in system now")?.amount, 123456);
-  assert.equal(get(lines(buildShiftReport(shift, data(), all), "Bank and mobile money"), "Bank + mobile balance in system now"), undefined, "not given, not printed");
-  const closed = { ...(shift as object), closed_at: 9_000, expected_cash: 65300, expected_mobile: 5500, counted_cash: 65300, counted_mobile: 5500 } as never;
-  assert.equal(get(lines(buildShiftReport(closed, data(), all, { bankBalance: 1 }), "Bank and mobile money"), "Bank + mobile balance in system now"), undefined, "a closed shift never shows today's balance");
-});
-
 test("payments made during the shift are listed, and each lowers expected cash or expected mobile money by its method", () => {
   const base = data({ transactions: [], purchases: [], vendorPayments: [], fundTransfers: [], riderHandovers: [], returnRecords: [], expenses: [] });
   const none = buildShiftReport(shift, base, all);
@@ -170,6 +160,5 @@ test("payments made during the shift are listed, and each lowers expected cash o
   const list = lines(r, "Payments made");
   assert.deepEqual(list.map((l) => [l.label, l.amount]), [["Transport: Fuel for delivery (cash)", -3000], ["Utilities: Airtime (mobile money)", -2000], ["Total paid out", -5000]]);
   assert.equal(get(lines(r, "Cash in drawer"), "Paid from drawer: expenses")?.amount, -3000);
-  assert.equal(get(lines(r, "Bank and mobile money"), "Paid by bank/mobile: expenses")?.amount, -2000);
   assert.equal(get(lines(r, "Cash in drawer"), "Other adjustments"), undefined);
 });
