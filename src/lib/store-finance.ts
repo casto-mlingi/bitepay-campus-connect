@@ -10,6 +10,7 @@
  * for every store of a group; the Dashboard counts them once per group when it adds stores together.
  */
 import { stockLosses, debtCosts, debtMoves } from "./staff-books";
+import { clearedIds, type LossClear } from "./loss-clear";
 import { heldStock, restockedMap, returnCases, returnLossEntries, recoveryMoves, RECOVERY_PREFIX, type ReturnRecord } from "./return-cases";
 import type { StaffDebtPayment } from "./staff-debts";
 import { buildLedger, type LedgerEntry } from "./accounting";
@@ -48,6 +49,8 @@ export type BranchData = {
   staffDebtPayments?: StaffDebtPayment[];
   /** Inspection decisions and supplier answers for returned goods (return-cases). */
   returnRecords?: ReturnRecord[];
+  /** Stock-adjustment losses the owner cleared (loss-clear): the stock stays, its money value no longer counts. */
+  lossClears?: LossClear[];
   cash: number;
   bank: number;
   /** Customers of the store group, each with the live group wallet balance. */
@@ -91,7 +94,7 @@ export function storeBooks(d: BranchData) {
   const walletReceivables = customers.reduce((s, p) => s + Math.max(0, -p.wallet_balance), 0);
 
   const grossRevenue = d.orders.reduce((s, o) => s + o.total_amount - (o.vat_amount ?? 0), 0);
-  const wasteEntries: Dated[] = [...(retail ? NO_WASTE : hospitality.wasteEntries), ...stockLosses(d.purchases), ...(retail ? returnLossEntries(d.returnRecords ?? []) : NO_WASTE)];
+  const wasteEntries: Dated[] = [...(retail ? NO_WASTE : hospitality.wasteEntries), ...stockLosses(d.purchases, d.lossClears?.length ? clearedIds(d.lossClears) : undefined), ...(retail ? returnLossEntries(d.returnRecords ?? []) : NO_WASTE)];
   const costEntries: Dated[] = retail
     ? d.orders.map((o) => ({ id: o.id, date: o.created_at, amount: o.cost_amount ?? Math.round(o.items.reduce((sum, i) => sum + (retailBook.cost.get(i.product_id) ?? 0) * i.qty, 0)) }))
     : hospitality.entries;

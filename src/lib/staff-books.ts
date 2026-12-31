@@ -3,13 +3,15 @@ import { staffDebtBalances, type StaffDebtPayment } from "./staff-debts";
 /** Wastage and stock-take differences at cost. A negative amount is stock found again. */
 export function stockLosses(
   purchases: { id: string; date: number; qty: number; total_cost: number; product_id?: string; waste_reason?: string; loss_value?: number }[],
+  /** Rows whose money value the owner cleared (loss-clear): the stock stays, the loss or gain no longer counts. */
+  cleared?: ReadonlySet<string>,
 ) {
   const unit = (id?: string) => {
     const bought = purchases.filter((p) => p.product_id === id && !p.waste_reason && p.qty > 0);
     const qty = bought.reduce((n, p) => n + p.qty, 0);
     return qty ? bought.reduce((n, p) => n + p.total_cost, 0) / qty : 0;
   };
-  return purchases.filter((p) => p.waste_reason).map((p) => ({ id: p.id, date: p.date, amount: p.loss_value ?? Math.round(-p.qty * unit(p.product_id)) })).filter((e) => e.amount);
+  return purchases.filter((p) => p.waste_reason && !cleared?.has(p.id)).map((p) => ({ id: p.id, date: p.date, amount: p.loss_value ?? Math.round(-p.qty * unit(p.product_id)) })).filter((e) => e.amount);
 }
 
 /** Salary held back against a debt is still salary; a cleared debt is a loss. */

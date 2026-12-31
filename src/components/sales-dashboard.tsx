@@ -17,6 +17,7 @@ import { useExpiry } from "@/lib/use-expiry";
 import { storeFeatures } from "@/lib/store-modules";
 import { riderBooks } from "@/lib/delivery";
 import { ShiftReportModal } from "@/components/retail-shift";
+import { LossClearButton } from "@/components/loss-clear-dialog";
 import {
   buildDashboard, changePct, customPeriod, dashPeriod, DASH_PRESETS, expiryBlock, MAX_CUSTOM_DAYS,
   type Dashboard, type DashData, type DashKey, type DashPeriod,
@@ -376,7 +377,7 @@ export function SalesDashboard({ onOpenCollections }: { onOpenCollections?: () =
 
       {/* Losses, expiry, staff credit */}
       <div className="grid items-start gap-4 lg:grid-cols-3">
-        {full && <Card title={who ? t("Charged to this cashier") : t("Losses")} note={who ? t("Stock shortages charged at shift close") : t("Shortages, wastage and returned goods")}>
+        {full && <Card title={who ? t("Charged to this cashier") : t("Losses")} note={who ? t("Stock shortages charged at shift close") : t("Shortages, wastage and returned goods")} action={who ? undefined : <LossClearButton />}>
           {d.losses.total !== 0 || d.losses.parts.length > 0 ? (
             <>
               <div className={`mb-2 font-mono text-xl font-bold ${d.losses.total > 0 ? "text-destructive" : ""}`}>{formatTZS(d.losses.total)}</div>
