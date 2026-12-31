@@ -33,7 +33,7 @@ export type ShiftReport = {
   /** Things that make the figures incomplete or suspicious. Each is printed and shown on screen. */
   warnings: ReportWarning[];
 };
-export type ReportWarning = { kind: "stale" | "outside" | "queued"; text: string; count?: number; amount?: number; days?: number };
+export type ReportWarning = { kind: "stale" | "outside" | "queued" | "aside"; text: string; count?: number; amount?: number; days?: number };
 
 type Outflow = { shift_id?: string; amount: number; method?: string };
 export type ReportData = {
@@ -53,6 +53,8 @@ export type ReportOptions = {
   now?: number;
   /** Sales rung offline on this device and not sent yet: they are in no report until they are. */
   queuedSales?: { count: number; amount: number };
+  /** Waiting sales a person gave up sending. Shown on the X and the Z report so the manager sees the money that is not in the totals. */
+  asideSales?: { count: number; amount: number; reasons: string[] };
 };
 
 /** The networks every report lists, even with nothing on them, so the cashier sees where each shilling came in. */
@@ -204,6 +206,8 @@ export function buildShiftReport(shift: Shift, data: ReportData, features: Repor
   const outside = salesOutsideShift(shift, data.orders, now);
   if (outside.count > 0) warnings.push({ kind: "outside", count: outside.count, amount: outside.amount, text: `${outside.count} sale${outside.count === 1 ? "" : "s"} (TZS ${outside.amount.toLocaleString("en-US")}) by ${shift.cashier_name} during these hours ${outside.count === 1 ? "is" : "are"} not on this shift${outside.withoutShift ? ", some on no shift at all" : ""}. They are missing from this report.` });
   if (!closed && options.queuedSales && options.queuedSales.count > 0) warnings.push({ kind: "queued", count: options.queuedSales.count, amount: options.queuedSales.amount, text: `${options.queuedSales.count} sale${options.queuedSales.count === 1 ? "" : "s"} (TZS ${Math.round(options.queuedSales.amount).toLocaleString("en-US")}) rung offline ${options.queuedSales.count === 1 ? "is" : "are"} waiting to be sent from this device. Not in this report yet.` });
+  const aside = options.asideSales;
+  if (aside && aside.count > 0) warnings.push({ kind: "aside", count: aside.count, amount: aside.amount, text: `${aside.count} sale${aside.count === 1 ? "" : "s"} (TZS ${Math.round(aside.amount).toLocaleString("en-US")}) could not be sent and ${aside.count === 1 ? "was" : "were"} set aside by the cashier${aside.reasons.length ? `: ${aside.reasons.slice(0, 2).join("; ")}` : ""}. Not in these totals. The manager must check.` });
   return { kind: closed ? "Z" : "X", shiftId: id, cashier: shift.cashier_name, receiver: shift.witness_name, countedBy: shift.counted_by_name, openedAt: shift.opened_at, closedAt: shift.closed_at, openedOn: shift.opened_on, sections, expectedCash, expectedMobile, notes: shift.notes?.trim() || undefined, openFor, warnings };
 }
 

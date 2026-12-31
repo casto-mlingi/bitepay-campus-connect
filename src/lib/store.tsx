@@ -2,6 +2,7 @@ import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
 import { nextStaffCode } from "./staff-code";
 import { recordBlock, type StaffRecord } from "./staff-records";
 import { forgetLogin, offlineLogin, rememberLogin } from "./offline-login";
+import { decideReplay, isOpenQueued, QUEUE_VERSION } from "./queued-sales";
 import { isBill } from "./payables";
 import type { MarginException, MarginPolicy } from "./margin";
 import { repriced } from "./shelf-label";
@@ -475,6 +476,10 @@ export type Order = {
   cashier_id?: string;
   cashier_name?: string;
   shift_id?: string;
+  /** Made from a sale that was rung without a connection (the queued sale's id). Sending the same queued sale again can never record it twice. */
+  queue_id?: string;
+  /** The goods were already sold when this was recorded, but the stock figures could not cover them. The stock page shows the gap. */
+  stock_short?: boolean;
   /** Waiter attribution (table service). */
   waiter_id?: string;
   waiter_name?: string;
@@ -767,6 +772,8 @@ export type Shift = {
 };
 export type ShiftStockLine = { product_id: string; name: string; expected: number; counted: number; is_autofilled?: boolean; autofilled_by?: string; autofilled_at?: number; disposition?: LossDisposition; basis?: LossBasis; reason?: string; loss_amount?: number; charges?: LossCharge[]; approved_by?: string };
 
+/** Recording a sale that was rung earlier without a connection: it keeps its time, cashier and queue id, and is not refused for stock or permission. */
+export type ReplayOptions = { queue_id: string; at: number; cashier_id?: string; cashier_name?: string };
 export type PendingSaleKind = "wallet" | "cash";
 export type PendingSale = {
   id: string;
@@ -785,6 +792,21 @@ export type PendingSale = {
   cash_received?: number;
   tender: "cash" | "mobile";
   reference?: string;
+  /** Who rang it. A sale sent later is still theirs, whoever presses Send. */
+  cashier_id?: string;
+  cashier_name?: string;
+  /** Queue rows are never removed (the server would hand them back as waiting): they are marked sent or set aside. */
+  v?: number;
+  updated_at?: number;
+  sent_at?: number;
+  order_id?: string;
+  aside?: { at: number; by_id?: string; by_name?: string; reason: string; shift_id?: string };
+  /** Why the last try to send it did not work, and when. */
+  error?: string;
+  tried_at?: number;
+  /** The last try found a recorded order that looks like it; a person said it is a different sale. */
+  force_send?: boolean;
+  match_order_id?: string;
 };
 
 export type SmsChannel = "sms" | "whatsapp";
@@ -861,7 +883,10 @@ type Ctx = {
   bank: number;
   shifts: Shift[];
   activeShift: Shift | null;
+  /** Sales rung offline that are still waiting to be sent (sent and set-aside ones are not in this list). */
   pendingSales: PendingSale[];
+  /** Waiting sales a person gave up on. They stay on record and show in the shift report. */
+  setAsideSales: PendingSale[];
   smsLogs: SmsLog[];
   notifications: AppNotification[];
   unreadNotifications: (userId: string) => AppNotification[];
@@ -1169,7 +1194,14 @@ type Ctx = {
 
 
 
-  syncOutbox: () => { synced: number; failed: number };
+  /** Send every waiting sale. `reasons` holds why some could not be sent, for the person to read. */
+  syncOutbox: () => { synced: number; failed: number; reasons: string[] };
+  /** Give up on one waiting sale that could not be sent. It is kept, shown in the shift report, and no longer stops the shift from closing. */
+  setAsideSale: (id: string, reason: string) => { ok: boolean; reason?: string };
+  /** The waiting sale is already in the sales list: stop waiting for it. */
+  markSaleRecorded: (id: string) => { ok: boolean; reason?: string };
+  /** The waiting sale only looks like an old one: it is a different sale, send it. */
+  sendQueuedAnyway: (id: string) => void;
   sendReceiptMessage: (order: Order, channel: SmsChannel) => SmsLog | null;
 
   // Subscription & SaaS admin
@@ -1554,7 +1586,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const scopedPurchases = useMemo(() => currentStoreId ? purchases.filter((p) => p.store_id === currentStoreId) : [], [purchases, currentStoreId]);
   const scopedExpenses = useMemo(() => currentStoreId ? expenses.filter((e) => e.store_id === currentStoreId) : [], [expenses, currentStoreId]);
   const scopedShifts = useMemo(() => currentStoreId ? shifts.filter((s) => s.store_id === currentStoreId) : [], [shifts, currentStoreId]);
-  const scopedPending = useMemo(() => currentStoreId ? pendingSales.filter((p) => p.store_id === currentStoreId) : [], [pendingSales, currentStoreId]);
+  const scopedPending = useMemo(() => currentStoreId ? pendingSales.filter((p) => p.store_id === currentStoreId && isOpenQueued(p)) : [], [pendingSales, currentStoreId]);
+  const scopedAside = useMemo(() => currentStoreId ? pendingSales.filter((p) => p.store_id === currentStoreId && !!p.aside) : [], [pendingSales, currentStoreId]);
   const scopedSms = useMemo(() => currentStoreId ? smsLogs.filter((s) => s.store_id === currentStoreId) : [], [smsLogs, currentStoreId]);
   const scopedNotifs = useMemo(() => currentStoreId ? notifications.filter((n) => n.store_id === currentStoreId) : notifications, [notifications, currentStoreId]);
   const scopedRequests = useMemo(() => currentStoreId ? topUpRequests.filter((r) => r.store_id === currentStoreId) : [], [topUpRequests, currentStoreId]);
@@ -1843,9 +1876,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const taxCodeById = useMemo(() => new Map(products.filter((p) => p.tax_code).map((p) => [p.id, p.tax_code as TaxCode])), [products]);
   const taxCodeOf = useCallback((id: string) => taxCodeById.get(id), [taxCodeById]);
 
-  const _executePosSale = useCallback((customerId: string, items: OrderItem[], cashPortion: number, tender: "cash" | "mobile", reference?: string, table_no?: string, kitchen_note?: string, prepare = false, waiterId?: string, allowDebt = false): SaleResult => {
+  const _executePosSale = useCallback((customerId: string, items: OrderItem[], cashPortion: number, tender: "cash" | "mobile", reference?: string, table_no?: string, kitchen_note?: string, prepare = false, waiterId?: string, allowDebt = false, replay?: ReplayOptions): SaleResult => {
     if (!currentStoreId) return { ok: false, reason: "No store context" };
-    if (!can("pos.wallet") && !(can("pos.wallet_qr") && validScanGrant(scanGrants.current.get(customerId), customerId, currentUser?.id ?? "", currentStoreId, Date.now()))) return { ok: false, reason: "Scan the customer QR and authorize this payment first" };
+    // A sale that already happened (rung offline) is not asked for permission again by whoever presses Send.
+    if (!replay && !can("pos.wallet") && !(can("pos.wallet_qr") && validScanGrant(scanGrants.current.get(customerId), customerId, currentUser?.id ?? "", currentStoreId, Date.now()))) return { ok: false, reason: "Scan the customer QR and authorize this payment first" };
     if (!currentStoreId) return { ok: false, reason: "No store context" };
     if (!items.length || items.some((i) => !Number.isFinite(i.qty) || i.qty <= 0 || !Number.isFinite(i.price) || i.price < 0)) return { ok: false, reason: "Invalid basket" };
     const tax = saleTax(items, store, taxCodeOf);
@@ -1863,12 +1897,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const cashPart = settlement.received;
     const walletPart = settlement.walletPaid;
     const walletCharge = settlement.walletCharge;
+    let stockShort = false;
     if (isRetail(store?.business_type)) {
       const quantities = new Map<string, number>();
       for (const i of items) quantities.set(i.product_id, (quantities.get(i.product_id) ?? 0) + i.qty);
       for (const [productId, qty] of quantities) {
         const p = products.find((p) => p.id === productId && p.store_id === currentStoreId && !p.archived_at);
-        if (!p || qty > retailStock(p, purchases.filter((r) => r.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId), restockedHere)) return { ok: false, reason: "Not enough product stock" };
+        if (!p || qty > retailStock(p, purchases.filter((r) => r.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId), restockedHere)) {
+          // Goods already left the shop: record the sale and let the stock figure show the gap, instead of refusing it forever.
+          if (!replay) return { ok: false, reason: "Not enough product stock" };
+          stockShort = true;
+        }
       }
       prepare = false;
     }
@@ -1879,9 +1918,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const order: Order = {
       id, cost_amount, store_id: currentStoreId, customer_id: cust.id, customer_name: cust.full_name, items,
       total_amount: total, ...orderTaxFields(tax), status: prepare ? "new" : "completed", kitchen_note: kitchen_note?.trim() || undefined, delivery_type: "pickup", payment_status: "paid",
-      created_at: Date.now(), receipt_no, cash_paid: cashPart, wallet_paid: walletPart, wallet_charge: walletCharge, debt_added: settlement.debtAdded, wallet_balance_after: settlement.balanceAfter + loyalty, loyalty_earned: loyalty, cash_delta: tender === "cash" ? cashPart : 0, bank_delta: tender === "mobile" ? cashPart : 0,
+      created_at: replay?.at ?? Date.now(), receipt_no, queue_id: replay?.queue_id, stock_short: stockShort || undefined, cash_paid: cashPart, wallet_paid: walletPart, wallet_charge: walletCharge, debt_added: settlement.debtAdded, wallet_balance_after: settlement.balanceAfter + loyalty, loyalty_earned: loyalty, cash_delta: tender === "cash" ? cashPart : 0, bank_delta: tender === "mobile" ? cashPart : 0,
       tender: cashPart > 0 ? tender : undefined, reference: cashPart > 0 && tender === "mobile" ? reference : undefined,
-      cashier_id: currentUser?.id, cashier_name: currentUser?.full_name, shift_id: activeShift?.id,
+      cashier_id: replay?.cashier_id ?? currentUser?.id, cashier_name: replay?.cashier_name ?? currentUser?.full_name, shift_id: activeShift?.id,
       table_no: table_no?.trim() || undefined,
       ...waiterFor(table_no, waiterId),
     };
@@ -1905,14 +1944,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [can, profiles, currentUser, activeShift, pushNudgeIfLow, currentStoreId, adjustBank, adjustCash, setWallet, consumePlates, attributionFor, waiterFor, stores, products, purchases, orders, store, taxCodeOf, restockedHere]);
 
 
-  const _executeCashSale = useCallback((items: OrderItem[], cashReceived: number, customerName: string, tender: "cash" | "mobile", reference?: string, table_no?: string, kitchen_note?: string, prepare = false, waiterId?: string, changeCustomer?: { phone: string; name?: string }): SaleResult => {
-    if (!can("pos.sell")) return { ok: false, reason: "Not allowed to sell" };
+  const _executeCashSale = useCallback((items: OrderItem[], cashReceived: number, customerName: string, tender: "cash" | "mobile", reference?: string, table_no?: string, kitchen_note?: string, prepare = false, waiterId?: string, changeCustomer?: { phone: string; name?: string }, replay?: ReplayOptions): SaleResult => {
+    if (!replay && !can("pos.sell")) return { ok: false, reason: "Not allowed to sell" };
     if (!currentStoreId) return { ok: false, reason: "No store context" };
     if (!items.length || items.some((i) => !Number.isFinite(i.price) || i.price < 0 || !Number.isFinite(i.qty) || i.qty <= 0)) return { ok: false, reason: "Invalid basket" };
     const tax = saleTax(items, store, taxCodeOf);
     items = tax.lines;
     const total = tax.total;
-    const settlement = cashSettlement(total, cashReceived, tender, !!changeCustomer, cash);
+    // The change was already handed out: do not refuse the sale because the drawer figure is short today.
+    const settlement = cashSettlement(total, cashReceived, tender, !!changeCustomer, replay ? Number.MAX_SAFE_INTEGER : cash);
     if (!settlement.ok) return settlement;
     let changeProfile: Profile | undefined;
     if (settlement.changeSaved > 0 && changeCustomer) {
@@ -1924,12 +1964,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (existing && (existing.role !== "customer" || existing.disabled)) return { ok: false, reason: "This phone cannot receive customer change" };
       changeProfile = existing ?? { id: uid("u"), full_name: changeCustomer.name?.trim() || phone, phone, password: defaultPasswordFor(phone), default_password: defaultPasswordFor(phone), must_change_password: true, wallet_balance: 0, wallet_anchors: { [orgIdOfId(currentStoreId) ?? currentStoreId]: { balance: 0, transaction_ids: [] } }, wallets: { [orgIdOfId(currentStoreId) ?? currentStoreId]: 0 }, role: "customer", store_id: currentStoreId, created_at: Date.now() };
     }
+    let stockShort = false;
     if (isRetail(store?.business_type)) {
       const quantities = new Map<string, number>();
       for (const i of items) quantities.set(i.product_id, (quantities.get(i.product_id) ?? 0) + i.qty);
       for (const [productId, qty] of quantities) {
         const p = products.find((p) => p.id === productId && p.store_id === currentStoreId && !p.archived_at);
-        if (!p || qty > retailStock(p, purchases.filter((r) => r.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId), restockedHere)) return { ok: false, reason: "Not enough product stock" };
+        if (!p || qty > retailStock(p, purchases.filter((r) => r.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId), restockedHere)) {
+          // Goods already left the shop: record the sale and let the stock figure show the gap, instead of refusing it forever.
+          if (!replay) return { ok: false, reason: "Not enough product stock" };
+          stockShort = true;
+        }
       }
       prepare = false;
     }
@@ -1939,9 +1984,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const order: Order = {
       id, cost_amount, store_id: currentStoreId, customer_id: changeProfile?.id ?? "walkin", customer_name: changeProfile?.full_name ?? customerName, items,
       total_amount: total, ...orderTaxFields(tax), status: prepare ? "new" : "completed", kitchen_note: kitchen_note?.trim() || undefined, delivery_type: "pickup", payment_status: "paid",
-      created_at: Date.now(), receipt_no, cash_paid: total, wallet_paid: 0, tender, amount_received: settlement.received, change_returned: settlement.changeReturned, change_saved: settlement.changeSaved, change_debt_settled: changeProfile ? Math.min(settlement.changeSaved, Math.max(0, -walletFor(changeProfile, currentStoreId))) : 0, cash_delta: settlement.cashDelta, bank_delta: settlement.bankDelta, wallet_balance_after: changeProfile ? walletFor(changeProfile, currentStoreId) + settlement.changeSaved : undefined,
+      created_at: replay?.at ?? Date.now(), receipt_no, queue_id: replay?.queue_id, stock_short: stockShort || undefined, cash_paid: total, wallet_paid: 0, tender, amount_received: settlement.received, change_returned: settlement.changeReturned, change_saved: settlement.changeSaved, change_debt_settled: changeProfile ? Math.min(settlement.changeSaved, Math.max(0, -walletFor(changeProfile, currentStoreId))) : 0, cash_delta: settlement.cashDelta, bank_delta: settlement.bankDelta, wallet_balance_after: changeProfile ? walletFor(changeProfile, currentStoreId) + settlement.changeSaved : undefined,
       reference: tender === "mobile" ? reference : undefined,
-      cashier_id: currentUser?.id, cashier_name: currentUser?.full_name, shift_id: activeShift?.id,
+      cashier_id: replay?.cashier_id ?? currentUser?.id, cashier_name: replay?.cashier_name ?? currentUser?.full_name, shift_id: activeShift?.id,
       table_no: table_no?.trim() || undefined,
       ...waiterFor(table_no, waiterId),
     };
@@ -2065,7 +2110,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (method === "bank") adjustBank((b) => b - amt); else adjustCash((c) => c - amt);
       return { ok: true };
     },
-    shifts: scopedShifts, activeShift, pendingSales: scopedPending, smsLogs: scopedSms,
+    shifts: scopedShifts, activeShift, pendingSales: scopedPending, setAsideSales: scopedAside, smsLogs: scopedSms,
     isOnline, sync, LOW_BALANCE_THRESHOLD, topUpRequests: scopedRequests, store, stores, currentStoreId, hasOwner,
     selectedCanteenId, availableCanteens, canteenGroups, activeOrgId: orgOfCurrent,
     setSelectedCanteen(storeId) {
@@ -4050,7 +4095,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     enqueueSale(payload) {
       if (!can("pos.sell") || (payload.kind === "wallet" && !can("pos.wallet"))) return;
       if (!currentStoreId) return;
-      const p: PendingSale = { id: `PQ-${Date.now()}`, store_id: currentStoreId, queued_at: Date.now(), shift_id: activeShift?.id, ...payload };
+      const now = Date.now();
+      const p: PendingSale = { id: `PQ-${now}-${Math.random().toString(36).slice(2, 6)}`, store_id: currentStoreId, queued_at: now, updated_at: now, v: QUEUE_VERSION, shift_id: activeShift?.id, cashier_id: currentUser?.id, cashier_name: currentUser?.full_name, ...payload };
       setPendingSales((prev) => [p, ...prev]);
     },
     customDishRequests: scopedCustomDishes,
@@ -4702,20 +4748,52 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     cartTotal,
     syncOutbox() {
       let synced = 0, failed = 0;
-      const rem: PendingSale[] = [];
-      for (const p of [...pendingSales].filter((x) => x.store_id === currentStoreId).reverse()) {
+      const reasons: string[] = [];
+      const now = Date.now();
+      const result = new Map<string, Partial<PendingSale>>();
+      const waiting = pendingSales.filter((x) => x.store_id === currentStoreId && isOpenQueued(x)).sort((a, b) => a.queued_at - b.queued_at);
+      for (const p of waiting) {
+        const d = decideReplay(p, { activeShiftId: activeShift?.id, orders });
+        if (d.action === "recorded") { synced++; result.set(p.id, { sent_at: now, order_id: d.order_id, error: undefined, updated_at: now }); continue; }
+        if (d.action === "blocked") { failed++; reasons.push(d.reason); result.set(p.id, { error: d.reason, tried_at: now, match_order_id: d.match_order_id, updated_at: now }); continue; }
+        // The sale already happened: it keeps the time and the cashier it had, and is never refused for stock or permission.
+        const replay: ReplayOptions = { queue_id: p.id, at: p.queued_at, cashier_id: p.cashier_id, cashier_name: p.cashier_name };
         let res: SaleResult;
-        // A queued sale goes back onto the shift it was rung on. Not on none, not on a different one: it waits until that shift is active.
-        if (!activeShift || (p.shift_id && p.shift_id !== activeShift.id)) { failed++; rem.push(p); continue; }
         if (p.kind === "wallet" && p.customer_id) {
-          res = _executePosSale(p.customer_id, p.items, p.cash_portion ?? 0, p.tender, p.reference, p.table_no, p.kitchen_note, p.prepare);
+          res = _executePosSale(p.customer_id, p.items, p.cash_portion ?? 0, p.tender, p.reference, p.table_no, p.kitchen_note, p.prepare, undefined, false, replay);
         } else {
-          res = _executeCashSale(p.items, p.cash_received ?? p.items.reduce((s, i) => s + i.price * i.qty, 0), p.customer_name ?? "Walk-in", p.tender, p.reference, p.table_no, p.kitchen_note, p.prepare);
+          res = _executeCashSale(p.items, p.cash_received ?? p.items.reduce((s, i) => s + i.price * i.qty, 0), p.customer_name ?? "Walk-in", p.tender, p.reference, p.table_no, p.kitchen_note, p.prepare, undefined, undefined, replay);
         }
-        if (res.ok) synced++; else { failed++; rem.push(p); }
+        if (res.ok) { synced++; result.set(p.id, { sent_at: now, order_id: res.order.id, error: undefined, match_order_id: undefined, updated_at: now }); }
+        else { failed++; reasons.push(res.reason); result.set(p.id, { error: res.reason, tried_at: now, updated_at: now }); }
       }
-      setPendingSales((prev) => prev.filter((x) => x.store_id !== currentStoreId).concat(rem));
-      return { synced, failed };
+      // Rows are kept and marked, never removed: the server keeps every row it was given and would hand a removed one back as waiting.
+      if (result.size) setPendingSales((prev) => prev.map((x) => result.has(x.id) ? { ...x, ...result.get(x.id) } : x));
+      return { synced, failed, reasons: [...new Set(reasons)] };
+    },
+    setAsideSale(id, reason) {
+      if (!currentUser || currentUser.role !== "staff" || !can("pos.sell")) return { ok: false, reason: "Not allowed" };
+      const p = pendingSales.find((x) => x.id === id && x.store_id === currentStoreId);
+      if (!p || !isOpenQueued(p)) return { ok: false, reason: "This sale is not waiting any more" };
+      if (!p.error) return { ok: false, reason: "Press Send first. A sale can be set aside only after sending it failed." };
+      const text = reason.trim();
+      if (text.length < 3) return { ok: false, reason: "Write the reason" };
+      const now = Date.now();
+      setPendingSales((prev) => prev.map((x) => x.id === id ? { ...x, updated_at: now, aside: { at: now, by_id: currentUser.id, by_name: currentUser.full_name, reason: text.slice(0, 200), shift_id: p.shift_id ?? activeShift?.id } } : x));
+      return { ok: true };
+    },
+    markSaleRecorded(id) {
+      if (!currentUser || currentUser.role !== "staff" || !can("pos.sell")) return { ok: false, reason: "Not allowed" };
+      const p = pendingSales.find((x) => x.id === id && x.store_id === currentStoreId);
+      if (!p || !isOpenQueued(p)) return { ok: false, reason: "This sale is not waiting any more" };
+      if (!p.match_order_id) return { ok: false, reason: "No matching sale was found" };
+      const now = Date.now();
+      setPendingSales((prev) => prev.map((x) => x.id === id ? { ...x, updated_at: now, sent_at: now, order_id: p.match_order_id, error: undefined } : x));
+      return { ok: true };
+    },
+    sendQueuedAnyway(id) {
+      const now = Date.now();
+      setPendingSales((prev) => prev.map((x) => x.id === id && x.store_id === currentStoreId && isOpenQueued(x) ? { ...x, updated_at: now, force_send: true, error: undefined, match_order_id: undefined } : x));
     },
     sendReceiptMessage(order, channel) {
       const cust = profiles.find((p) => p.id === order.customer_id);
