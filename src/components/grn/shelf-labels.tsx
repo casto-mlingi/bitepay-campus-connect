@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { ZebraDirect } from "./zebra-direct";
 import { useStore } from "@/lib/store";
-import { labelHtml, TEMPLATES, type Template } from "@/lib/shelf-label";
+import { labelHtml, labelList, labelStatus, TEMPLATES, type LabelFilter, type Template } from "@/lib/shelf-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 type Job = { at: number; total: number; template: Template; copies: Record<string, number> };
 const BATCH = 200;
-type Filter = "pending" | "missing" | "all";
+type Filter = LabelFilter;
+const printedAt = (at: number) => new Date(at).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function ShelfLabels() {
   const { products, store, assignBarcodes, markLabelled } = useStore();
@@ -18,10 +19,14 @@ export function ShelfLabels() {
   const [days, setDays] = useState(0);
   const [history, setHistory] = useState<Job[]>(() => { try { return JSON.parse(localStorage.getItem(`label-jobs:${store?.id}`) ?? "[]"); } catch { return []; } });
   const mine = products.filter((p) => p.store_id === store?.id && !p.archived_at);
-  const pending = mine.filter((p) => p.label_price !== p.price);
+  // Products whose label came out during this visit stay in the list, marked as printed, until the owner leaves the screen.
+  const [stay, setStay] = useState<ReadonlySet<string>>(() => new Set());
+  const done = (ids: string[]) => { markLabelled(ids); setStay((prev) => new Set([...prev, ...ids])); };
+  const pending = mine.filter((p) => labelStatus(p) !== "printed");
+  const printed = mine.filter((p) => labelStatus(p) === "printed");
   const missing = mine.filter((p) => !p.barcode);
   const s = q.trim().toLowerCase();
-  const shown = (filter === "all" ? mine : filter === "missing" ? missing : pending).filter((p) => !days || (p.price_log?.at(-1)?.at ?? 0) > Date.now() - days * 86_400_000).filter((p) => !s || [p.name, p.barcode, p.sku, p.category, p.id].some((v) => v?.toLowerCase().includes(s)));
+  const shown = labelList(mine, filter, stay).filter((p) => !days || (p.price_log?.at(-1)?.at ?? 0) > Date.now() - days * 86_400_000).filter((p) => !s || [p.name, p.barcode, p.sku, p.category, p.id].some((v) => v?.toLowerCase().includes(s)));
   const chosen = mine.filter((p) => (copies[p.id] ?? 0) > 0);
   const ready = chosen.filter((p) => p.barcode);
   const total = ready.reduce((n, p) => n + copies[p.id], 0);
@@ -49,7 +54,7 @@ export function ShelfLabels() {
   const printOne = () => {
     if (!sample) return;
     printFrame(labelHtml([{ name: sample.name, price: sample.price, barcode: sample.barcode!, copies: singles }], size, store?.name ?? "", store?.receipt_logo, template),
-      () => { if (window.confirm(`Did the ${sample.name} label print correctly?`)) markLabelled([sample.id]); });
+      () => { if (window.confirm(`Did the ${sample.name} label print correctly?`)) done([sample.id]); });
   };
   const print = () => {
     const frame = document.body.appendChild(document.createElement("iframe"));
@@ -62,7 +67,7 @@ export function ShelfLabels() {
         if (window.confirm(`Did labels ${from + 1} to ${from + batch.length} print correctly?`)) {
           const next = from + batch.length;
           // An item is marked only once its last copy is out.
-          markLabelled([...new Set(batch)].filter((p) => queue.lastIndexOf(p) < next).map((p) => p.id));
+          done([...new Set(batch)].filter((p) => queue.lastIndexOf(p) < next).map((p) => p.id));
           if (next >= queue.length) { remember({ at: Date.now(), total, template, copies: Object.fromEntries(ready.map((p) => [p.id, copies[p.id]])) }); setCopies({}); setStart(0); }
           else setStart(next);
         }
@@ -78,7 +83,8 @@ export function ShelfLabels() {
   );
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2">{pick("pending", "Need a new label", pending.length)}{pick("missing", "Without barcode", missing.length)}{pick("all", "All products", mine.length)}</div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">{pick("pending", "Need a new label", pending.length)}{pick("printed", "Printed labels", printed.length)}{pick("missing", "Without barcode", missing.length)}{pick("all", "All products", mine.length)}</div>
+      {filter === "pending" && <p className="text-xs text-muted-foreground">Labels printed in the last 24 hours stay in this list, marked ✓. Every printed label is under "Printed labels".</p>}
       <div className="grid gap-3 lg:grid-cols-[1fr_20rem] items-start">
         <section className="bg-surface border rounded-2xl p-3 space-y-2">
           <div className="flex flex-wrap gap-2">
@@ -92,9 +98,13 @@ export function ShelfLabels() {
                 <th className="p-2 w-8"><input type="checkbox" aria-label="Select all shown" checked={shown.length > 0 && shown.every((p) => copies[p.id] > 0)} onChange={(e) => { setStart(0); setCopies((c) => ({ ...c, ...Object.fromEntries(shown.map((p) => [p.id, e.target.checked ? c[p.id] || 1 : 0])) })); }} /></th>
                 <th className="p-2 text-left">Product</th><th className="p-2 text-right">Price (TZS)</th><th className="p-2 w-24 text-right">Labels</th></tr></thead>
               <tbody>{shown.slice(0, 300).map((p) => (
-                <tr key={p.id} onClick={() => setFocus(p.id)} className={`border-t ${focus === p.id ? "bg-primary/5" : ""}`}>
+                <tr key={p.id} onClick={() => setFocus(p.id)} className={`border-t ${focus === p.id ? "bg-primary/5" : labelStatus(p) === "printed" ? "bg-success/5" : ""}`}>
                   <td className="p-2"><input type="checkbox" aria-label={`Select ${p.name}`} checked={copies[p.id] > 0} onChange={(e) => { setStart(0); setCopies({ ...copies, [p.id]: e.target.checked ? 1 : 0 }); }} /></td>
-                  <td className="p-2"><span className="font-medium">{p.name}</span><span className="block text-xs font-mono text-muted-foreground">{p.barcode ?? "No barcode"}{p.price_log?.length ? ` · price changed by ${p.price_log.at(-1)!.by}` : ""}</span></td>
+                  <td className="p-2"><span className="font-medium">{p.name}</span><span className="block text-xs font-mono text-muted-foreground">{p.barcode ?? "No barcode"}{p.price_log?.length ? ` · price changed by ${p.price_log.at(-1)!.by}` : ""}</span>
+                    {labelStatus(p) === "printed"
+                      ? <span className="mt-0.5 inline-block rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">✓ Label printed{p.label_printed_at ? ` · ${printedAt(p.label_printed_at)}` : ""}</span>
+                      : <span className="mt-0.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{labelStatus(p) === "outdated" ? "Price changed: new label needed" : "No label printed yet"}</span>}
+                  </td>
                   <td className="p-2 text-right tabular-nums font-semibold">{p.price.toLocaleString()}{p.label_price != null && p.label_price !== p.price && <span className="block text-xs line-through text-muted-foreground">{p.label_price.toLocaleString()}</span>}</td>
                   <td className="p-2"><Input type="number" min={0} max={500} aria-label={`Labels for ${p.name}`} className="h-9 text-right" value={copies[p.id] || ""} onChange={(e) => { setStart(0); setCopies({ ...copies, [p.id]: Math.min(500, Math.max(0, Math.floor(Number(e.target.value)))) }); }} /></td>
                 </tr>
@@ -123,7 +133,7 @@ export function ShelfLabels() {
           <Button className="w-full h-12" disabled={!batch.length || size.width < 20 || size.height < 15} onClick={print}>{total === 0 ? "Tick products to print" : total > BATCH ? `Print ${from + 1}–${from + batch.length} of ${total.toLocaleString()}` : `Print selected (${total} labels)`}</Button>
           <Button variant="ghost" className="w-full" onClick={() => { setCopies({}); setStart(0); }}>Clear selection</Button>
           <ZebraDirect one={sample && { shop: store?.name ?? "", name: sample.name, price: sample.price, barcode: sample.barcode!, copies: singles }}
-            selected={ready.map((p) => ({ id: p.id, shop: store?.name ?? "", name: p.name, price: p.price, barcode: p.barcode!, copies: copies[p.id] }))} onPrinted={markLabelled} />
+            selected={ready.map((p) => ({ id: p.id, shop: store?.name ?? "", name: p.name, price: p.price, barcode: p.barcode!, copies: copies[p.id] }))} onPrinted={done} />
         </aside>
       </div>
       {history.length > 0 && <details className="text-sm"><summary className="font-semibold">Print history on this computer</summary>
