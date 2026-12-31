@@ -16,6 +16,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pushSnapshot, pullSnapshot } from "@/lib/sync.functions";
+import { CAN_UNPACK, unpackView } from "@/lib/sync-pack";
 import { mergeSnapshots } from "@/lib/snapshot-merge";
 import { isLocalSyncHost } from "@/lib/snapshot-safety";
 import { canonicalStringify, retainDeviceState } from "@/lib/sync-checkpoint";
@@ -63,6 +64,12 @@ const FULL_UPLOAD_EVERY_MS = 30 * 60_000;
 const HIDDEN_CHECK_MS = 60_000;
 /** Previous device copy kept once for recovery (moved from localStorage into device storage). */
 const RECOVERY_KEY = `${SNAPSHOT_KEY}.recovery`;
+
+/** Server calls that may come back as gzip text: ask for it when this device can unpack it, and unpack it on arrival. */
+type PushArg = NonNullable<Parameters<typeof pushSnapshot>[0]>;
+type PullArg = NonNullable<Parameters<typeof pullSnapshot>[0]>;
+const pushView = async (arg: PushArg) => unpackView(await pushSnapshot({ data: { ...(arg.data as NonNullable<PushArg["data"]>), gzip: CAN_UNPACK } }));
+const pullView = async (arg: PullArg) => unpackView(await pullSnapshot({ data: { ...(arg.data as NonNullable<PullArg["data"]>), gzip: CAN_UNPACK } }));
 
 async function withTimeout<T>(operation: Promise<T>, label: string, ms = SYNC_TIMEOUT_MS): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -265,7 +272,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     for (let i = 0; i < pieces.length; i++) {
       const payload = JSON.stringify(pieces[i]);
       const last = i === pieces.length - 1;
-      res = await withTimeout(pushSnapshot({ data: { key, revision, baseRevision: base, payload, delta: true, view: last, etag: last && etagViewRef.current ? etagRef.current ?? undefined : undefined } }), "Database upload", payload.length > LARGE_PAYLOAD ? LONG_SYNC_TIMEOUT_MS : SYNC_TIMEOUT_MS);
+      res = await withTimeout(pushView({ data: { key, revision, baseRevision: base, payload, delta: true, view: last, etag: last && etagViewRef.current ? etagRef.current ?? undefined : undefined } }), "Database upload", payload.length > LARGE_PAYLOAD ? LONG_SYNC_TIMEOUT_MS : SYNC_TIMEOUT_MS);
       if (!res.ok) return res;
       base = res.revision;
       baseRevisionRef.current = res.revision;
@@ -337,7 +344,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
     setState((s) => ({ ...s, status: "pulling", error: null }));
     try {
       const etag = force ? undefined : etagRef.current ?? undefined;
-      const res = await withTimeout(pullSnapshot({ data: { key, etag, acceptDelta: !!etag && !!etagViewRef.current } }), "Database refresh", etag ? SYNC_TIMEOUT_MS : LONG_SYNC_TIMEOUT_MS);
+      const res = await withTimeout(pullView({ data: { key, etag, acceptDelta: !!etag && !!etagViewRef.current } }), "Database refresh", etag ? SYNC_TIMEOUT_MS : LONG_SYNC_TIMEOUT_MS);
       readyRef.current = true;
       if (res.found && res.notModified) {
         // Other businesses changed, ours did not: our copy is current at this revision.
@@ -395,7 +402,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
       if (!syncedRef.current) {
         // Unsent work with no agreed copy (e.g. saved before an update): fetch the
         // server copy, merge, and send only the difference — never the whole store.
-        const remote = await withTimeout(pullSnapshot({ data: { key } }), "Database recovery", LONG_SYNC_TIMEOUT_MS);
+        const remote = await withTimeout(pullView({ data: { key } }), "Database recovery", LONG_SYNC_TIMEOUT_MS);
         const remoteView = remote.found ? viewFrom(remote) : null;
         if (remote.found && remoteView) await mergeAndPublish(remoteView, remote.revision, remote.etag);
         else if (!remote.found) {
@@ -410,7 +417,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
         const fullDue = Date.now() - lastFullRef.current > FULL_UPLOAD_EVERY_MS && serialize(sent).length < LARGE_PAYLOAD;
         if (fullDue) {
           lastFullRef.current = Date.now();
-          return withTimeout(pushSnapshot({ data: { key, revision, baseRevision: base, payload: serialize(sent), delta: false, etag: etagViewRef.current ? etagRef.current ?? undefined : undefined } }), "Database upload");
+          return withTimeout(pushView({ data: { key, revision, baseRevision: base, payload: serialize(sent), delta: false, etag: etagViewRef.current ? etagRef.current ?? undefined : undefined } }), "Database upload");
         }
         const diff = changedRows(sent as SnapshotData, syncedRef.current as SnapshotData);
         if (diff.count === 0) return null;
@@ -428,7 +435,7 @@ export function useSnapshotSync<T>({ snapshot, apply, key = "global", isOnline }
       if (!res.ok && res.stale) {
         // The server moved on. If our business's view is unchanged (another store saved), retry at the new revision.
         const held = etagViewRef.current ? etagRef.current ?? undefined : undefined;
-        const remote = await withTimeout(pullSnapshot({ data: { key, etag: held, acceptDelta: !!held } }), "Database recovery", held ? SYNC_TIMEOUT_MS : LONG_SYNC_TIMEOUT_MS);
+        const remote = await withTimeout(pullView({ data: { key, etag: held, acceptDelta: !!held } }), "Database recovery", held ? SYNC_TIMEOUT_MS : LONG_SYNC_TIMEOUT_MS);
         if (remote.found && remote.notModified && syncedRef.current) {
           baseRevisionRef.current = remote.revision;
           res = await upload(remote.revision);
