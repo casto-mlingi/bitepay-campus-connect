@@ -96,7 +96,7 @@ export type DashOptions = { cashierId?: string | null; now?: number };
 export type Headline = { net: number; gross: number; refunds: number; receipts: number; refundCount: number; avgBasket: number; revenue: number; cost: number; profit: number; vat: number };
 export type PayoutRow = { kind: "expense" | "purchase" | "supplier"; label: string; amount: number; method: "cash" | "bank"; date: number };
 export type Payouts = { cash: number; mobile: number; total: number; rows: PayoutRow[]; byKind: { kind: PayoutRow["kind"]; label: string; amount: number }[] };
-export type ShiftRow = { id: string; cashier_id: string; cashier_name: string; opened_at: number; closed_at?: number; opened_on?: string; receiver?: string; sales: number; receipts: number; cashVariance?: number; mobileVariance?: number; open: boolean; hoursOpen?: number };
+export type ShiftRow = { id: string; cashier_id: string; cashier_name: string; opened_at: number; closed_at?: number; opened_on?: string; receiver?: string; sales: number; receipts: number; cashVariance?: number; mobileVariance?: number; /** Closed by the cashier and waiting for the manager's count. */ notCounted?: boolean; open: boolean; hoursOpen?: number };
 export type ShiftsBlock = { rows: ShiftRow[]; closed: number; open: number; longOpen: number; short: number; over: number };
 export type LossPart = { key: "stock" | "returns" | "recovered" | "charged"; label: string; amount: number; count: number };
 export type LossesBlock = { total: number; parts: LossPart[]; recent: { memo: string; date: number; amount: number }[] };
@@ -181,7 +181,8 @@ export function buildDashboard(data: DashData, period: DashPeriod, opts: DashOpt
     const w = wanted.get(s.id)!;
     shiftRows.push({
       id: s.id, cashier_id: s.cashier_id, cashier_name: s.cashier_name, opened_at: s.opened_at, closed_at: s.closed_at, opened_on: s.opened_on, receiver: s.witness_name,
-      sales: w.sales, receipts: w.receipts, cashVariance: s.closed_at ? s.cash_variance ?? 0 : undefined, mobileVariance: s.closed_at ? s.mobile_variance ?? 0 : undefined,
+      sales: w.sales, receipts: w.receipts, cashVariance: s.closed_at ? (s.verified_close ? (s.counted_at ? s.cash_variance ?? 0 : undefined) : s.cash_variance ?? 0) : undefined, mobileVariance: s.closed_at && !s.verified_close ? s.mobile_variance ?? 0 : undefined,
+      notCounted: s.closed_at && s.verified_close && !s.counted_at ? true : undefined,
       open: !s.closed_at, hoursOpen: s.closed_at ? undefined : Math.round(((now - s.opened_at) / 3_600_000) * 10) / 10,
     });
   }

@@ -11,7 +11,7 @@ import { Modal } from "@/components/ui/modal";
 import { useT } from "@/lib/i18n";
 import { storeFeatures } from "@/lib/store-modules";
 import { vatActive } from "@/lib/vat";
-import { validHandover } from "@/lib/shift-controls";
+import { needsCount } from "@/lib/shift-controls";
 import { unresolvedLosses } from "@/lib/staff-debts";
 import { buildShiftReport, reportMoney, type ShiftReport, type ReportLine } from "@/lib/shift-report";
 import { printShiftReport } from "@/lib/shift-report-print";
@@ -64,19 +64,36 @@ export function ShiftSoFar({ shift }: { shift: Shift }) {
   const sales = report.sections[0].lines;
   const net = sales.find((l) => l.label === "Net sales")?.amount ?? 0;
   const count = sales.find((l) => l.label === "Receipts")?.text ?? "";
+  const opened = new Date(shift.opened_at);
+  const days = Math.floor((Date.now() - shift.opened_at) / 86_400_000);
   return (
     <section className="bg-surface border rounded-2xl p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="font-bold text-lg">{t("Shift so far")}</h2>
           <p className="text-xs text-muted-foreground">{t("Checking only: nothing here closes the shift.")}</p>
+          <p className="text-xs text-muted-foreground">{t("Open since")} {opened.toLocaleDateString("en-GB")} {opened.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</p>
         </div>
         <Button type="button" variant="outline" size="sm" className="h-10" onClick={() => printShiftReport(report, store)}><Printer className="w-4 h-4 mr-1.5" /> {t("Print X report")}</Button>
       </div>
+      {report.warning && (
+        <div role="alert" className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-3 flex items-start gap-2">
+          <AlertTriangle className="w-5 h-5 text-warning-foreground shrink-0 mt-0.5" />
+          <div className="text-sm"><div className="font-bold">{t("This shift has been open for")} {days} {t(days === 1 ? "day" : "days")}</div><p className="text-xs text-muted-foreground">{t("It is probably an old shift that was never closed, so today's report starts from the wrong day. Close it with Close shift, then open a new shift for today.")}</p></div>
+        </div>
+      )}
       <div className="mt-3 grid grid-cols-2 gap-3">
         <div className="rounded-xl bg-muted/50 p-3"><div className="text-xs text-muted-foreground">{t("Net sales")}</div><div className="text-xl font-bold tabular-nums">{formatTZS(net)}</div><div className="text-xs text-muted-foreground">{count}</div></div>
         <div className="rounded-xl bg-muted/50 p-3"><div className="text-xs text-muted-foreground">{t("Cash expected in drawer")}</div><div className="text-xl font-bold tabular-nums">{formatTZS(report.expectedCash)}</div></div>
       </div>
+      <details className="mt-3 text-sm rounded-xl border bg-background px-3 py-2">
+        <summary className="cursor-pointer font-semibold">{t("X report or Z report? What is the difference?")}</summary>
+        <ul className="mt-2 space-y-1.5 text-xs text-muted-foreground list-disc pl-4">
+          <li><b className="text-foreground">{t("X report")}</b>: {t("a check you can print any time. The shift stays open and nothing is closed.")}</li>
+          <li><b className="text-foreground">{t("Z report")}</b>: {t("the final report of the shift. It prints when you close the shift. The manager counts the cash afterwards and the difference is added.")}</li>
+          <li>{t("To get the Z report, close the shift with the button Close shift & print Z report. A closed shift's Z report can be printed again from the shift list, marked COPY.")}</li>
+        </ul>
+      </details>
       <div className="mt-4"><Sections report={report} /></div>
     </section>
   );
@@ -160,79 +177,114 @@ const PRINT_KEY = "bp_print_z_report";
 const readPrintPref = () => { try { return localStorage.getItem(PRINT_KEY) !== "0"; } catch { return true; } };
 const savePrintPref = (on: boolean) => { try { localStorage.setItem(PRINT_KEY, on ? "1" : "0"); } catch { /* the choice just is not remembered */ } };
 
-/** One short form: count the cash, say who receives it, press one button. */
+/** Closing is one button. The cashier types no money and picks nobody: the manager counts the cash afterwards. */
 export function CloseShiftCard({ shift, onClosed, onToast, onLossNeeded }: { shift: Shift; onClosed: (closed: Shift, printed: boolean) => void; onToast: (m: string) => void; onLossNeeded: () => void }) {
   const { t } = useT();
-  const { profiles, currentUser, closeShift, isOnline, store } = useStore();
+  const { closeShift, isOnline, store } = useStore();
   const make = useShiftReport();
-  const live = make(shift);
-  const expectedCash = live.expectedCash, expectedMobile = live.expectedMobile;
-  const needsMobile = expectedMobile !== 0;
-  const [cash, setCash] = useState(0);
-  const [mobile, setMobile] = useState(0);
-  const [floatTouched, setFloatTouched] = useState(false);
-  const [floatValue, setFloatValue] = useState(0);
-  const [witness, setWitness] = useState("");
-  const [pin, setPin] = useState("");
   const [note, setNote] = useState("");
   const [print, setPrint] = useState(readPrintPref);
+  const [sure, setSure] = useState(false);
   const [closing, setClosing] = useState(false);
-  // The float goes back as it was at the start, as far as the counted cash allows. The rest goes to the safe.
-  const retained = Math.max(0, Math.min(cash, floatTouched ? floatValue : shift.opening_float));
-  const drop = cash - retained;
-  const mobileCounted = needsMobile ? mobile : 0;
-  const diff = cash - expectedCash;
-  const receivers = profiles.filter((p) => p.role === "staff" && !p.disabled && p.id !== currentUser?.id && p.staff_role !== "waiter" && p.staff_pin);
-  const need = !isOnline ? "You are offline — connect to the internet to close the shift." : !witness ? "Choose who is receiving the cash." : !pin ? "Enter the receiver's staff PIN." : !validHandover(cash, retained, drop, mobileCounted) ? "Check the amounts — they must be whole positive numbers." : "";
+  const need = !isOnline ? "You are offline — connect to the internet to close the shift." : "";
 
   const close = async () => {
-    if (unresolvedLosses(shift.stock_counts ?? []).length > 0) { onLossNeeded(); return; }
+    if (unresolvedLosses(shift.stock_counts ?? []).length > 0) { setSure(false); onLossNeeded(); return; }
     setClosing(true);
     try {
-      const closed = await closeShift({ counted_cash: cash, counted_mobile: mobileCounted, retained_float: retained, cash_drop: drop, witness_id: witness, witness_pin: pin, notes: note.trim() || undefined });
+      const closed = await closeShift({ notes: note.trim() || undefined });
       savePrintPref(print);
-      setPin(""); setNote("");
+      setNote(""); setSure(false);
       const printed = print ? printShiftReport(make(closed), store) : false;
       onClosed(closed, printed);
-    } catch (e) { onToast(e instanceof Error ? e.message : "Could not confirm handover"); }
+    } catch (e) { setSure(false); onToast(e instanceof Error ? e.message : "Could not close the shift"); }
     finally { setClosing(false); }
   };
 
   return (
     <aside className="bg-surface border rounded-2xl p-4 sm:p-5 h-fit">
       <h2 className="font-bold text-lg flex items-center gap-2"><Square className="w-5 h-5 text-primary" /> {t("Close shift")}</h2>
+      <p className="mt-2 text-sm text-muted-foreground">{t("Press the button when you finish. The Z report prints. Give the report and the cash in the drawer to your manager. You do not count or write any money: the manager counts it.")}</p>
       <div className="mt-4 space-y-3">
-        <label className="block">
-          <span className="text-xs text-muted-foreground">{t("Cash counted in drawer (TZS)")}</span>
-          <span className="block text-sm font-semibold">{t("System expects")}: {formatTZS(expectedCash)}</span>
-          <Input aria-label="Counted cash" type="number" inputMode="numeric" min={0} value={cash || ""} onChange={(e) => setCash(Math.max(0, Math.floor(Number(e.target.value) || 0)))} className="mt-1 h-12 text-lg" />
-        </label>
-        {cash > 0 && (
-          <p className={`text-sm font-semibold rounded-lg px-3 py-2 ${diff === 0 ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"}`}>
-            {diff === 0 ? t("Cash is correct") : diff < 0 ? `${t("Short")}: ${formatTZS(-diff)}` : `${t("Over")}: ${formatTZS(diff)}`}
-          </p>
-        )}
-        {needsMobile && (
-          <div className="block">
-            <label htmlFor="counted-mobile" className="text-xs text-muted-foreground">{t("Mobile money counted (TZS)")}</label>
-            <div className="flex items-center justify-between text-sm font-semibold"><span>{t("System expects")}: {formatTZS(expectedMobile)}</span><button type="button" className="text-xs font-semibold text-primary underline min-h-8 px-1" onClick={() => setMobile(Math.max(0, expectedMobile))}>{t("Same as system")}</button></div>
-            <Input id="counted-mobile" aria-label="Counted mobile money" type="number" inputMode="numeric" min={0} value={mobile || ""} onChange={(e) => setMobile(Math.max(0, Math.floor(Number(e.target.value) || 0)))} className="mt-1" />
+        <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Add a note")}</summary><textarea aria-label="Shift note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="mt-2 w-full px-3 py-2 rounded-lg border bg-background text-sm" placeholder={t("Tell the manager anything about this shift…")} /></details>
+        <label className="flex items-center gap-2 text-sm min-h-9"><input type="checkbox" className="w-4 h-4 accent-primary" checked={print} onChange={(e) => setPrint(e.target.checked)} /> {t("Print the Z report after closing")}</label>
+      </div>
+      {need && <p className="mt-3 text-xs text-warning-foreground bg-warning/15 rounded-lg px-3 py-2">{t(need)}</p>}
+      {sure && <p role="alert" className="mt-3 text-sm font-semibold text-destructive">{t("Close the shift now? You cannot open it again.")}</p>}
+      <Button onClick={() => (sure ? close() : setSure(true))} disabled={closing || !!need} variant="destructive" className="w-full mt-4 h-12">
+        <Square className="w-4 h-4 mr-2" /> {closing ? t("Closing…") : sure ? t("Yes, close the shift") : print ? t("Close shift & print Z report") : t("Close shift")}
+      </Button>
+      {sure && !closing && <Button type="button" variant="ghost" className="w-full mt-1 h-10" onClick={() => setSure(false)}>{t("No, go back")}</Button>}
+    </aside>
+  );
+}
+
+const countedClass = (n: number) => n === 0 ? "text-success" : "text-destructive";
+
+/** Manager side: the cash really in the drawer of a closed shift. The cashier never sees or types this. */
+export function ShiftsToCount() {
+  const { t } = useT();
+  const { shifts, currentUser, recordShiftCount, isOnline } = useStore();
+  const role = currentUser?.staff_role;
+  const isOwner = role === "owner";
+  const now = Date.now();
+  const rows = shifts
+    .filter((s) => s.cashier_id !== currentUser?.id && (needsCount(s) || (isOwner && !!s.verified_close && !!s.counted_at && now - s.counted_at < 7 * 86_400_000)))
+    .sort((a, b) => (b.closed_at ?? 0) - (a.closed_at ?? 0));
+  if (!currentUser || (role !== "owner" && role !== "supervisor") || rows.length === 0) return null;
+  const waiting = rows.filter(needsCount).length;
+  return (
+    <section className="mb-4 bg-surface border rounded-2xl p-4 sm:p-5">
+      <h2 className="font-bold text-lg">{t("Count the cash")}{waiting ? ` · ${waiting}` : ""}</h2>
+      <p className="text-xs text-muted-foreground">{t("Count the cash the cashier gave you and write it here. The system then shows the shortage or surplus for the owner. Count before you look at the report.")}</p>
+      <ul className="mt-3 space-y-2">{rows.map((s) => <CountRow key={s.id} shift={s} canRedo={isOwner} online={isOnline} save={recordShiftCount} />)}</ul>
+    </section>
+  );
+}
+
+function CountRow({ shift, canRedo, online, save }: { shift: Shift; canRedo: boolean; online: boolean; save: (id: string, counted: number, note?: string) => Promise<Shift> }) {
+  const { t } = useT();
+  const done = !!shift.counted_at;
+  const [open, setOpen] = useState(!done);
+  const [value, setValue] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const counted = Number(value);
+  const valid = value !== "" && Number.isSafeInteger(counted) && counted >= 0;
+  const submit = async () => {
+    setBusy(true); setErr("");
+    try { await save(shift.id, counted, note); setOpen(false); setValue(""); setNote(""); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Could not save the count"); }
+    finally { setBusy(false); }
+  };
+  const diff = shift.cash_variance ?? 0;
+  return (
+    <li className="rounded-xl border bg-background p-3 text-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0"><div className="font-semibold">{shift.cashier_name}</div><div className="text-xs text-muted-foreground">{t("Closed")} {shift.closed_at ? new Date(shift.closed_at).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</div></div>
+        {done && !open && (
+          <div className="text-right text-xs shrink-0">
+            <div>{t("Expected")} {formatTZS(shift.expected_cash ?? 0)} · {t("Counted")} {formatTZS(shift.counted_cash ?? 0)}</div>
+            <div className={`font-bold ${countedClass(diff)}`}>{diff === 0 ? t("Correct") : diff < 0 ? `${t("Shortage")}: ${formatTZS(-diff)}` : `${t("Surplus")}: ${formatTZS(diff)}`}</div>
+            <div className="text-muted-foreground">{t("Counted by")} {shift.counted_by_name}</div>
+            {canRedo && <button type="button" className="mt-1 text-primary underline min-h-8" onClick={() => setOpen(true)}>{t("Count again")}</button>}
           </div>
         )}
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block"><span className="text-xs text-muted-foreground">{t("Float left in drawer")}</span><Input aria-label="Float left in drawer" type="number" inputMode="numeric" min={0} value={cash ? retained : ""} onChange={(e) => { setFloatTouched(true); setFloatValue(Math.max(0, Math.floor(Number(e.target.value) || 0))); }} className="mt-1" /></label>
-          <div className="block"><span className="text-xs text-muted-foreground">{t("To manager / safe")}</span><div className="mt-1 h-9 flex items-center px-3 rounded-md border bg-muted/40 text-sm font-semibold tabular-nums">{cash ? formatTZS(drop) : "—"}</div></div>
-        </div>
-        <label className="block"><span className="text-xs text-muted-foreground">{t("Receiving cashier or manager")}</span><select aria-label="Handover witness" className="w-full min-h-12 rounded-lg border bg-background px-3 text-sm" value={witness} onChange={(e) => setWitness(e.target.value)}><option value="">{t("Select staff member")}</option>{receivers.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label>
-        <label className="block"><span className="text-xs text-muted-foreground">{t("Receiver’s staff PIN")}</span><Input aria-label="Receiver staff PIN" type="password" autoComplete="off" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} className="mt-1 h-11" /></label>
-        <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Add a note")}</summary><textarea aria-label="Shift note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="mt-2 w-full px-3 py-2 rounded-lg border bg-background text-sm" placeholder={t("Explain a difference if there is one…")} /></details>
-        <label className="flex items-center gap-2 text-sm min-h-9"><input type="checkbox" className="w-4 h-4 accent-primary" checked={print} onChange={(e) => setPrint(e.target.checked)} /> {t("Print the report after closing")}</label>
       </div>
-      {!closing && need && cash > 0 && <p className="mt-3 text-xs text-warning-foreground bg-warning/15 rounded-lg px-3 py-2">{t(need)}</p>}
-      <Button onClick={close} disabled={closing || !!need} variant="destructive" className="w-full mt-4 h-12">
-        <Square className="w-4 h-4 mr-2" /> {closing ? t("Confirming…") : print ? t("Close shift & print report") : t("Close shift")}
-      </Button>
-    </aside>
+      {open && (
+        <div className="mt-3 space-y-2">
+          <Input aria-label={`Cash counted for ${shift.cashier_name}`} type="number" inputMode="numeric" min={0} placeholder={t("Cash you counted (TZS)")} value={value} onChange={(e) => setValue(e.target.value.replace(/[^0-9]/g, ""))} className="h-12 text-lg" />
+          <Input aria-label="Count note" placeholder={t("Note (optional)")} value={note} onChange={(e) => setNote(e.target.value)} className="h-10" />
+          {err && <p role="alert" className="text-xs text-destructive">{t(err)}</p>}
+          {!online && <p className="text-xs text-warning-foreground">{t("Connect to the internet to save the count.")}</p>}
+          <div className="flex gap-2">
+            <Button onClick={submit} disabled={!valid || busy || !online} className="flex-1 h-11">{busy ? t("Saving…") : t("Save the count")}</Button>
+            {done && <Button type="button" variant="ghost" className="h-11" onClick={() => setOpen(false)}>{t("Cancel")}</Button>}
+          </div>
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -244,14 +296,14 @@ export function ShiftReportModal({ shift, onClose, alreadyPrinted = true }: { sh
   const [printed, setPrinted] = useState(alreadyPrinted);
   return (
     <Modal title={report.kind === "Z" ? t("Shift closed · Z report") : t("Shift report")} onClose={onClose} size="lg">
-      {report.kind === "Z" && !alreadyPrinted && <p className="mb-3 flex items-center gap-2 text-sm text-success font-semibold"><CheckCircle2 className="w-4 h-4" /> {t("Shift closed. Print the report and hand it over with the cash.")}</p>}
+      {report.kind === "Z" && !alreadyPrinted && <p className="mb-3 flex items-center gap-2 text-sm text-success font-semibold"><CheckCircle2 className="w-4 h-4" /> {t("Shift closed. Print the Z report and give it to your manager with the cash in the drawer.")}</p>}
       <p className="text-sm text-muted-foreground break-all">{shift.id}</p>
       <p className="mt-2 text-sm">{t("Cashier")}: {shift.cashier_name}{shift.witness_name ? <><br />{t("Receiver")}: {shift.witness_name}</> : null}</p>
       <div className="mt-4"><Sections report={report} /></div>
       {report.notes && <p className="mt-3 text-sm rounded-lg bg-muted/50 p-3">{report.notes}</p>}
       <div className="mt-4 flex gap-2">
         <Button variant="outline" onClick={onClose} className="flex-1 h-11">{t("Done")}</Button>
-        <Button onClick={() => { printShiftReport(report, store, printed); setPrinted(true); }} className="flex-1 h-11"><Printer className="w-4 h-4 mr-2" /> {printed ? t("Print again (COPY)") : t("Print report")}</Button>
+        <Button onClick={() => { printShiftReport(report, store, printed); setPrinted(true); }} className="flex-1 h-11"><Printer className="w-4 h-4 mr-2" /> {report.kind === "Z" ? (printed ? t("Print Z report again (COPY)") : t("Print Z report")) : printed ? t("Print again (COPY)") : t("Print report")}</Button>
       </div>
     </Modal>
   );

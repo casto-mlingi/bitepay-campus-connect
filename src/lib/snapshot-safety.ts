@@ -59,8 +59,8 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
       for (const row of value) {
         if (!row || typeof row !== "object" || typeof row.id !== "string") throw new Error("Invalid snapshot record");
         const existing = rows.get(row.id);
-        if (field === "shifts" && existing?.closed_at && existing?.witness_id) continue;
-        if (field === "shifts" && row.witness_id && !existing?.witness_id) throw new Error("Witnessed shift closing requires verified handover");
+        if (field === "shifts" && existing?.closed_at && (existing?.witness_id || existing?.verified_close)) continue;
+        if (field === "shifts" && (row.witness_id || row.verified_close) && !(existing?.witness_id || existing?.verified_close)) throw new Error("Closing a shift requires the verified server close");
         if (field === "stores" && storeIds.has(row.id) && existing && row.loyalty_percentage != null && row.loyalty_percentage !== existing.loyalty_percentage) {
           const actor = (previous.profiles as Record<string, unknown>[] | undefined)?.find((p) => p.id === userId);
           const memberships = actor?.memberships as { store_id: string; staff_role: string }[] | undefined;

@@ -12,7 +12,7 @@ import { validHandover } from "@/lib/shift-controls";
 import { isRetail } from "@/lib/business-rules";
 import { storeFeatures } from "@/lib/store-modules";
 import { stockCountEnabled, canAutofillCount, shiftMovedProductIds, autofillCountLines } from "@/lib/shift-stock";
-import { ShiftSoFar, ShiftPaymentsCard, CloseShiftCard, ShiftReportModal, OpenShiftsNotice, lossText } from "@/components/retail-shift";
+import { ShiftSoFar, ShiftPaymentsCard, CloseShiftCard, ShiftReportModal, OpenShiftsNotice, ShiftsToCount, lossText } from "@/components/retail-shift";
 import { KitchenDisposalSummary } from "@/components/kitchen-disposal-summary";
 import { disposalSummary } from "@/lib/pot-closure";
 import { useT } from "@/lib/i18n";
@@ -82,7 +82,7 @@ function ShiftPage() {
       <div className="mb-6 flex items-end justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-3xl font-bold flex items-center gap-2"><ClipboardCheck className="w-7 h-7 text-primary" /> Shift & Z-Report</h1>
-          <p className="text-muted-foreground">Cash counts & witnessed handovers</p>
+          <p className="text-muted-foreground">{retail ? "Close your shift. The manager counts the cash." : "Cash counts & witnessed handovers"}</p>
         </div>
         {activeShift ? (
           <span className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 bg-emerald-100 px-3 py-1.5 rounded-full">
@@ -96,6 +96,7 @@ function ShiftPage() {
       </div>
 
       <OpenShiftsNotice />
+      {retail && <ShiftsToCount />}
 
       {!activeShift ? (
         <div className="bg-surface border rounded-2xl p-6 max-w-lg">
@@ -269,8 +270,10 @@ function PastShifts({ onSelect }: { onSelect: (shift: Shift) => void }) {
             </div>
             <div className="text-right text-xs">
               <Button variant="ghost" size="sm" onClick={() => onSelect(s)} aria-label={`View report ${s.id}`}><Printer className="w-4 h-4" /> Report</Button>
-              <div>Cash Δ <span className={Math.abs(s.cash_variance ?? 0) === 0 ? "text-success" : "text-destructive"}>{formatTZS(s.cash_variance ?? 0)}</span></div>
-              <div>Mob Δ <span className={Math.abs(s.mobile_variance ?? 0) === 0 ? "text-success" : "text-destructive"}>{formatTZS(s.mobile_variance ?? 0)}</span></div>
+              {s.verified_close && !s.counted_at
+                ? <div className="text-muted-foreground">Cash not counted yet</div>
+                : <div>Cash Δ <span className={Math.abs(s.cash_variance ?? 0) === 0 ? "text-success" : "text-destructive"}>{formatTZS(s.cash_variance ?? 0)}</span></div>}
+              {(s.mobile_variance ?? 0) !== 0 && <div>Mob Δ <span className="text-destructive">{formatTZS(s.mobile_variance ?? 0)}</span></div>}
             </div>
           </li>
         ))}

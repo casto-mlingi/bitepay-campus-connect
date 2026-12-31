@@ -19,7 +19,7 @@ import { liveWallet, canonicalWallet, loyaltyReward } from "./wallet-balances";
 import { shiftEvidence, ownOpenShifts as ownOpenShiftsOf, pickActiveShift, type FundTransfer } from "./shift-controls";
 import { nextReceiptSeq } from "./receipt-seq";
 import { currentDeviceLabel } from "./device-label";
-import { confirmHandover } from "./shift.functions";
+import { confirmHandover, confirmShiftCount } from "./shift.functions";
 import type { LossDisposition, LossBasis, LossCharge, StaffDebtPayment } from "./staff-debts";
 export type { StaffDebtPayment } from "./staff-debts";
 import { safeBalance, validMovement, type SafeMovement } from "./safe-custody";
@@ -746,6 +746,15 @@ export type Shift = {
   counted_mobile?: number;
   cash_variance?: number;
   mobile_variance?: number;
+  /** Closed by the simple close (no counting, no receiver). The server froze the figures; only a manager's count is added later. */
+  verified_close?: boolean;
+  /** The manager's count of the drawer cash, made after the cashier closed. counted_cash and cash_variance then hold it. */
+  counted_at?: number;
+  counted_by_id?: string;
+  counted_by_name?: string;
+  count_note?: string;
+  /** Earlier counts, kept when the owner counts again. */
+  count_history?: { counted_cash: number; by_name: string; at: number }[];
   notes?: string;
   stock_counts?: ShiftStockLine[];
   stock_counted_at?: number;
@@ -1030,7 +1039,10 @@ type Ctx = {
   moveToBills: (grnIds: string[]) => Ok | Fail;
   paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: PaymentMethod }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string }) => Ok | Fail;
-  closeShift: (input: { counted_cash: number; counted_mobile: number; retained_float: number; cash_drop: number; witness_id: string; witness_pin: string; notes?: string }) => Promise<Shift>;
+  /** Retail: just `notes`. The older drawer-count form (restaurants, hotels) still sends its counts and a witness. */
+  closeShift: (input: { counted_cash?: number; counted_mobile?: number; retained_float?: number; cash_drop?: number; witness_id?: string; witness_pin?: string; notes?: string }) => Promise<Shift>;
+  /** A manager (or the owner) records the cash really in the drawer after the cashier closed. Never the cashier of that shift. */
+  recordShiftCount: (shiftId: string, countedCash: number, note?: string) => Promise<Shift>;
   enqueueSale: (payload: Omit<PendingSale, "id" | "queued_at" | "store_id">) => void;
 
   customDishRequests: CustomDishRequest[];
@@ -3886,13 +3898,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     async closeShift(input) {
       if (!activeShift || !currentUser || activeShift.cashier_id !== currentUser.id) throw new Error("Only the shift cashier can submit the count");
-      if (!isOnline) throw new Error("Connect to confirm witnessed handover");
+      if (!isOnline) throw new Error("Connect to the internet to close the shift");
       await sync.pushNow();
       const evidence = shiftEvidence(activeShift.id, [...orders, ...transactions, ...purchases, ...expenses, ...vendorPayments, ...fundTransfers, ...riderHandovers, ...settlementCash(returnRecords)]);
       const closed = await confirmHandover({ data: { ...input, shift_id: activeShift.id, evidence } });
       setShifts((prev) => prev.map((s) => s.id === closed.id ? closed : s));
       setActiveShiftId(null);
       return closed;
+    },
+    async recordShiftCount(shiftId, countedCash, note) {
+      if (!currentUser || currentUser.role !== "staff") throw new Error("Sign in as staff to count the cash");
+      if (!isOnline) throw new Error("Connect to the internet to save the count");
+      const saved = await confirmShiftCount({ data: { shift_id: shiftId, counted_cash: countedCash, note: note?.trim() || undefined } });
+      setShifts((prev) => prev.map((s) => s.id === saved.id ? saved : s));
+      return saved;
     },
     enqueueSale(payload) {
       if (!can("pos.sell") || (payload.kind === "wallet" && !can("pos.wallet"))) return;

@@ -13,3 +13,11 @@ it("10,000 debt minus 4,000 settled leaves 6,000; open shifts don't count", () =
   const pay = { id: "p", store_id: "st", staff_id: "b", amount: 4000, method: "cash" as const, created_at: 2 };
   assert.equal(staffDebtBalances(shifts, [pay, pay]).get("b")?.balance, 6000);
 });
+
+it("a cash shortage on a shift the cashier counted is charged to the cashier; one found by a manager's count is only recorded", () => {
+  const closed_at = Date.parse("2026-12-30T12:00:00Z");
+  const old = staffDebtBalances([{ id: "s1", store_id: "st", cashier_id: "k", closed_at, cash_variance: -3000 }], []);
+  assert.equal(old.get("k")?.balance, 3000);
+  const counted = staffDebtBalances([{ id: "s2", store_id: "st", cashier_id: "k", closed_at, cash_variance: -3000, counted_by_id: "m" }], []);
+  assert.equal(counted.get("k"), undefined, "nothing charged by itself");
+});

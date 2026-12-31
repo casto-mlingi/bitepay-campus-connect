@@ -47,6 +47,11 @@ describe("customer data preservation", () => {
     const before = { shifts: [{ id: "s", store_id: "a", closed_at: 100, witness_id: "w", counted_cash: 50000 }] };
     assert.deepEqual(scopedSnapshotUpdate(before, { shifts: [{ ...before.shifts[0], counted_cash: 60000 }] }, "p", new Set(["a"])), before);
   });
+  it("a shift closed by the server (no witness) is frozen too, and a client cannot invent that close", () => {
+    const before = { shifts: [{ id: "s", store_id: "a", closed_at: 100, verified_close: true, expected_cash: 50000 }, { id: "open", store_id: "a", opened_at: 1 }] };
+    assert.deepEqual(scopedSnapshotUpdate(before, { shifts: [{ ...before.shifts[0], expected_cash: 1, counted_cash: 1 }] }, "p", new Set(["a"])), before);
+    assert.throws(() => scopedSnapshotUpdate(before, { shifts: [{ id: "open", store_id: "a", opened_at: 1, closed_at: 5, verified_close: true }] }, "p", new Set(["a"])));
+  });
   it("only the owner or manager can upload a customer debt limit", () => {
     const base = { stores: [{ id: "a", customer_debt_limit: 0 }], profiles: [{ id: "p", role: "staff", staff_role: "cashier", store_id: "a" }] };
     const incoming = { stores: [{ id: "a", customer_debt_limit: 20000 }] };

@@ -329,8 +329,8 @@ export function SalesDashboard({ onOpenCollections }: { onOpenCollections?: () =
                       </div>
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
-                          {!r.open && <span className={varTone(r.cashVariance) === "bad" ? "font-semibold text-destructive" : varTone(r.cashVariance) === "good" ? "text-success" : ""}>{t("Cash")}: {varText(r.cashVariance, t)}</span>}
-                          {!r.open && <span className={varTone(r.mobileVariance) === "bad" ? "font-semibold text-destructive" : varTone(r.mobileVariance) === "good" ? "text-success" : ""}>{t("Mobile money")}: {varText(r.mobileVariance, t)}</span>}
+                          {!r.open && <span className={varTone(r.cashVariance) === "bad" ? "font-semibold text-destructive" : varTone(r.cashVariance) === "good" ? "text-success" : ""}>{t("Cash")}: {r.notCounted ? t("Not counted") : varText(r.cashVariance, t)}</span>}
+                          {!r.open && r.mobileVariance !== undefined && <span className={varTone(r.mobileVariance) === "bad" ? "font-semibold text-destructive" : varTone(r.mobileVariance) === "good" ? "text-success" : ""}>{t("Mobile money")}: {varText(r.mobileVariance, t)}</span>}
                         </div>
                         <Button type="button" size="sm" variant="outline" className="h-9 shrink-0 px-2.5" onClick={() => setReport(r.id)}><FileText className="mr-1 h-3.5 w-3.5" />{r.open ? t("X report") : t("Z report")}</Button>
                       </div>
@@ -356,7 +356,7 @@ export function SalesDashboard({ onOpenCollections }: { onOpenCollections?: () =
                           <div className="text-muted-foreground">{r.open ? <span className={r.hoursOpen && r.hoursOpen > 14 ? "font-semibold text-destructive" : "font-semibold text-warning-foreground"}>{t("Open")} · {r.hoursOpen}h</span> : r.opened_on ?? ""}</div>
                         </td>
                         <td className="whitespace-nowrap py-2 pr-3 text-right font-mono text-xs">{formatTZS(r.sales)}<div className="font-sans text-muted-foreground">{r.receipts} {r.receipts === 1 ? t("receipt") : t("receipts")}</div></td>
-                        <td className={`py-2 pr-3 text-right font-mono text-xs ${varTone(r.cashVariance) === "bad" ? "font-semibold text-destructive" : varTone(r.cashVariance) === "good" ? "text-success" : ""}`}>{varText(r.cashVariance, t)}</td>
+                        <td className={`py-2 pr-3 text-right font-mono text-xs ${varTone(r.cashVariance) === "bad" ? "font-semibold text-destructive" : varTone(r.cashVariance) === "good" ? "text-success" : ""}`}>{r.notCounted ? t("Not counted") : varText(r.cashVariance, t)}</td>
                         <td className={`py-2 pr-3 text-right font-mono text-xs ${varTone(r.mobileVariance) === "bad" ? "font-semibold text-destructive" : varTone(r.mobileVariance) === "good" ? "text-success" : ""}`}>{varText(r.mobileVariance, t)}</td>
                         <td className="py-2 text-right"><Button type="button" size="sm" variant="outline" className="h-8 px-2" onClick={() => setReport(r.id)}><FileText className="mr-1 h-3.5 w-3.5" />{r.open ? t("X report") : t("Z report")}</Button></td>
                       </tr>
