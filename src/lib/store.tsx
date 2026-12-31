@@ -413,6 +413,7 @@ export type Product = {
   image?: string; // data URL or asset URL for a dish photo
   updated_at?: number;
   label_price?: number; // price on the printed shelf label
+  label_printed_at?: number; // when that label was last printed
   margin_exception?: MarginException;
   price_log?: { old: number; price: number; by: string; at: number }[];
   archived_at?: number; // hidden from POS/menu; kept so past sales still resolve
@@ -4105,7 +4106,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     markLabelled(productIds) {
       if (!can("grn.receive")) return;
       const ids = new Set(productIds);
-      setProducts((prev) => prev.map((p) => (ids.has(p.id) ? { ...p, label_price: p.price, updated_at: Date.now() } : p)));
+      { const now = Date.now(); setProducts((prev) => prev.map((p) => (ids.has(p.id) ? { ...p, label_price: p.price, label_printed_at: now, updated_at: now } : p))); }
     },
     adjustStock(lines, reason) {
       if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can adjust stock" };

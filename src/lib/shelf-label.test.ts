@@ -1,7 +1,7 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
 import { code128 } from "./code128";
-import { labelHtml, nextBarcodes } from "./shelf-label";
+import { labelHtml, nextBarcodes, labelStatus, labelList } from "./shelf-label";
 
 it("numbers missing barcodes without reusing any", () => {
   assert.deepEqual(nextBarcodes(["000001591", "6001234567890"], 2), ["000001592", "000001593"]);
@@ -48,4 +48,33 @@ it("prints one page per copy and no script", () => {
 it("barcode stickers carry no price and no shop header", () => {
   const html = one("A", 6500, "S", "sticker");
   assert.match(html, /\.head,\.pr\{display:none\}/);
+});
+
+const prod = (id: string, price: number, label_price?: number, label_printed_at?: number, barcode = "1") => ({ id, price, label_price, label_printed_at, barcode });
+it("knows if a label was never printed, is current, or shows an old price", () => {
+  assert.equal(labelStatus(prod("a", 100)), "none");
+  assert.equal(labelStatus(prod("a", 100, 100)), "printed");
+  assert.equal(labelStatus(prod("a", 120, 100)), "outdated");
+});
+it("keeps a product in its list after its label is printed, and always lists printed labels, newest first", () => {
+  const list = [prod("new", 100), prod("old", 120, 100), prod("done1", 50, 50, 1000), prod("done2", 70, 70, 2000), prod("nobar", 10, undefined, undefined, "")];
+  assert.deepEqual(labelList(list, "pending").map((p) => p.id), ["new", "old", "nobar"]);
+  // "new" was just printed: it is now current, yet stays where it was for this visit
+  const after = list.map((p) => (p.id === "new" ? { ...p, label_price: 100, label_printed_at: 3000 } : p));
+  assert.deepEqual(labelList(after, "pending").map((p) => p.id), ["old", "nobar"]);
+  assert.deepEqual(labelList(after, "pending", new Set(["new"])).map((p) => p.id), ["new", "old", "nobar"]);
+  assert.deepEqual(labelList(after, "printed").map((p) => p.id), ["new", "done2", "done1"]);
+  assert.deepEqual(labelList(after, "missing").map((p) => p.id), ["nobar"]);
+  assert.equal(labelList(after, "all").length, 5);
+});
+it("a product printed in the last day stays on the to-do list, an older one leaves it", () => {
+  const now = 10 * 86_400_000;
+  const list = [prod("fresh", 50, 50, now - 3_600_000), prod("old", 60, 60, now - 2 * 86_400_000), prod("legacy", 70, 70)];
+  assert.deepEqual(labelList(list, "pending", new Set(), now).map((p) => p.id), ["fresh"]);
+  assert.deepEqual(labelList(list, "printed", new Set(), now).map((p) => p.id), ["fresh", "old", "legacy"]);
+});
+it("a price change after printing puts the product back on the to-do list", () => {
+  const changed = { ...prod("a", 150, 100, 1000) };
+  assert.deepEqual(labelList([changed], "printed"), []);
+  assert.deepEqual(labelList([changed], "pending").map((p) => p.id), ["a"]);
 });

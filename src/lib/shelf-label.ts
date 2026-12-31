@@ -61,3 +61,23 @@ export function labelHtml(items: LabelItem[], size: LabelSize, shop: string, log
 .price{font-size:min(24vh,18vw);line-height:1;font-weight:900;white-space:nowrap}.price small{font-size:55%}svg{flex:1;min-height:0;max-height:35vh;width:100%;margin:auto 0}.code{font-size:calc(var(--u) * .08);letter-spacing:.3mm}${STYLES[template]}
 </style>${items.map((i) => label(i).repeat(i.copies)).join("")}`;
 }
+
+/** Where a product's shelf label stands: never printed, printed at the current price, or printed at an old price. */
+export type LabelStatus = "none" | "printed" | "outdated";
+type Labelled = { price: number; label_price?: number; label_printed_at?: number };
+export const labelStatus = (p: Labelled): LabelStatus => (p.label_price == null ? "none" : p.label_price === p.price ? "printed" : "outdated");
+
+export type LabelFilter = "pending" | "printed" | "missing" | "all";
+/** How long a printed product stays on the "Need a new label" list, marked as printed. */
+export const KEEP_PRINTED_MS = 24 * 60 * 60 * 1000;
+/**
+ * The products one filter shows. A product whose label was printed stays on the "Need a new label" list, marked as
+ * printed, for a day (and for the rest of this visit), so it does not vanish the moment the label comes out. Every
+ * printed product can always be found under "Printed labels", newest first.
+ */
+export function labelList<T extends Labelled & { id: string; barcode?: string }>(products: readonly T[], filter: LabelFilter, stay: ReadonlySet<string> = new Set(), now = Date.now()): T[] {
+  if (filter === "all") return [...products];
+  if (filter === "missing") return products.filter((p) => !p.barcode);
+  if (filter === "printed") return products.filter((p) => labelStatus(p) === "printed").sort((a, b) => (b.label_printed_at ?? 0) - (a.label_printed_at ?? 0));
+  return products.filter((p) => labelStatus(p) !== "printed" || stay.has(p.id) || (p.label_printed_at != null && now - p.label_printed_at < KEEP_PRINTED_MS));
+}
