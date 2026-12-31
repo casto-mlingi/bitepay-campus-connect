@@ -133,6 +133,21 @@ describe("losses and books", () => {
     assert.deepEqual(report.waiting, { lines: 0, value: 0 });
   });
 
+  it("supplier money can come back into any account: M-Pesa counts as bank for the books but keeps its own name", () => {
+    const milk = write(0, { restock_qty: 0, supplier_qty: 3, writeoff_qty: 0, supplier: "Azam Dairy", expected_credit: 4500 }, T0 + 1000);
+    const m = buildSettlement(milk, { outcome: "credited", amount: 3000, method: "bank", account: "mpesa" }, by, T0 + 2000);
+    assert.ok(m.ok);
+    assert.equal(m.record.method, "bank");
+    assert.equal(m.record.account, "mpesa");
+    const c = buildSettlement(milk, { outcome: "credited", amount: 3000, method: "cash" }, by, T0 + 2000);
+    assert.ok(c.ok);
+    assert.equal(c.record.method, "cash");
+    assert.equal(c.record.account, "cash");
+    const none = buildSettlement(milk, { outcome: "refused", amount: 0, method: "bank", account: "airtel" }, by, T0 + 2000);
+    assert.ok(none.ok);
+    assert.equal(none.record.account, undefined, "no money, no account");
+  });
+
   it("the ledger stays balanced and Expenses carry exactly the net loss", () => {
     const milk = write(0, { restock_qty: 0, supplier_qty: 3, writeoff_qty: 0, supplier: "Azam Dairy" }, T0 + 1000);
     const s = buildSettlement(milk, { outcome: "credited", amount: 3000, method: "cash" }, by, T0 + 2000);

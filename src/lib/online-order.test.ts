@@ -76,7 +76,9 @@ test("guest Lipa order waits for payment; a confirmed SMS settles it once and re
   assert.ok(once.changed);
   const paid = (once.snapshot.orders as { id: string; payment_status: string }[]).find((o) => o.id === r.order.id)!;
   assert.equal(paid.payment_status, "paid");
-  assert.deepEqual((once.snapshot.treasuries as Record<string, { bank: number }>).s1.bank, 5100);
+  const t = (once.snapshot.treasuries as Record<string, { bank: number; mobile?: Record<string, number> }>).s1;
+  assert.equal(t.mobile?.mobile_other, 5000, "Lipa Namba money lands in Other mobile money");
+  assert.equal(t.bank, 100, "the bank account is left alone");
   const twice = settleLipaPayment(once.snapshot, r.order.id, { amount: 5000, reference: "QK12AB" });
   assert.equal(twice.changed, false, "never credited twice");
 });

@@ -7,6 +7,7 @@
  */
 import { deliveryQuote, podReason, validPoint, normalizeTzPhone, type GeoPoint, type OnlinePayment } from "./delivery";
 import { storeFeatures } from "./store-modules";
+import { accountForReceipt, applyDelta, type Treasury } from "./accounts";
 import { isRetail, newOrderId, type BusinessType } from "./business-rules";
 import { activeLipaNumbers } from "./lipa-numbers";
 import { restockedMap, type ReturnRecord } from "./return-cases";
@@ -187,9 +188,9 @@ export function settleLipaPayment(snapshot: Snapshot, orderId: string, paid: { a
     payment_status: paidTotal >= Number(order.total_amount) ? "paid" : "unpaid",
     lipa_paid_at: now, updated_at: now,
   };
-  const treasuries = { ...((snapshot.treasuries as Record<string, { cash: number; bank: number }>) ?? {}) };
-  const cur = treasuries[order.store_id] ?? { cash: 0, bank: 0 };
-  treasuries[order.store_id] = { ...cur, bank: (cur.bank ?? 0) + amount };
+  // Lipa Namba money arrives on a mobile network the SMS does not name here, so it goes to "Other mobile money".
+  const treasuries = { ...((snapshot.treasuries as Record<string, Treasury>) ?? {}) };
+  treasuries[order.store_id] = applyDelta(treasuries[order.store_id], "mobile_other", amount);
   const notes = order.customer_id !== "guest" ? [{ id: `n-paid-${orderId}`, store_id: order.store_id, user_id: order.customer_id, kind: "order", title: "Payment received ✅", body: `${order.receipt_no}: ${amount.toLocaleString()} TZS received. We are preparing your order.`, created_at: now, read: false }] : [];
   return {
     changed: true,
@@ -338,9 +339,8 @@ export function creditMobileTopup(snapshot: Snapshot, p: { order_id: string; sto
   if (!store || !customer || !Number.isSafeInteger(amount) || amount <= 0) return { snapshot, credited: false };
   const w = walletOf(snapshot, customer, store);
   const tx = { id, store_id: p.store_id, customer_id: p.customer_id, type: "topup", amount, balance_before: w.balance, description: `Mobile money top-up (${p.network})`, tender: "mobile", reference: p.order_id, created_at: now };
-  const treasuries = { ...((snapshot.treasuries as Record<string, { cash: number; bank: number }>) ?? {}) };
-  const cur = treasuries[p.store_id] ?? { cash: 0, bank: 0 };
-  treasuries[p.store_id] = { ...cur, bank: (cur.bank ?? 0) + amount };
+  const treasuries = { ...((snapshot.treasuries as Record<string, Treasury>) ?? {}) };
+  treasuries[p.store_id] = applyDelta(treasuries[p.store_id], accountForReceipt("mobile", p.network), amount);
   return {
     credited: true,
     snapshot: {

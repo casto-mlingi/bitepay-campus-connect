@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { useStore, formatTZS } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AccountSelect } from "@/components/account-select";
+import { methodOf, type AccountId } from "@/lib/accounts";
 import { ClipboardCheck, PackageCheck, Truck, Trash2 } from "lucide-react";
 import { LOSS_REASONS, caseStatus, decisionByCase, openCases, purchaseSources, returnsReport, settlementByCase, type PurchaseSource, type ReturnCase, type ReturnDecision } from "@/lib/return-cases";
 import { ReturnStatusChip } from "@/components/return-status";
@@ -177,10 +179,10 @@ function ClaimCard({ d, canSettle }: { d: ReturnDecision; canSettle: boolean }) 
   const [open, setOpen] = useState(false);
   const [outcome, setOutcome] = useState<"credited" | "refused">("credited");
   const [amount, setAmount] = useState(d.expected_credit != null ? String(d.expected_credit) : "");
-  const [method, setMethod] = useState<"cash" | "bank">("bank");
+  const [account, setAccount] = useState<AccountId>("bank");
   const [err, setErr] = useState("");
   const save = () => {
-    const res = settleReturn(d.case_id, { outcome, amount: num(amount), method });
+    const res = settleReturn(d.case_id, { outcome, amount: num(amount), method: methodOf(account), account });
     if (!res.ok) setErr(res.reason);
   };
   return (
@@ -201,7 +203,7 @@ function ClaimCard({ d, canSettle }: { d: ReturnDecision; canSettle: boolean }) 
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{t("Amount (TZS)")}</span><Input type="number" inputMode="numeric" min={0} value={amount} onChange={(e) => { setAmount(e.target.value); setErr(""); }} /></label>
               <label className="space-y-1 text-sm"><span className="text-xs text-muted-foreground">{t("Received in")}</span>
-                <select aria-label={t("Received in")} className="w-full h-10 border rounded-md bg-background px-2" value={method} onChange={(e) => setMethod(e.target.value as "cash" | "bank")}><option value="bank">{t("Bank or mobile money")}</option><option value="cash">{t("Cash in the drawer")}</option></select>
+                <AccountSelect value={account} onChange={setAccount} label={t("Received in")} className="w-full" />
               </label>
             </div>
           )}

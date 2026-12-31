@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { bankAndMobile } from "@/lib/accounts";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
   ShieldCheck, ArrowLeft, LogOut, Store as StoreIcon, Users, Wallet, TrendingUp, Ticket as TicketIcon,
@@ -652,8 +653,8 @@ function StoresSection({ stores, allProfiles, adminData, selectedId, onSelect, o
       customers: profiles.filter((p) => p.role === "customer").length,
       staff: profiles.filter((p) => p.role === "staff" && !p.disabled).length,
       revenue: orders.reduce((s, o) => s + o.total_amount, 0),
-      liquidity: t.cash + t.bank,
-      cash: t.cash, bank: t.bank,
+      liquidity: t.cash + bankAndMobile(t),
+      cash: t.cash, bank: bankAndMobile(t),
     };
   }, [store, allProfiles, adminData]);
 

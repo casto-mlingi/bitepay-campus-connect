@@ -1,3 +1,4 @@
+import { isAccountId, methodOf, type AccountId } from "./accounts";
 import type { Order } from "./store";
 
 /**
@@ -79,6 +80,8 @@ export type ReturnSettlement = {
   /** Money the supplier gave back. 0 when refused. */
   amount: number;
   method: "cash" | "bank";
+  /** The exact account that received the money (a mobile network is "bank" in `method`). */
+  account?: AccountId;
   /** Shift whose drawer took the cash (cash credits only), so the shift count stays right. */
   shift_id?: string;
   date: number;
@@ -190,17 +193,19 @@ export function buildDecision(c: ReturnCase, input: DecisionInput, by: { id: str
   };
 }
 
-export type SettlementInput = { outcome: "credited" | "refused"; amount: number; method: "cash" | "bank"; note?: string; shift_id?: string };
+export type SettlementInput = { outcome: "credited" | "refused"; amount: number; method: "cash" | "bank"; account?: AccountId; note?: string; shift_id?: string };
 
 export function buildSettlement(d: ReturnDecision, input: SettlementInput, by: { id: string; name: string }, now: number): { ok: true; record: ReturnSettlement } | { ok: false; reason: string } {
   if (!(d.supplier_qty > 0) || !d.supplier) return { ok: false, reason: "Nothing was sent to a supplier" };
   const amount = input.outcome === "refused" ? 0 : Math.round(input.amount);
   if (input.outcome === "credited" && !(amount > 0)) return { ok: false, reason: "Enter the money the supplier gave back" };
+  const account: AccountId = input.account && isAccountId(input.account) ? input.account : input.method;
+  const method = methodOf(account);
   return {
     ok: true,
     record: {
       kind: "settlement", id: `rs:${d.case_id}`, store_id: d.store_id, case_id: d.case_id, supplier: d.supplier, outcome: input.outcome,
-      amount, method: input.method, shift_id: amount > 0 && input.method === "cash" ? input.shift_id : undefined,
+      amount, method, ...(amount > 0 ? { account } : {}), shift_id: amount > 0 && method === "cash" ? input.shift_id : undefined,
       date: now, note: input.note?.trim() || undefined, by_id: by.id, by_name: by.name, created_at: now,
     },
   };
