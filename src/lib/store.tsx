@@ -11,6 +11,7 @@ import { nextBarcodes } from "./shelf-label";
 import { STAFF_CREDIT_LIMIT } from "./staff-debts";
 import { staffDebtBalances } from "./staff-debts";
 import { buildReturn, reasonSummary, type ReturnLine } from "./returns";
+import { previewClear, type ClearScope, type LossClear } from "./loss-clear";
 import { storeFeatures } from "./store-modules";
 import { createMemo, type BranchData } from "./store-finance";
 import { saleTax, orderTaxFields, validTaxCode, type TaxCode, type TaxSettings } from "./vat";
@@ -910,6 +911,12 @@ type Ctx = {
   applyItemImport: (input: ItemImportInput) => Ok<ItemImportDone> | Fail;
   /** Takes an import back. Stock goes back by what the import changed (sales since are kept); a field is restored only if nobody has changed it since. Owner only. */
   undoItemImport: (id: string) => Ok<ItemImportUndone> | Fail;
+  /** Stock-adjustment losses the owner cleared, newest first, for the current store. Only the owner sees them. */
+  lossClears: LossClear[];
+  /** Owner only, with the owner's PIN: stops the money value of stock-count rows (or all stock shortage and wastage rows) up to a date from counting as loss or gain. The stock itself is untouched. */
+  clearLosses: (opts: { scope: ClearScope; to: number; note?: string }, pin: string) => Ok<{ id: string; count: number; net: number }> | Fail;
+  /** Owner only: the cleared rows count again. */
+  undoLossClear: (id: string) => Ok | Fail;
   /** A supervisor or the owner sets the real balance of one account. It is logged with the reason; the owner is told when a supervisor does it. */
   setAccountBalance: (account: AccountId, amount: number, reason: string) => Ok | Fail;
   /** Moves money between two accounts (cash, bank, M-Pesa and so on). */
@@ -1361,6 +1368,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [fundTransfers, setFundTransfers] = useState<FundTransfer[]>([]);
   const [balanceAdjustments, setBalanceAdjustments] = useState<BalanceAdjustment[]>([]);
   const [itemImports, setItemImports] = useState<ItemImport[]>([]);
+  const [lossClears, setLossClears] = useState<LossClear[]>([]);
   const [riderHandovers, setRiderHandovers] = useState<RiderHandover[]>([]);
   const [vendorPayments, setVendorPayments] = useState<VendorPayment[]>([]);
   const [staffDebtPayments, setStaffDebtPayments] = useState<StaffDebtPayment[]>([]);
@@ -1465,13 +1473,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
       purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
       smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, lossClears, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
       adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq,
     }),
     [profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
      purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
      smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, lossClears, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
      adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq],
   );
   type Snapshot = typeof snapshot;
@@ -1523,6 +1531,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (s.fundTransfers) setFundTransfers(s.fundTransfers);
     if (s.balanceAdjustments) setBalanceAdjustments(s.balanceAdjustments);
     if (s.itemImports) setItemImports(s.itemImports);
+    if (s.lossClears) setLossClears(s.lossClears);
     if (s.commissionPayouts) setCommissionPayouts(s.commissionPayouts);
     if (s.stores) setStores(s.stores);
     if (s.tickets) setTickets(s.tickets);
@@ -2115,6 +2124,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       shifts: branchMemo(k("shifts"), [shifts], () => shifts.filter((x) => x.store_id === storeId)),
       staffDebtPayments: branchMemo(k("debtpay"), [staffDebtPayments], () => staffDebtPayments.filter((x) => x.store_id === storeId)),
       returnRecords: branchMemo(k("retrec"), [returnRecords], () => returnRecords.filter((x) => x.store_id === storeId)),
+      lossClears: branchMemo(k("lossclr"), [lossClears], () => lossClears.filter((x) => x.store_id === storeId)),
       cash: treasury.cash, bank: bankAndMobile(treasury),
       customers: branchMemo(k("customers"), [profiles, transactions, stores], () => profiles
         .filter((p) => p.role === "customer" && (siblings.has(p.store_id ?? "") || p.store_id === orgId))
@@ -2129,7 +2139,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Same object while nothing in it changed, so results cached on it stay valid.
     return branchMemo(k("obj"), Object.values(out), () => out);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, staffDebtPayments, returnRecords, profiles, openBills, payLaterRequests, riderHandovers]);
+  }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, staffDebtPayments, returnRecords, lossClears, profiles, openBills, payLaterRequests, riderHandovers]);
 
   /** Wastage lines saved together as one numbered sheet. Reads the same state the memoised actions below depend on. */
   const recordWaste = (lines: { productId: string; qty: number; reason: string }[]): Ok<{ id: string; no: number }> | Fail => {
@@ -3637,6 +3647,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     fundTransfers: fundTransfers.filter((t) => t.store_id === currentStoreId),
     accounts: accountRows(treasury),
     balanceAdjustments: currentStoreId ? balanceAdjustments.filter((a) => a.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
+    lossClears: currentStoreId && hasStaffRole("owner") ? lossClears.filter((c) => c.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
     itemImports: currentStoreId && hasStaffRole("owner") ? itemImports.filter((i) => i.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
     setAccountBalance(account, amount, reason) {
       if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can set a balance" };
@@ -4297,6 +4308,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       setItemImports((prev) => prev.map((i) => (i.id === id ? { ...i, undone_at: now, undone_by: currentUser.full_name, updated_at: now } : i)));
       return { ok: true, value: { restored, skipped, archived, kept } };
+    },
+    clearLosses({ scope, to, note }, pin) {
+      if (!currentStoreId || !currentUser || !hasStaffRole("owner")) return { ok: false, reason: "Only the owner can clear losses" };
+      if (!currentUser.staff_pin || !secretMatches(currentUser.staff_pin, pin, currentUser.id, "staff_pin")) return { ok: false, reason: "Wrong owner PIN" };
+      if (scope !== "stocktake" && scope !== "all") return { ok: false, reason: "Choose what to clear" };
+      if (!Number.isFinite(to)) return { ok: false, reason: "Choose the date" };
+      const storeId = currentStoreId, now = Date.now();
+      // Worked out again here from the shared records, so what is cleared never depends on a figure the screen sent.
+      const p = previewClear(purchases.filter((x) => x.store_id === storeId), lossClears, { storeId, scope, to: Math.min(to, now) });
+      if (!p.count) return { ok: false, reason: "Nothing to clear" };
+      const rec: LossClear = {
+        id: crypto.randomUUID(), store_id: storeId, created_at: now, updated_at: now, by_id: currentUser.id, by_name: currentUser.full_name,
+        ...(note?.trim() ? { note: note.trim() } : {}), scope, to: Math.min(to, now), ids: p.ids, count: p.count, found: p.found, lost: p.lost, net: p.net,
+      };
+      setLossClears((prev) => [rec, ...prev]);
+      return { ok: true, value: { id: rec.id, count: p.count, net: p.net } };
+    },
+    undoLossClear(id) {
+      if (!currentStoreId || !currentUser || !hasStaffRole("owner")) return { ok: false, reason: "Only the owner can take a clear back" };
+      const rec = lossClears.find((c) => c.id === id && c.store_id === currentStoreId);
+      if (!rec) return { ok: false, reason: "Not found" };
+      if (rec.undone_at) return { ok: false, reason: "This was already taken back" };
+      const now = Date.now();
+      setLossClears((prev) => prev.map((c) => (c.id === id ? { ...c, undone_at: now, undone_by: currentUser.full_name, updated_at: now } : c)));
+      return { ok: true };
     },
     payGrn(grnId, amount, method, reference) {
       if (!currentStoreId || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can pay suppliers" };
@@ -5263,7 +5299,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, adjustAccount, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, staffDebtPayments, roster, rosterHere, rosterPolicy, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
+  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, adjustAccount, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, lossClears, staffDebtPayments, roster, rosterHere, rosterPolicy, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is
