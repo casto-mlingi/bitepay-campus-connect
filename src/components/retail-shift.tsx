@@ -24,12 +24,17 @@ export function lossText(l: ShiftStockLine) {
 
 /** The report of one shift, worked out from what this device holds. X while the shift is open, Z once it is closed. */
 export function useShiftReport() {
-  const { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store } = useStore();
+  const { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store, pendingSales } = useStore();
   return useMemo(() => {
     const features = { delivery: storeFeatures(store).onlineOrders, wallets: storeFeatures(store).prepaidWallet, vat: vatActive(store) };
     const data = { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords };
-    return (shift: Shift): ShiftReport => buildShiftReport(shift, data, features, { describeLoss: lossText });
-  }, [orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store]);
+    return (shift: Shift): ShiftReport => {
+      // Sales rung offline on this device for this shift, not sent yet: they are not in the figures.
+      const waiting = pendingSales.filter((p) => !p.shift_id || p.shift_id === shift.id);
+      const queuedSales = { count: waiting.length, amount: waiting.reduce((n, p) => n + p.items.reduce((m, i) => m + i.price * i.qty, 0), 0) };
+      return buildShiftReport(shift, data, features, { describeLoss: lossText, queuedSales });
+    };
+  }, [orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store, pendingSales]);
 }
 
 const toneClass = (l: ReportLine) => l.tone === "bad" ? "text-destructive" : l.tone === "good" ? "text-success" : "";
@@ -76,12 +81,19 @@ export function ShiftSoFar({ shift }: { shift: Shift }) {
         </div>
         <Button type="button" variant="outline" size="sm" className="h-10" onClick={() => printShiftReport(report, store)}><Printer className="w-4 h-4 mr-1.5" /> {t("Print X report")}</Button>
       </div>
-      {report.warning && (
-        <div role="alert" className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-3 flex items-start gap-2">
-          <AlertTriangle className="w-5 h-5 text-warning-foreground shrink-0 mt-0.5" />
-          <div className="text-sm"><div className="font-bold">{t("This shift has been open for")} {days} {t(days === 1 ? "day" : "days")}</div><p className="text-xs text-muted-foreground">{t("It is probably an old shift that was never closed, so today's report starts from the wrong day. Close it with Close shift, then open a new shift for today.")}</p></div>
+      {report.warnings.length > 0 && (
+        <div role="alert" className="mt-3 space-y-2">
+          {report.warnings.map((w) => (
+            <div key={w.kind} className="rounded-xl border border-warning/40 bg-warning/10 p-3 flex items-start gap-2">
+              <AlertTriangle className="w-5 h-5 text-warning-foreground shrink-0 mt-0.5" />
+              {w.kind === "stale" && <div className="text-sm"><div className="font-bold">{t("This shift has been open for")} {w.days} {t(w.days === 1 ? "day" : "days")}</div><p className="text-xs text-muted-foreground">{t("It is probably an old shift that was never closed, so today's report starts from the wrong day. Close it with Close shift, then open a new shift for today.")}</p></div>}
+              {w.kind === "outside" && <div className="text-sm"><div className="font-bold">{w.count} {t(w.count === 1 ? "sale" : "sales")} · {formatTZS(w.amount ?? 0)} {t("are not on this shift")}</div><p className="text-xs text-muted-foreground">{t("These sales were rung by the same cashier during these hours, but on another shift or on none. They are missing from the figures below. Close the old shift so only one shift is open.")}</p></div>}
+              {w.kind === "queued" && <div className="text-sm"><div className="font-bold">{w.count} {t(w.count === 1 ? "sale" : "sales")} · {formatTZS(w.amount ?? 0)} {t("are waiting to be sent")}</div><p className="text-xs text-muted-foreground">{t("They were rung offline on this device. Connect to the internet and press Send waiting sales. Until then they are not in this report.")}</p></div>}
+            </div>
+          ))}
         </div>
       )}
+      <p className="mt-3 text-xs text-muted-foreground">{t("These figures are for this shift only, from when it was opened. The Home screen shows the whole store for the day, all cashiers together.")}</p>
       <div className="mt-3 grid grid-cols-2 gap-3">
         <div className="rounded-xl bg-muted/50 p-3"><div className="text-xs text-muted-foreground">{t("Net sales")}</div><div className="text-xl font-bold tabular-nums">{formatTZS(net)}</div><div className="text-xs text-muted-foreground">{count}</div></div>
         <div className="rounded-xl bg-muted/50 p-3"><div className="text-xs text-muted-foreground">{t("Cash expected in drawer")}</div><div className="text-xl font-bold tabular-nums">{formatTZS(report.expectedCash)}</div></div>
@@ -180,13 +192,14 @@ const savePrintPref = (on: boolean) => { try { localStorage.setItem(PRINT_KEY, o
 /** Closing is one button. The cashier types no money and picks nobody: the manager counts the cash afterwards. */
 export function CloseShiftCard({ shift, onClosed, onToast, onLossNeeded }: { shift: Shift; onClosed: (closed: Shift, printed: boolean) => void; onToast: (m: string) => void; onLossNeeded: () => void }) {
   const { t } = useT();
-  const { closeShift, isOnline, store } = useStore();
+  const { closeShift, isOnline, store, pendingSales, syncOutbox } = useStore();
   const make = useShiftReport();
+  const waiting = pendingSales.filter((p) => !p.shift_id || p.shift_id === shift.id).length;
   const [note, setNote] = useState("");
   const [print, setPrint] = useState(readPrintPref);
   const [sure, setSure] = useState(false);
   const [closing, setClosing] = useState(false);
-  const need = !isOnline ? "You are offline — connect to the internet to close the shift." : "";
+  const need = !isOnline ? "You are offline — connect to the internet to close the shift." : waiting > 0 ? "Some sales are still waiting to be sent. Send them first, then close the shift." : "";
 
   const close = async () => {
     if (unresolvedLosses(shift.stock_counts ?? []).length > 0) { setSure(false); onLossNeeded(); return; }
@@ -210,6 +223,7 @@ export function CloseShiftCard({ shift, onClosed, onToast, onLossNeeded }: { shi
         <label className="flex items-center gap-2 text-sm min-h-9"><input type="checkbox" className="w-4 h-4 accent-primary" checked={print} onChange={(e) => setPrint(e.target.checked)} /> {t("Print the Z report after closing")}</label>
       </div>
       {need && <p className="mt-3 text-xs text-warning-foreground bg-warning/15 rounded-lg px-3 py-2">{t(need)}</p>}
+      {isOnline && waiting > 0 && <Button type="button" variant="outline" className="w-full mt-2 h-11" onClick={() => { const r = syncOutbox(); onToast(r.failed ? `${r.synced} ${t("sent")}, ${r.failed} ${t("could not be sent")}` : `${r.synced} ${t("sent")}`); }}>{t("Send waiting sales")} ({waiting})</Button>}
       {sure && <p role="alert" className="mt-3 text-sm font-semibold text-destructive">{t("Close the shift now? You cannot open it again.")}</p>}
       <Button onClick={() => (sure ? close() : setSure(true))} disabled={closing || !!need} variant="destructive" className="w-full mt-4 h-12">
         <Square className="w-4 h-4 mr-2" /> {closing ? t("Closing…") : sure ? t("Yes, close the shift") : print ? t("Close shift & print Z report") : t("Close shift")}

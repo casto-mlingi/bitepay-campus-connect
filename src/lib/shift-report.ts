@@ -8,7 +8,7 @@
  * Switched-off features stay off the paper: rider cash only when delivery is on, wallet lines only when
  * wallets are on, VAT only for VAT stores. A line with money in it always shows, whatever the switches say.
  */
-import { shiftTotals, transferTotals, type FundTransfer } from "./shift-controls";
+import { shiftTotals, transferTotals, salesOutsideShift, STALE_SHIFT_MS, type FundTransfer } from "./shift-controls";
 import { settlementCash, type ReturnRecord } from "./return-cases";
 import type { Shift, ShiftStockLine, Order, Transaction, Purchase, Expense } from "./store";
 
@@ -30,9 +30,10 @@ export type ShiftReport = {
   notes?: string;
   /** An open shift only: how long it has been open, e.g. "5 h 20 min" or "8 days 23 h". */
   openFor?: string;
-  /** Set when an open shift is older than a day: it is almost certainly one that was never closed. */
-  warning?: string;
+  /** Things that make the figures incomplete or suspicious. Each is printed and shown on screen. */
+  warnings: ReportWarning[];
 };
+export type ReportWarning = { kind: "stale" | "outside" | "queued"; text: string; count?: number; amount?: number; days?: number };
 
 type Outflow = { shift_id?: string; amount: number; method?: string };
 export type ReportData = {
@@ -50,6 +51,8 @@ export type ReportOptions = {
   describeLoss?: (l: ShiftStockLine) => string;
   /** For tests: the time the report is made at. */
   now?: number;
+  /** Sales rung offline on this device and not sent yet: they are in no report until they are. */
+  queuedSales?: { count: number; amount: number };
 };
 
 /** The networks every report lists, even with nothing on them, so the cashier sees where each shilling came in. */
@@ -193,10 +196,15 @@ export function buildShiftReport(shift: Shift, data: ReportData, features: Repor
     return { label: l.name, text: `${l.counted}/${l.expected} (${diff > 0 ? "+" : ""}${diff})${note}`, tone: diff < 0 ? "bad" as const : undefined };
   }) });
 
-  const openMs = closed ? 0 : Math.max(0, (options.now ?? Date.now()) - shift.opened_at);
+  const now = options.now ?? Date.now();
+  const openMs = closed ? 0 : Math.max(0, now - shift.opened_at);
   const openFor = closed ? undefined : openForText(openMs);
-  const warning = !closed && openMs >= DAY ? `This shift has been open for ${openFor}. Close it and open a new shift each day.` : undefined;
-  return { kind: closed ? "Z" : "X", shiftId: id, cashier: shift.cashier_name, receiver: shift.witness_name, countedBy: shift.counted_by_name, openedAt: shift.opened_at, closedAt: shift.closed_at, openedOn: shift.opened_on, sections, expectedCash, expectedMobile, notes: shift.notes?.trim() || undefined, openFor, warning };
+  const warnings: ReportWarning[] = [];
+  if (!closed && openMs >= STALE_SHIFT_MS) warnings.push({ kind: "stale", days: Math.floor(openMs / DAY), text: `This shift has been open for ${openFor}. Close it and open a new shift each day.` });
+  const outside = salesOutsideShift(shift, data.orders, now);
+  if (outside.count > 0) warnings.push({ kind: "outside", count: outside.count, amount: outside.amount, text: `${outside.count} sale${outside.count === 1 ? "" : "s"} (TZS ${outside.amount.toLocaleString("en-US")}) by ${shift.cashier_name} during these hours ${outside.count === 1 ? "is" : "are"} not on this shift${outside.withoutShift ? ", some on no shift at all" : ""}. They are missing from this report.` });
+  if (!closed && options.queuedSales && options.queuedSales.count > 0) warnings.push({ kind: "queued", count: options.queuedSales.count, amount: options.queuedSales.amount, text: `${options.queuedSales.count} sale${options.queuedSales.count === 1 ? "" : "s"} (TZS ${Math.round(options.queuedSales.amount).toLocaleString("en-US")}) rung offline ${options.queuedSales.count === 1 ? "is" : "are"} waiting to be sent from this device. Not in this report yet.` });
+  return { kind: closed ? "Z" : "X", shiftId: id, cashier: shift.cashier_name, receiver: shift.witness_name, countedBy: shift.counted_by_name, openedAt: shift.opened_at, closedAt: shift.closed_at, openedOn: shift.opened_on, sections, expectedCash, expectedMobile, notes: shift.notes?.trim() || undefined, openFor, warnings };
 }
 
 export const reportMoney = (n: number) => `${n < 0 ? "-" : ""}${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
@@ -207,11 +215,11 @@ const when = (t: number) => `${new Date(t).toLocaleDateString("en-GB")} ${new Da
 export function shiftReportHtml(r: ShiftReport, o: { storeName?: string; copy?: boolean } = {}): string {
   const h: string[] = [];
   if (o.storeName) h.push(`<div class="c name">${esc(o.storeName)}</div>`);
-  h.push(`<div class="c b big">${r.kind} REPORT${o.copy ? " · COPY" : ""}</div><div class="c">${r.kind === "X" ? "Shift still open · nothing closed" : "Shift closed"}</div><hr class="solid">`);
+  h.push(`<div class="c b big">${r.kind} REPORT${o.copy ? " · COPY" : ""}</div><div class="c">${r.kind === "X" ? "Shift still open · nothing closed" : "Shift closed"}</div><div class="c">Sales of this shift only</div><hr class="solid">`);
   const info: [string, string][] = [["Shift", r.shiftId], ["Cashier", r.cashier], ["Opened", `${when(r.openedAt)}${r.openedOn ? ` · ${r.openedOn}` : ""}`]];
   if (r.closedAt) { info.push(["Closed", when(r.closedAt)]); if (r.receiver) info.push(["Received by", r.receiver]); if (r.countedBy) info.push(["Counted by", r.countedBy]); } else info.push(["Open for", r.openFor ?? ""], ["Printed", when(Date.now())]);
   for (const [k, v] of info) h.push(`<div class="row"><span>${esc(k)}</span><span>${esc(v)}</span></div>`);
-  if (r.warning) h.push(`<hr><div class="c b">!! WARNING !!</div><div class="c b">${esc(r.warning)}</div>`);
+  if (r.warnings.length) h.push(`<hr><div class="c b">!! WARNING !!</div>${r.warnings.map((w) => `<div class="c b" style="margin-top:3px">${esc(w.text)}</div>`).join("")}`);
   for (const s of r.sections) {
     h.push(`<hr><div class="b sec">${esc(s.title)}</div>`);
     for (const l of s.lines) h.push(`<div class="row${l.strong ? " b" : ""}"><span>${esc(l.label)}</span><span>${l.text != null ? esc(l.text) : reportMoney(l.amount ?? 0)}</span></div>`);

@@ -20,6 +20,7 @@ import { shiftEvidence, ownOpenShifts as ownOpenShiftsOf, pickActiveShift, type 
 import { nextReceiptSeq } from "./receipt-seq";
 import { currentDeviceLabel } from "./device-label";
 import { confirmHandover, confirmShiftCount } from "./shift.functions";
+import { isStaleShift } from "./shift-controls";
 import type { LossDisposition, LossBasis, LossCharge, StaffDebtPayment } from "./staff-debts";
 export type { StaffDebtPayment } from "./staff-debts";
 import { safeBalance, validMovement, type SafeMovement } from "./safe-custody";
@@ -767,6 +768,8 @@ export type PendingSale = {
   id: string;
   store_id: string;
   queued_at: number;
+  /** The shift this sale was rung on. It is only sent onto that same shift, never onto another one or none. */
+  shift_id?: string;
   kitchen_note?: string;
   prepare?: boolean;
   table_no?: string;
@@ -1545,6 +1548,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // shifts (and keeps a shared till working for staff who have none of their own).
   const activeShift = pickActiveShift(scopedShifts, currentStoreId, currentUser?.id, activeShiftId);
   const myOpenShifts = useMemo(() => ownOpenShiftsOf(scopedShifts, currentStoreId, currentUser?.id), [scopedShifts, currentStoreId, currentUser?.id]);
+  /**
+   * A counter sale must go on a shift, and not on one that was forgotten open: otherwise it lands in no report, or in the wrong one.
+   * Offline the old shift can still be used, because closing it needs the internet.
+   */
+  const shiftBlock = (): { ok: false; reason: string } | null => {
+    if (!activeShift) return { ok: false, reason: "Open a shift first" };
+    if (isOnline && isStaleShift(activeShift)) return { ok: false, reason: `This shift has been open for ${Math.floor((Date.now() - activeShift.opened_at) / 86_400_000)} days. Close it on the Shift page, then open a new one before selling.` };
+    return null;
+  };
 
   const adjustCash = useCallback((updater: number | ((c: number) => number), sid?: string) => {
     const targetId = sid ?? currentStoreId;
@@ -2486,9 +2498,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
 
     posSale({ customerId, items, cashPortion = 0, tender = "cash", reference, table_no, kitchen_note, prepare, waiter_id, allowDebt }) {
+      const blocked = shiftBlock();
+      if (blocked) return blocked;
       return _executePosSale(customerId, items, cashPortion, tender, reference, table_no, kitchen_note, prepare, waiter_id, allowDebt);
     },
     posCashSale({ items, cashReceived, customerName = "Walk-in", tender = "cash", reference, table_no, kitchen_note, prepare, waiter_id, changeCustomer, channel }) {
+      const blocked = shiftBlock();
+      if (blocked) return blocked;
       const res = _executeCashSale(items, cashReceived, customerName || (tender === "mobile" ? "Mobile Money" : "Walk-in Cash"), tender, reference, table_no, kitchen_note, prepare, waiter_id, changeCustomer);
       if (!res.ok || !channel) return res;
       setOrders((prev) => prev.map((o) => (o.id === res.order.id ? { ...o, pay_channel: channel } : o)));
@@ -3916,7 +3932,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     enqueueSale(payload) {
       if (!can("pos.sell") || (payload.kind === "wallet" && !can("pos.wallet"))) return;
       if (!currentStoreId) return;
-      const p: PendingSale = { id: `PQ-${Date.now()}`, store_id: currentStoreId, queued_at: Date.now(), ...payload };
+      const p: PendingSale = { id: `PQ-${Date.now()}`, store_id: currentStoreId, queued_at: Date.now(), shift_id: activeShift?.id, ...payload };
       setPendingSales((prev) => [p, ...prev]);
     },
     customDishRequests: scopedCustomDishes,
@@ -4571,6 +4587,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const rem: PendingSale[] = [];
       for (const p of [...pendingSales].filter((x) => x.store_id === currentStoreId).reverse()) {
         let res: SaleResult;
+        // A queued sale goes back onto the shift it was rung on. Not on none, not on a different one: it waits until that shift is active.
+        if (!activeShift || (p.shift_id && p.shift_id !== activeShift.id)) { failed++; rem.push(p); continue; }
         if (p.kind === "wallet" && p.customer_id) {
           res = _executePosSale(p.customer_id, p.items, p.cash_portion ?? 0, p.tender, p.reference, p.table_no, p.kitchen_note, p.prepare);
         } else {
