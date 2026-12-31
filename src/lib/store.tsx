@@ -21,6 +21,10 @@ import { nextReceiptSeq } from "./receipt-seq";
 import { currentDeviceLabel } from "./device-label";
 import { confirmHandover, confirmShiftCount } from "./shift.functions";
 import { isStaleShift } from "./shift-controls";
+import { cellFor, copyWeek, cellId, excuseId, policyId, rosterBlock, validDate, validClock, validZone, dateIn, DEFAULT_GRACE_MIN, DEFAULT_TZ, type RosterRow, type CellRow, type ShiftTypeRow, type PolicyRow, type ExcuseRow, type ClockRow } from "./roster";
+export type { RosterRow, CellRow, ShiftTypeRow, PolicyRow, ExcuseRow, ClockRow } from "./roster";
+import { trueNow, syncClock } from "./server-clock";
+import { serverTime } from "./clock.functions";
 import type { LossDisposition, LossBasis, LossCharge, StaffDebtPayment } from "./staff-debts";
 export type { StaffDebtPayment } from "./staff-debts";
 import { safeBalance, validMovement, type SafeMovement } from "./safe-custody";
@@ -1013,6 +1017,16 @@ type Ctx = {
   saveShiftStockCount: (lines: ShiftStockLine[]) => boolean;
   resolveStockLosses: (lines: ShiftStockLine[], approver_id: string, pin: string) => Ok | Fail;
   staffDebtPayments: StaffDebtPayment[];
+  /** Roster of the current store (roster.ts): shift types, planned days, excuses, clock presses and the grace policy. */
+  roster: RosterRow[];
+  rosterPolicy: { grace_min: number; tz: string };
+  planDay: (staffId: string, date: string, pick: { typeId: string } | "off" | "clear") => Ok | Fail;
+  copyRosterWeek: (fromWeek: string, weeks: number, staffIds: string[]) => { ok: true; count: number } | Fail;
+  saveShiftType: (input: { id?: string; name: string; start: string; end: string; archived?: boolean }) => Ok | Fail;
+  saveRosterPolicy: (patch: { grace_min: number; tz: string }) => Ok | Fail;
+  excuseDay: (staffId: string, date: string, reason: string) => Ok | Fail;
+  withdrawExcuse: (staffId: string, date: string) => Ok | Fail;
+  clockPress: (dir: "in" | "out") => Ok | Fail;
   safeMovements: SafeMovement[];
   hotelRooms: HotelRoom[];
   hotelStays: HotelStay[];
@@ -1257,6 +1271,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [riderHandovers, setRiderHandovers] = useState<RiderHandover[]>([]);
   const [vendorPayments, setVendorPayments] = useState<VendorPayment[]>([]);
   const [staffDebtPayments, setStaffDebtPayments] = useState<StaffDebtPayment[]>([]);
+  const [roster, setRoster] = useState<RosterRow[]>([]);
   const [returnRecords, setReturnRecords] = useState<ReturnRecord[]>([]);
   const [safeMovements, setSafeMovements] = useState<SafeMovement[]>([]);
   const [hotelRooms, setHotelRooms] = useState<HotelRoom[]>([]);
@@ -1298,6 +1313,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     window.addEventListener("offline", off);
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
+
+  // The server's time, so clock-ins and shift openings cannot be moved by changing the phone's clock (server-clock).
+  useEffect(() => {
+    if (typeof window === "undefined" || !isOnline) return;
+    const ask = () => { void syncClock(() => serverTime()); };
+    ask();
+    const t = window.setInterval(ask, 10 * 60_000);
+    return () => window.clearInterval(t);
+  }, [isOnline]);
 
   // ---- Keep the signed-in user across page refreshes ---------------------
   const sessionRestored = useRef(false);
@@ -1348,13 +1372,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
       purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
       smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
       adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq,
     }),
     [profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
      purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
      smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
      adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq],
   );
   type Snapshot = typeof snapshot;
@@ -1395,6 +1419,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (s.riderHandovers) setRiderHandovers(s.riderHandovers);
     if (s.vendorPayments) setVendorPayments(s.vendorPayments);
     if (s.staffDebtPayments) setStaffDebtPayments(s.staffDebtPayments);
+    if (s.roster) setRoster(s.roster);
     if (s.returnRecords) setReturnRecords(s.returnRecords);
     if (s.safeMovements) setSafeMovements(s.safeMovements);
     if (s.hotelRooms) setHotelRooms(s.hotelRooms);
@@ -1548,6 +1573,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // shifts (and keeps a shared till working for staff who have none of their own).
   const activeShift = pickActiveShift(scopedShifts, currentStoreId, currentUser?.id, activeShiftId);
   const myOpenShifts = useMemo(() => ownOpenShiftsOf(scopedShifts, currentStoreId, currentUser?.id), [scopedShifts, currentStoreId, currentUser?.id]);
+  const rosterHere = useMemo(() => (currentStoreId ? roster.filter((r) => r.store_id === currentStoreId) : []), [roster, currentStoreId]);
+  const rosterPolicy = useMemo(() => {
+    const p = rosterHere.find((r): r is PolicyRow => r.kind === "policy");
+    return { grace_min: p?.grace_min ?? DEFAULT_GRACE_MIN, tz: p && validZone(p.tz) ? p.tz : DEFAULT_TZ };
+  }, [rosterHere]);
+  const rosterActor = () => currentUser && currentUser.role === "staff" && currentStoreId
+    ? { id: currentUser.id, name: currentUser.full_name, role: hasStaffRole("owner") ? "owner" : hasStaffRole("supervisor") ? "supervisor" : "other" }
+    : null;
+  const putRoster = (rows: RosterRow[]) => setRoster((prev) => { const m = new Map(prev.map((r) => [r.id, r])); for (const r of rows) m.set(r.id, r); return [...m.values()]; });
   /**
    * A counter sale must go on a shift, and not on one that was forgotten open: otherwise it lands in no report, or in the wrong one.
    * Offline the old shift can still be used, because closing it needs the internet.
@@ -3498,7 +3532,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (activeShift || !can("shift.manage") || !Number.isSafeInteger(opening_float) || opening_float < 0) return null;
       const s: Shift = {
         id: `SH-${Date.now()}`, store_id: currentStoreId, cashier_id: currentUser.id, cashier_name: currentUser.full_name,
-        opened_at: Date.now(), opening_float, opened_on: currentDeviceLabel(),
+        opened_at: trueNow(), opening_float, opened_on: currentDeviceLabel(),
       };
       setShifts((prev) => [s, ...prev]);
       setActiveShiftId(s.id);
@@ -3518,6 +3552,90 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     staffDebtPayments: currentStoreId ? staffDebtPayments.filter((p) => p.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
+    roster: rosterHere,
+    rosterPolicy,
+    planDay(staffId, date, pick) {
+      const actor = rosterActor();
+      const target = profiles.find((p) => p.id === staffId && p.role === "staff" && !p.disabled && (p.store_id === currentStoreId || (p.memberships ?? []).some((m) => m.store_id === currentStoreId)));
+      if (!actor || !currentStoreId || !target) return { ok: false, reason: "Staff not found" };
+      if (!validDate(date)) return { ok: false, reason: "Choose a valid day" };
+      const block = rosterBlock(actor, { id: staffId, role: roleAt(target, currentStoreId) ?? target.staff_role ?? "cashier" }, "cell");
+      if (block) return { ok: false, reason: block };
+      const old = rosterHere.find((r): r is CellRow => r.kind === "cell" && r.id === cellId(staffId, date));
+      const today = dateIn(trueNow(), rosterPolicy.tz);
+      if (actor.role !== "owner" && (date < today || (old && old.date < today))) return { ok: false, reason: "Only the owner can change a day that has already begun" };
+      let chosen: { type: ShiftTypeRow } | "off" | "clear";
+      if (typeof pick === "string") chosen = pick;
+      else {
+        const type = rosterHere.find((r): r is ShiftTypeRow => r.kind === "type" && r.id === pick.typeId && !r.archived);
+        if (!type) return { ok: false, reason: "That shift time no longer exists" };
+        chosen = { type };
+      }
+      putRoster([cellFor({ staffId, storeId: currentStoreId, byId: actor.id, by: actor.name }, date, chosen, rosterPolicy, trueNow())]);
+      return { ok: true };
+    },
+    copyRosterWeek(fromWeek, weeks, staffIds) {
+      const actor = rosterActor();
+      if (!actor || !currentStoreId) return { ok: false, reason: "Not allowed" };
+      if (!validDate(fromWeek) || !Number.isInteger(weeks) || weeks < 1 || weeks > 8) return { ok: false, reason: "Choose 1 to 8 weeks" };
+      const allowed = staffIds.filter((id) => {
+        const t = profiles.find((p) => p.id === id && p.role === "staff" && !p.disabled);
+        return !!t && !rosterBlock(actor, { id, role: roleAt(t, currentStoreId) ?? t.staff_role ?? "cashier" }, "cell");
+      });
+      const cells = rosterHere.filter((r): r is CellRow => r.kind === "cell");
+      const rows = copyWeek(cells, allowed, fromWeek, weeks, { storeId: currentStoreId, byId: actor.id, by: actor.name }, dateIn(trueNow(), rosterPolicy.tz), trueNow());
+      if (rows.length) putRoster(rows);
+      return { ok: true, count: rows.length };
+    },
+    saveShiftType(input) {
+      const actor = rosterActor();
+      if (!actor || actor.role !== "owner" || !currentStoreId) return { ok: false, reason: "Only the owner can change shift times" };
+      const name = input.name.trim();
+      if (!name || name.length > 30) return { ok: false, reason: "Give the shift a short name" };
+      if (!validClock(input.start) || !validClock(input.end)) return { ok: false, reason: "Choose a start and an end time" };
+      const old = input.id ? rosterHere.find((r): r is ShiftTypeRow => r.kind === "type" && r.id === input.id) : undefined;
+      if (rosterHere.some((r) => r.kind === "type" && r.id !== old?.id && !r.archived && !input.archived && r.name.toLowerCase() === name.toLowerCase())) return { ok: false, reason: "There is already a shift with this name" };
+      putRoster([{ id: old?.id ?? crypto.randomUUID(), store_id: currentStoreId, kind: "type", name, start: input.start, end: input.end, archived: input.archived ?? old?.archived, updated_at: trueNow() }]);
+      return { ok: true };
+    },
+    saveRosterPolicy(patch) {
+      const actor = rosterActor();
+      if (!actor || actor.role !== "owner" || !currentStoreId) return { ok: false, reason: "Only the owner can change this" };
+      if (!Number.isInteger(patch.grace_min) || patch.grace_min < 0 || patch.grace_min > 120) return { ok: false, reason: "Grace time is 0 to 120 minutes" };
+      if (!validZone(patch.tz)) return { ok: false, reason: "Choose a time zone" };
+      putRoster([{ id: policyId(currentStoreId), store_id: currentStoreId, kind: "policy", grace_min: patch.grace_min, tz: patch.tz, by_id: actor.id, updated_at: trueNow() }]);
+      return { ok: true };
+    },
+    excuseDay(staffId, date, reason) {
+      const actor = rosterActor();
+      const target = profiles.find((p) => p.id === staffId && p.role === "staff");
+      if (!actor || !currentStoreId || !target) return { ok: false, reason: "Staff not found" };
+      const block = rosterBlock(actor, { id: staffId, role: roleAt(target, currentStoreId) ?? target.staff_role ?? "cashier" }, "excuse");
+      if (block) return { ok: false, reason: block };
+      const why = reason.trim();
+      if (!why || why.length > 200 || !validDate(date)) return { ok: false, reason: "Choose the day and give a reason" };
+      const at = trueNow();
+      putRoster([{ id: excuseId(staffId, date), store_id: currentStoreId, kind: "excuse", staff_id: staffId, date, reason: why, by_id: actor.id, by: actor.name, at, updated_at: at }]);
+      return { ok: true };
+    },
+    withdrawExcuse(staffId, date) {
+      const actor = rosterActor();
+      const target = profiles.find((p) => p.id === staffId && p.role === "staff");
+      const old = rosterHere.find((r): r is ExcuseRow => r.kind === "excuse" && r.id === excuseId(staffId, date));
+      if (!actor || !target || !old) return { ok: false, reason: "Excuse not found" };
+      const block = rosterBlock(actor, { id: staffId, role: roleAt(target, currentStoreId) ?? target.staff_role ?? "cashier" }, "excuse");
+      if (block) return { ok: false, reason: block };
+      putRoster([{ ...old, withdrawn: true, updated_at: trueNow() }]);
+      return { ok: true };
+    },
+    clockPress(dir) {
+      if (!currentUser || currentUser.role !== "staff" || !currentStoreId) return { ok: false, reason: "Sign in as staff first" };
+      const at = trueNow();
+      const mine = rosterHere.filter((r): r is ClockRow => r.kind === "clock" && r.staff_id === currentUser.id).sort((a, b) => b.at - a.at)[0];
+      if (mine && mine.dir === dir && at - mine.at < 60_000) return { ok: false, reason: "Already done a moment ago" };
+      putRoster([{ id: crypto.randomUUID(), store_id: currentStoreId, kind: "clock", staff_id: currentUser.id, dir, at, updated_at: at }]);
+      return { ok: true };
+    },
     returnRecords: currentStoreId ? returnRecords.filter((r) => r.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
     returnCases: returnCasesHere,
     safeMovements: currentStoreId ? safeMovements.filter((m) => m.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
@@ -4769,7 +4887,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
+  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, roster, rosterHere, rosterPolicy, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is

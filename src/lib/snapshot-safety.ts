@@ -1,5 +1,6 @@
 import { validateCommercial, validateBillingRecord, mergeBillingRecord, type BillingRecord } from "./commercial";
 import { keepRecords, type StaffRecord } from "./staff-records";
+import { rosterWriteOk } from "./roster";
 import { ownerPackage, storeCreationReason, type PlanStore } from "./subscription-rules";
 import { validatePotSnapshot } from "./pot-snapshot-safety";
 import { mergeIncomingSecrets } from "./secret-hash";
@@ -75,6 +76,8 @@ export function scopedSnapshotUpdate(previous: SnapshotData, incoming: SnapshotD
           if (staffRole !== "owner" && staffRole !== "supervisor") throw new Error("Only the store owner or manager may change the customer debt limit");
           if (!Number.isSafeInteger(row.customer_debt_limit) || Number(row.customer_debt_limit) < 0) throw new Error("Invalid customer debt limit");
         }
+        // Roster: planning and excuses belong to supervisors and the owner, clock presses to the person; anything else is ignored, never an error.
+        if (field === "roster" && (role === "customer" || !rosterWriteOk(row, existing, previous, userId))) continue;
         // Price catalogs and billing records belong to the platform admin only.
         if (field === "commercialConfig" || field === "billingRecords") continue;
         // Posted GRNs are frozen: only reversal, returns and price decisions can change. A stale or
