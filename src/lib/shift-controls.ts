@@ -34,3 +34,34 @@ export function pickActiveShift<S extends ShiftRow>(shifts: S[], storeId: string
   if (pointed && userId && pointed.cashier_id === userId) return pointed;
   return ownOpenShifts(shifts, storeId, userId)[0] ?? pointed;
 }
+
+/**
+ * A cashier who closes does not count or type any money. The system assumes the starting float stays in the drawer
+ * and everything else goes to the safe; the manager's count later replaces this with what was really there.
+ */
+export function closeFigures(opening: number, expectedCash: number) {
+  const expected = Math.max(0, Math.round(expectedCash));
+  const retained = Math.min(Math.max(0, opening), expected);
+  return { retained_float: retained, cash_drop: expected - retained };
+}
+
+/** What the manager's count means: the float stays, the rest is in the safe, and the difference is for the owner to read. */
+export function countFigures(opening: number, expectedCash: number, counted: number) {
+  const retained = Math.min(Math.max(0, opening), counted);
+  return { retained_float: retained, cash_drop: counted - retained, cash_variance: counted - Math.round(expectedCash) };
+}
+
+export type CountableShift = { cashier_id: string; closed_at?: number; verified_close?: boolean; counted_at?: number };
+/** Closed by the simple close and not counted by a manager yet. */
+export const needsCount = (s: CountableShift) => !!s.closed_at && !!s.verified_close && !s.counted_at;
+
+/** Only a supervisor or the owner counts, never the cashier of that shift; a count already made can be redone by the owner only. */
+export function mayCountShift(role: string | undefined, userId: string, shift: CountableShift): { ok: true } | { ok: false; reason: string } {
+  if (!shift.closed_at || !shift.verified_close) return { ok: false, reason: "This shift is not waiting for a count" };
+  if (role !== "owner" && role !== "supervisor") return { ok: false, reason: "Only a manager or the owner counts the cash" };
+  if (shift.cashier_id === userId) return { ok: false, reason: "You cannot count the cash of your own shift" };
+  if (shift.counted_at && role !== "owner") return { ok: false, reason: "This shift was already counted. Only the owner can count again" };
+  return { ok: true };
+}
+
+export function validCount(counted: number) { return Number.isSafeInteger(counted) && counted >= 0; }

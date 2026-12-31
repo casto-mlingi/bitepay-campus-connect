@@ -162,3 +162,25 @@ test("payments made during the shift are listed, and each lowers expected cash o
   assert.equal(get(lines(r, "Cash in drawer"), "Paid from drawer: expenses")?.amount, -3000);
   assert.equal(get(lines(r, "Cash in drawer"), "Other adjustments"), undefined);
 });
+
+test("a shift closed without counting: the report says the manager counts it; once counted it shows the count, the difference and who counted", () => {
+  const closed = { ...(shift as object), closed_at: 9_000, verified_close: true, expected_cash: 65300, expected_mobile: 5500, retained_float: 50000, cash_drop: 15300 } as never;
+  const z = buildShiftReport(closed, data(), all);
+  assert.equal(z.kind, "Z");
+  const cash = lines(z, "Cash in drawer");
+  assert.equal(get(cash, "Cash count")?.text, "Manager counts it");
+  for (const gone of ["Counted cash", "Shortage", "Surplus", "Difference", "Float left in drawer", "Handed to manager / safe"]) assert.equal(get(cash, gone), undefined, gone);
+  const html = shiftReportHtml(z);
+  assert.match(html, /Manager:/); assert.doesNotMatch(html, /Received by/); assert.doesNotMatch(html, /Receiver:/);
+
+  const counted = { ...(closed as object), counted_cash: 64800, cash_variance: -500, counted_at: 12_000, counted_by_id: "m", counted_by_name: "Neema" } as never;
+  const c = buildShiftReport(counted, data(), all);
+  const cl = lines(c, "Cash in drawer");
+  assert.equal(get(cl, "Counted cash")?.amount, 64800);
+  assert.equal(get(cl, "Shortage")?.amount, -500);
+  assert.equal(get(cl, "Shortage")?.tone, "bad");
+  assert.equal(get(cl, "Cash count"), undefined);
+  assert.equal(get(cl, "Float left in drawer"), undefined, "those were the system's assumption, not something anyone said");
+  assert.equal(c.countedBy, "Neema");
+  assert.match(shiftReportHtml(c), /Counted by/); assert.match(shiftReportHtml(c), /Neema/);
+});

@@ -210,3 +210,20 @@ test("expiry block: value at cost, biggest first, items with nothing wrong left 
   assert.equal(b.soonPieces, 8);
   assert.deepEqual(b.rows.map((r) => r.name), ["Milk", "Bread", "Yoghurt"]);
 });
+
+test("a shift the cashier closed without counting shows as not counted, not as a correct count; once counted it shows the manager's difference", () => {
+  const base = data();
+  const shifts = [
+    ...(base.shifts as unknown as Record<string, unknown>[]).filter((s) => s.id !== "SH0"),
+    { id: "SH0", store_id: "s1", cashier_id: "kas", cashier_name: "Amina", opened_at: at(30, 8), closed_at: at(30, 20), verified_close: true, expected_cash: 50000 },
+  ];
+  const waiting = buildDashboard(data({ shifts }), dashPeriod("yesterday", NOW), { now: NOW }).shifts.rows.find((r) => r.id === "SH0")!;
+  assert.equal(waiting.notCounted, true);
+  assert.equal(waiting.cashVariance, undefined);
+  assert.equal(waiting.mobileVariance, undefined);
+  const counted = buildDashboard(data({ shifts: shifts.map((s) => s.id === "SH0" ? { ...s, counted_at: at(31, 1), counted_by_id: "m", cash_variance: -1500 } : s) }), dashPeriod("yesterday", NOW), { now: NOW });
+  const row = counted.shifts.rows.find((r) => r.id === "SH0")!;
+  assert.equal(row.notCounted, undefined);
+  assert.equal(row.cashVariance, -1500);
+  assert.equal(counted.shifts.short, 1500, "the owner sees the shortage");
+});

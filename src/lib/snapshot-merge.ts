@@ -31,8 +31,8 @@ function stamp(row: Row): number {
 
 /** Newest row wins; ties fall back to the remote copy (server is the shared truth). */
 function pick(local: Row, remote: Row): Row {
-  if (remote.closed_at && remote.witness_id) return remote;
-  if (local.closed_at && local.witness_id) return local;
+  if (remote.closed_at && (remote.witness_id || remote.verified_close)) return remote;
+  if (local.closed_at && (local.witness_id || local.verified_close)) return local;
   const winner = stamp(local) > stamp(remote) ? local : remote;
   if (local.wallet_anchors || remote.wallet_anchors) return { ...winner, wallet_anchors: { ...(local.wallet_anchors as object ?? {}), ...(remote.wallet_anchors as object ?? {}) } };
   if (local.stock_anchor != null || remote.stock_anchor != null) return { ...winner, stock_anchor: remote.stock_anchor ?? local.stock_anchor };

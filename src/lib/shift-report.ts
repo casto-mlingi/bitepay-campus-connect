@@ -19,6 +19,8 @@ export type ShiftReport = {
   shiftId: string;
   cashier: string;
   receiver?: string;
+  /** A manager's count of the drawer, once made. */
+  countedBy?: string;
   openedAt: number;
   closedAt?: number;
   openedOn?: string;
@@ -170,9 +172,14 @@ export function buildShiftReport(shift: Shift, data: ReportData, features: Repor
   if (cashOther !== 0) cash.push(money("Other adjustments", cashOther));
   cash.push(money("Expected cash", expectedCash, { strong: true }));
   if (closed) {
-    const diff = shift.cash_variance ?? (shift.counted_cash ?? 0) - expectedCash;
-    cash.push(money("Counted cash", shift.counted_cash ?? 0), money(diff < 0 ? "Shortage" : diff > 0 ? "Surplus" : "Difference", diff, { strong: true, tone: diff < 0 ? "bad" : diff > 0 ? "good" : undefined }),
-      money("Float left in drawer", shift.retained_float ?? 0), money("Handed to manager / safe", shift.cash_drop ?? 0));
+    if (shift.counted_cash == null) {
+      // The simple close: the cashier typed no money. The manager counts later and the count is added here.
+      cash.push({ label: "Cash count", text: "Manager counts it" });
+    } else {
+      const diff = shift.cash_variance ?? shift.counted_cash - expectedCash;
+      cash.push(money("Counted cash", shift.counted_cash), money(diff < 0 ? "Shortage" : diff > 0 ? "Surplus" : "Difference", diff, { strong: true, tone: diff < 0 ? "bad" : diff > 0 ? "good" : undefined }));
+      if (!shift.counted_by_id) cash.push(money("Float left in drawer", shift.retained_float ?? 0), money("Handed to manager / safe", shift.cash_drop ?? 0));
+    }
   }
   sections.push({ title: "Cash in drawer", lines: cash });
 
@@ -189,7 +196,7 @@ export function buildShiftReport(shift: Shift, data: ReportData, features: Repor
   const openMs = closed ? 0 : Math.max(0, (options.now ?? Date.now()) - shift.opened_at);
   const openFor = closed ? undefined : openForText(openMs);
   const warning = !closed && openMs >= DAY ? `This shift has been open for ${openFor}. Close it and open a new shift each day.` : undefined;
-  return { kind: closed ? "Z" : "X", shiftId: id, cashier: shift.cashier_name, receiver: shift.witness_name, openedAt: shift.opened_at, closedAt: shift.closed_at, openedOn: shift.opened_on, sections, expectedCash, expectedMobile, notes: shift.notes?.trim() || undefined, openFor, warning };
+  return { kind: closed ? "Z" : "X", shiftId: id, cashier: shift.cashier_name, receiver: shift.witness_name, countedBy: shift.counted_by_name, openedAt: shift.opened_at, closedAt: shift.closed_at, openedOn: shift.opened_on, sections, expectedCash, expectedMobile, notes: shift.notes?.trim() || undefined, openFor, warning };
 }
 
 export const reportMoney = (n: number) => `${n < 0 ? "-" : ""}${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
@@ -202,7 +209,7 @@ export function shiftReportHtml(r: ShiftReport, o: { storeName?: string; copy?: 
   if (o.storeName) h.push(`<div class="c name">${esc(o.storeName)}</div>`);
   h.push(`<div class="c b big">${r.kind} REPORT${o.copy ? " · COPY" : ""}</div><div class="c">${r.kind === "X" ? "Shift still open · nothing closed" : "Shift closed"}</div><hr class="solid">`);
   const info: [string, string][] = [["Shift", r.shiftId], ["Cashier", r.cashier], ["Opened", `${when(r.openedAt)}${r.openedOn ? ` · ${r.openedOn}` : ""}`]];
-  if (r.closedAt) info.push(["Closed", when(r.closedAt)], ["Received by", r.receiver ?? "Not recorded"]); else info.push(["Open for", r.openFor ?? ""], ["Printed", when(Date.now())]);
+  if (r.closedAt) { info.push(["Closed", when(r.closedAt)]); if (r.receiver) info.push(["Received by", r.receiver]); if (r.countedBy) info.push(["Counted by", r.countedBy]); } else info.push(["Open for", r.openFor ?? ""], ["Printed", when(Date.now())]);
   for (const [k, v] of info) h.push(`<div class="row"><span>${esc(k)}</span><span>${esc(v)}</span></div>`);
   if (r.warning) h.push(`<hr><div class="c b">!! WARNING !!</div><div class="c b">${esc(r.warning)}</div>`);
   for (const s of r.sections) {
@@ -210,7 +217,7 @@ export function shiftReportHtml(r: ShiftReport, o: { storeName?: string; copy?: 
     for (const l of s.lines) h.push(`<div class="row${l.strong ? " b" : ""}"><span>${esc(l.label)}</span><span>${l.text != null ? esc(l.text) : reportMoney(l.amount ?? 0)}</span></div>`);
   }
   if (r.notes) h.push(`<hr><div>${esc(r.notes)}</div>`);
-  if (r.kind === "Z") h.push(`<hr class="solid"><div class="sig">Cashier: ${esc(r.cashier)}</div><div class="sig">Receiver: ${esc(r.receiver ?? "")}</div>`);
+  if (r.kind === "Z") h.push(`<hr class="solid"><div class="sig">Cashier: ${esc(r.cashier)}</div><div class="sig">${r.receiver ? `Receiver: ${esc(r.receiver)}` : "Manager:"}</div>`);
   else h.push(`<hr class="solid"><div class="c foot">X report: a check only. The shift stays open.</div><div class="c foot">The Z report is the final one. It prints when you close the shift (Shift page, Close shift &amp; print Z report).</div>`);
   return h.join("");
 }
