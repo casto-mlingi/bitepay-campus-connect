@@ -49,3 +49,35 @@ export const receiptScanText = (receiptNo: string) => receiptNo.trim();
 export function receiptFromScan(text: string): string {
   return text.replace(/[\r\n\t]+/g, " ").trim().replace(/^(receipt|rcpt)\s*[:#]\s*/i, "").trim();
 }
+
+/**
+ * The credit note for a customer return: negative lines, the share of the money that goes back, and who approved it.
+ * Cash or mobile money goes back the way the sale was paid. Goods held for inspection stay in inventory value until the
+ * GRN manager decides, but the sale's cost always comes back off the cost of sales.
+ * `cashier` is the person whose shift the money comes out of, which is not always the person who approved it.
+ */
+export function creditNoteFor(a: {
+  original: Order; orders: Order[]; lines: ReturnLine[]; reason: string; held: boolean;
+  unitCost: (productId: string) => number; id: string; receipt_no: string; now: number;
+  shift_id?: string; cashier: { id: string; name: string };
+  approved_by?: { id: string; name: string }; request_id?: string;
+}) {
+  const { original, lines } = a;
+  const back = buildReturn(original, a.orders, lines, a.held, a.reason, a.unitCost);
+  if (!back) return null;
+  const why = reasonSummary(lines, a.reason);
+  const mobile = original.tender === "mobile";
+  const share = (v?: number) => (v == null ? undefined : -Math.round(v * back.ratio));
+  const credit: Order = {
+    ...original, id: a.id, receipt_no: a.receipt_no,
+    items: back.items, total_amount: -back.amount, cash_paid: -back.amount, wallet_paid: 0,
+    cost_amount: share(original.cost_amount), vat_amount: share(original.vat_amount),
+    cash_delta: mobile ? 0 : -back.amount, bank_delta: mobile ? -back.amount : 0,
+    loyalty_earned: 0, delivery_fee: 0, amount_received: undefined, change_returned: undefined, change_debt_settled: undefined, wallet_charge: undefined, debt_added: undefined, payments: [],
+    created_at: a.now, status: "completed", shift_id: a.shift_id, cashier_id: a.cashier.id, cashier_name: a.cashier.name,
+    is_reversal: true, reversal_of: original.id, cancel_reason: why,
+    ...(a.approved_by ? { return_approved_by: a.approved_by.name, return_approved_by_id: a.approved_by.id } : {}),
+    ...(a.request_id ? { return_request_id: a.request_id } : {}),
+  };
+  return { credit, amount: back.amount, why, mobile, anyHeld: lines.some((l) => l.held ?? a.held), heldItems: back.items.filter((i) => i.held) };
+}

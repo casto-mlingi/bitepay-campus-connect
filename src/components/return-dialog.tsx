@@ -1,6 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, formatTZS } from "@/lib/store";
 import { returnable, buildReturn, receiptFromScan, type ReturnLine } from "@/lib/returns";
+import { requestState, returnNeedsApproval, WRONG_PIN, type ReturnRequest } from "@/lib/return-requests";
+import { canApproveRefund } from "@/lib/business-rules";
 import { RETURN_REASONS, routeReturn, returnsReport, recentReturns } from "@/lib/return-cases";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,7 +62,7 @@ function RecentReturns() {
   const { orders, returnRecords } = useStore();
   const rows = useMemo(() => recentReturns(orders, returnRecords, 8), [orders, returnRecords]);
   return (
-    <section className="sm:col-start-2 sm:row-start-2" aria-label={t("Recent returns")}>
+    <section className="sm:col-start-2 sm:row-start-3" aria-label={t("Recent returns")}>
       <h3 className="text-sm font-semibold mb-1.5">{t("Recent returns")}</h3>
       {rows.length === 0 ? <p className="text-sm text-muted-foreground">{t("No returns yet.")}</p> : (
         <ul className="divide-y rounded-xl border">
@@ -83,9 +85,127 @@ function RecentReturns() {
   );
 }
 
+/** Five wrong PINs in a row lock every PIN box here for a minute, so nobody can try numbers until one fits. */
+function usePinGuard() {
+  const failsRef = useRef(0);
+  const [until, setUntil] = useState(0);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!until) return;
+    const id = setInterval(() => { if (Date.now() >= until) setUntil(0); tick((n) => n + 1); }, 1000);
+    return () => clearInterval(id);
+  }, [until]);
+  const secondsLeft = until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : 0;
+  return {
+    locked: secondsLeft > 0, secondsLeft,
+    wrong: () => { failsRef.current += 1; if (failsRef.current >= 5) { failsRef.current = 0; setUntil(Date.now() + 60_000); } },
+    right: () => { failsRef.current = 0; },
+  };
+}
+type Guard = ReturnType<typeof usePinGuard>;
+const validPin = (v: string) => /^\d{4,6}$/.test(v.trim());
+const DAY = 24 * 60 * 60 * 1000;
+
+const STATE_STYLE: Record<string, string> = {
+  pending: "bg-amber-100 text-amber-900", expired: "bg-muted text-muted-foreground", approved: "bg-success/10 text-success",
+  rejected: "bg-destructive/10 text-destructive", cancelled: "bg-muted text-muted-foreground",
+};
+
+/** Returns a cashier sent for approval, and what became of the recent ones. A supervisor or the owner decides here. */
+function WaitingReturns({ guard, className }: { guard: Guard; className?: string }) {
+  const { t } = useT();
+  const { returnRequests, shifts, currentUser, approveReturn, rejectReturn, cancelReturn } = useStore();
+  const approver = canApproveRefund(currentUser?.staff_role);
+  const [openId, setOpenId] = useState("");
+  const [pin, setPin] = useState("");
+  const [note, setNote] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const openShifts = useMemo(() => new Set(shifts.filter((x) => !x.closed_at).map((x) => x.id)), [shifts]);
+  const rows = useMemo(() => {
+    const now = Date.now();
+    return returnRequests
+      .filter((r) => (approver || r.by_id === currentUser?.id) && now - r.created_at < 3 * DAY)
+      .slice(0, 12)
+      .map((r) => ({ r, state: requestState(r, openShifts) }));
+  }, [returnRequests, openShifts, approver, currentUser?.id]);
+  if (rows.length === 0) return null;
+  const waiting = rows.filter((x) => x.state === "pending").length;
+  const label: Record<string, string> = { pending: t("Waiting"), expired: t("Shift closed"), approved: t("Approved"), rejected: t("Rejected"), cancelled: t("Cancelled") };
+  const tenderText = (r: ReturnRequest) => (r.tender === "mobile" ? t("mobile money") : t("cash"));
+
+  const toggle = (id: string) => { setOpenId(openId === id ? "" : id); setPin(""); setNote(""); setMsg(null); };
+  const run = (r: ReturnRequest, kind: "approve" | "reject" | "cancel") => {
+    const res = kind === "approve" ? approveReturn(r.id, pin) : kind === "reject" ? rejectReturn(r.id, note, pin) : cancelReturn(r.id);
+    if (!res.ok) {
+      if (res.reason === WRONG_PIN) guard.wrong();
+      setPin("");
+      setMsg({ ok: false, text: t(res.reason) });
+      return;
+    }
+    guard.right();
+    setPin(""); setNote("");
+    setMsg({ ok: true, text: kind === "approve" ? `${r.receipt_no}: ${t("Approved. Give back")} ${formatTZS(r.amount)} (${tenderText(r)}).` : `${r.receipt_no}: ${kind === "reject" ? t("Rejected.") : t("Taken back.")}` });
+  };
+
+  return (
+    <section className={className} aria-label={t("Waiting for approval")}>
+      <h3 className="text-sm font-semibold mb-1.5 flex items-center gap-2">{t("Waiting for approval")}{waiting > 0 && <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-bold text-white" aria-label={`${waiting} ${t("Waiting")}`}>{waiting}</span>}</h3>
+      <ul className="divide-y rounded-xl border">
+        {rows.map(({ r, state }) => {
+          const isOpen = openId === r.id;
+          const mine = r.by_id === currentUser?.id;
+          const needsPin = !approver;
+          const blocked = needsPin && guard.locked;
+          return (
+            <li key={r.id}>
+              <button type="button" aria-expanded={isOpen} className="w-full p-2.5 text-left space-y-0.5" onClick={() => toggle(r.id)}>
+                <div className="flex items-start justify-between gap-2 text-sm">
+                  <span className="font-medium">{r.receipt_no} · {formatTZS(r.amount)}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${STATE_STYLE[state]}`}>{label[state]}</span>
+                </div>
+                <div className="text-xs text-muted-foreground">{r.by_name} · {new Date(r.created_at).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</div>
+              </button>
+              {isOpen && (
+                <div className="px-2.5 pb-3 space-y-2 text-sm">
+                  <ul className="list-disc pl-5">{r.summary.map((line, i) => <li key={i}>{line}</li>)}</ul>
+                  <p>{r.status === "rejected" || r.status === "cancelled" ? t("Amount") : t("Give back")} <b>{formatTZS(r.amount)}</b> ({tenderText(r)})</p>
+                  {r.status === "approved" && <p className="text-xs text-muted-foreground">{t("Approved by")} {r.decided_by_name}{r.credit_no ? ` · ${r.credit_no}` : ""}</p>}
+                  {r.status === "rejected" && <p className="text-xs text-muted-foreground">{t("Rejected by")} {r.decided_by_name}{r.note ? ` · ${r.note}` : ""}</p>}
+                  {state === "expired" && <p className="text-xs text-muted-foreground">{t("This shift is closed, so the money cannot come out of its drawer any more. A supervisor or the owner can reject it.")}</p>}
+                  {(state === "pending" || state === "expired") && (
+                    <div className="space-y-2">
+                      {needsPin && (
+                        <div className="space-y-1">
+                          <Input type="password" inputMode="numeric" autoComplete="off" maxLength={6} placeholder={t("Supervisor PIN")} aria-label={t("Supervisor PIN")} className="h-11" value={pin} disabled={blocked} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} />
+                          {blocked && <p className="text-xs text-destructive">{t("Too many wrong PINs. Try again in")} {guard.secondsLeft} {t("seconds")}</p>}
+                        </div>
+                      )}
+                      <Input placeholder={t("Reason, if you reject")} aria-label={t("Reason, if you reject")} className="h-11" value={note} onChange={(e) => setNote(e.target.value)} />
+                      <div className="flex flex-wrap gap-2">
+                        {state === "pending" && <Button type="button" className="h-11" disabled={blocked || (needsPin && !validPin(pin))} onClick={() => run(r, "approve")}>{t("Approve")}</Button>}
+                        {(approver || validPin(pin)) && <Button type="button" variant="outline" className="h-11" disabled={blocked} onClick={() => run(r, "reject")}>{t("Reject")}</Button>}
+                        {mine && <Button type="button" variant="ghost" className="h-11" onClick={() => run(r, "cancel")}>{t("Take back")}</Button>}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {msg && <p role="status" className={`mt-1.5 text-sm font-semibold ${msg.ok ? "" : "text-destructive"}`}>{msg.text}</p>}
+    </section>
+  );
+}
+
 export function ReturnDialog() {
   const { t } = useT();
-  const { orders, returnItems } = useStore();
+  const { orders, returnItems, requestReturn, returnRequests, shifts, currentUser } = useStore();
+  const needsApproval = returnNeedsApproval(currentUser?.staff_role);
+  const approver = canApproveRefund(currentUser?.staff_role);
+  const guard = usePinGuard();
+  const [pin, setPin] = useState("");
   const [open, setOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [receipt, setReceipt] = useState("");
@@ -106,29 +226,55 @@ export function ReturnDialog() {
   const preview = order && !order.reversed && lines.length ? buildReturn(order, orders, lines, false, "") : null;
   const toShelf = lines.filter((l) => l.reason && !l.held).length, toGrn = lines.filter((l) => l.held).length;
 
-  const reset = () => { setQty({}); setMsg(null); setWhy({}); setDoubt({}); };
+  const reset = () => { setQty({}); setMsg(null); setWhy({}); setDoubt({}); setPin(""); };
   const close = () => { setOpen(false); setReceipt(""); setPick(""); reset(); };
   const setLine = (i: number, n: number) => setQty((prev) => ({ ...prev, [i]: Math.max(0, Math.min(left[i] ?? 0, Number.isFinite(n) ? n : 0)) }));
 
   const submit = () => {
     if (!order || !ready) return;
-    const res = returnItems(order.id, lines, "", false);
-    if (!res.ok) { setMsg({ ok: false, text: res.reason }); return; }
-    setQty({}); setWhy({}); setDoubt({});
+    if (needsApproval && guard.locked) return;
+    const res = returnItems(order.id, lines, "", false, needsApproval ? pin : undefined);
+    if (!res.ok) {
+      if (res.reason === WRONG_PIN) guard.wrong();
+      setPin("");
+      setMsg({ ok: false, text: t(res.reason) });
+      return;
+    }
+    guard.right();
+    setQty({}); setWhy({}); setDoubt({}); setPin("");
     setMsg({
       ok: true,
-      text: `${res.order.receipt_no}: ${t("give back")} ${formatTZS(-res.order.total_amount)} (${res.order.tender === "mobile" ? t("mobile money") : t("cash")}). ${toShelf && toGrn ? t("Some goods are back on the shelf and some went to the GRN manager to inspect.") : toGrn ? t("The goods went to the GRN manager to inspect.") : t("The goods are back on the shelf.")}`,
+      text: `${res.order.receipt_no}: ${t("give back")} ${formatTZS(-res.order.total_amount)} (${res.order.tender === "mobile" ? t("mobile money") : t("cash")}).${res.order.return_approved_by ? ` ${t("Approved by")} ${res.order.return_approved_by}.` : ""} ${toShelf && toGrn ? t("Some goods are back on the shelf and some went to the GRN manager to inspect.") : toGrn ? t("The goods went to the GRN manager to inspect.") : t("The goods are back on the shelf.")}`,
     });
   };
+  // The cashier does not wait for a supervisor at the till: the return is parked, nothing moves, and a supervisor approves it with their PIN.
+  const sendForApproval = () => {
+    if (!order || !ready) return;
+    const res = requestReturn(order.id, lines);
+    if (!res.ok) { setMsg({ ok: false, text: t(res.reason) }); return; }
+    setQty({}); setWhy({}); setDoubt({}); setPin("");
+    setMsg({ ok: true, text: `${res.value.request.receipt_no}: ${t("Sent for approval.")} ${t("This return waits for a supervisor or the owner. Do not give the money until it is approved.")}` });
+  };
+  const waitingCount = useMemo(() => {
+    if (!approver) return 0;
+    const live = new Set(shifts.filter((x) => !x.closed_at).map((x) => x.id));
+    return returnRequests.filter((r) => requestState(r, live) === "pending").length;
+  }, [approver, returnRequests, shifts]);
 
-  if (!open) return <Button variant="outline" aria-label={t("Customer return")} title={t("Customer return")} className="h-12 w-12 px-0 shrink-0 sm:h-11 sm:w-auto sm:px-4" onClick={() => setOpen(true)}><Undo2 className="w-5 h-5 sm:hidden" /><span className="hidden sm:inline">{t("Customer return")}</span></Button>;
+  if (!open) return (
+    <Button variant="outline" aria-label={t("Customer return")} title={t("Customer return")} className="relative h-12 w-12 px-0 shrink-0 sm:h-11 sm:w-auto sm:px-4" onClick={() => setOpen(true)}>
+      <Undo2 className="w-5 h-5 sm:hidden" /><span className="hidden sm:inline">{t("Customer return")}</span>
+      {waitingCount > 0 && <span data-testid="return-waiting-badge" className="absolute -right-1.5 -top-1.5 min-w-5 rounded-full bg-amber-500 px-1.5 text-xs font-bold leading-5 text-white" title={`${waitingCount} ${t("Waiting for approval")}`}>{waitingCount}</span>}
+    </Button>
+  );
   return (
     <>
       <Modal title={t("Customer return")} icon={<Undo2 className="w-5 h-5" />} onClose={close} size="xl" dismissOnBackdrop={false}>
         <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
           <LostStockBox />
+          <WaitingReturns guard={guard} className={`${approver ? "order-first" : ""} sm:order-none sm:col-start-2 sm:row-start-2`} />
 
-          <div className="space-y-3 sm:col-start-1 sm:row-start-1 sm:row-span-2">
+          <div className="space-y-3 sm:col-start-1 sm:row-start-1 sm:row-span-3">
             <div className="flex gap-2">
               <Input autoFocus placeholder={t("Receipt number")} aria-label={t("Receipt number")} value={receipt} onChange={(e) => { setReceipt(e.target.value); setPick(""); reset(); }} />
               <Button type="button" variant="outline" className="h-11 shrink-0" onClick={() => setScanning(true)}><ScanBarcode className="w-4 h-4 mr-2" />{t("Scan receipt")}</Button>
@@ -198,10 +344,25 @@ export function ReturnDialog() {
               </>
             )}
 
+            {needsApproval && order && !order.reversed && ready && (
+              <div className="rounded-xl border p-3 space-y-2">
+                <label className="text-sm font-semibold" htmlFor="return-supervisor-pin">{t("Supervisor PIN")}</label>
+                <Input id="return-supervisor-pin" type="password" inputMode="numeric" autoComplete="off" maxLength={6} placeholder="••••" className="h-11 max-w-40 text-center tracking-widest" value={pin} disabled={guard.locked} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} />
+                <p className="text-xs text-muted-foreground">{t("A supervisor or the owner types their PIN to give back the money. If they are not here, send it for approval.")}</p>
+                {guard.locked && <p className="text-xs text-destructive">{t("Too many wrong PINs. Try again in")} {guard.secondsLeft} {t("seconds")}</p>}
+              </div>
+            )}
             {msg && <p role="status" className={`text-sm font-semibold ${msg.ok ? "" : "text-destructive"}`}>{msg.text}</p>}
-            <div className="flex gap-2 justify-end">
+            <div className="flex flex-wrap gap-2 justify-end">
               <Button variant="outline" onClick={close}>{t("Close")}</Button>
-              <Button onClick={submit} disabled={!order || order.reversed || !ready}>{t("Refund items")}</Button>
+              {needsApproval ? (
+                <>
+                  <Button variant="outline" onClick={sendForApproval} disabled={!order || order.reversed || !ready}>{t("Send for approval")}</Button>
+                  <Button onClick={submit} disabled={!order || order.reversed || !ready || !validPin(pin) || guard.locked}>{t("Refund with PIN")}</Button>
+                </>
+              ) : (
+                <Button onClick={submit} disabled={!order || order.reversed || !ready}>{t("Refund items")}</Button>
+              )}
             </div>
           </div>
 
