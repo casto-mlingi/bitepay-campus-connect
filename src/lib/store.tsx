@@ -1,8 +1,9 @@
 import { useSnapshotSync, type SyncState } from "@/lib/use-snapshot-sync";
 import { nextStaffCode } from "./staff-code";
 import { recordBlock, type StaffRecord } from "./staff-records";
-import { forgetLogin, offlineLogin, rememberLogin } from "./offline-login";
+import { forgetLogin, hasOfflineLogin, offlineLogin, rememberLogin } from "./offline-login";
 import { decideReplay, isOpenQueued, QUEUE_VERSION } from "./queued-sales";
+import { withinTime, recordSignIn, SIGNIN_SERVER_WAIT_MS, FIRST_SIGNIN_SERVER_WAIT_MS, SignInTimeout } from "./signin-timing";
 import { isBill } from "./payables";
 import type { MarginException, MarginPolicy } from "./margin";
 import { repriced } from "./shelf-label";
@@ -922,7 +923,8 @@ type Ctx = {
   }) => Ok | Fail;
 
 
-  login: (phone: string, password: string) => Promise<Profile | null>;
+  /** `onStage` lets the sign-in screen say what it is waiting for (checking the account, or downloading this business's data). */
+  login: (phone: string, password: string, onStage?: (stage: "checking" | "downloading") => void) => Promise<Profile | null>;
   signup: (name: string, phone: string, password: string, store_id: string) => Profile | null;
   logout: () => void;
   hasStaffRole: (min: StaffRole) => boolean;
@@ -2436,15 +2438,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
 
     },
-    async login(phone, password) {
+    async login(phone, password, onStage) {
+      const started = Date.now();
       let result: Awaited<ReturnType<typeof loginUser>>;
       try {
-        result = await loginUser({ data: { phone, password } });
+        // A phone that has signed in here before only waits a short while for the server: on a weak connection it would
+        // otherwise sit until the network itself gives up (often ~30 s) and only then open without internet.
+        const wait = hasOfflineLogin(phone) ? SIGNIN_SERVER_WAIT_MS : FIRST_SIGNIN_SERVER_WAIT_MS;
+        result = await withinTime(loginUser({ data: { phone, password } }), wait);
       } catch (error) {
-        // No connection: allow someone who signed in on this device recently.
+        // No (usable) connection: allow someone who signed in on this device recently.
         const id = await offlineLogin(phone, password);
         const known = profiles.find((p) => p.id === id && !p.disabled);
-        if (!known) throw error;
+        if (!known) { recordSignIn({ at: started, route: "failed", ms: Date.now() - started }); throw error instanceof SignInTimeout ? new Error("The server did not answer. Check your internet and try again.") : error; }
+        recordSignIn({ at: started, route: error instanceof SignInTimeout ? "offline-after-timeout" : "offline", ms: Date.now() - started });
         setCurrentUserId(known.id);
         return known;
       }
@@ -2452,11 +2459,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveSessionToken(result.token);
       void rememberLogin(phone, password, result.user.id);
       let u = profiles.find((p) => p.id === result.user.id);
+      let pullMs: number | undefined;
       if (!u) {
         // Created on another device: fetch the latest records, then continue.
+        onStage?.("downloading");
+        const pullStart = Date.now();
         try { await sync.pullNow(); } catch { /* fall back below */ }
+        pullMs = Date.now() - pullStart;
         u = { id: result.user.id, full_name: result.user.full_name, phone, password, wallet_balance: 0, role: result.user.role as Profile["role"], staff_role: (result.user.staff_role ?? undefined) as Profile["staff_role"], store_id: result.store_id ?? undefined, created_at: Date.now() } as Profile;
       }
+      recordSignIn({ at: started, route: "online", ms: Date.now() - started, pull_ms: pullMs });
       if (u.disabled) return null;
       setCurrentUserId(u.id);
       setProfiles((prev) => prev.map((p) => p.id === u.id ? { ...p, last_login: Date.now() } : p));

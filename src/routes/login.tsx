@@ -1,8 +1,8 @@
 import { APP_VERSION } from "@/lib/app-version";
 import { BrandLogo } from "@/components/brand-logo";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { ChefHat, ArrowRight, Eye, EyeOff, Store as StoreIcon, User, ShieldCheck, LifeBuoy, ArrowLeft } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChefHat, ArrowRight, Loader2, Eye, EyeOff, Store as StoreIcon, User, ShieldCheck, LifeBuoy, ArrowLeft } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,15 @@ function LoginPage() {
   const [signupStoreId, setSignupStoreId] = useState<string>("");
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState("");
+  // While the server is being asked: show it, and say so when the connection is slow.
+  const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState<"checking" | "downloading">("checking");
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!busy) { setSlow(false); return; }
+    const t = window.setTimeout(() => setSlow(true), 6000);
+    return () => window.clearTimeout(t);
+  }, [busy]);
   // First sign-in: the counter-issued password must be replaced before continuing.
   const [mustChange, setMustChange] = useState<{ id: string; name: string } | null>(null);
   const [newPw, setNewPw] = useState("");
@@ -47,10 +56,16 @@ function LoginPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true); setStage("checking");
+    try { await run(); } finally { setBusy(false); }
+  };
+
+  const run = async () => {
     setError("");
     if (tab === "staff") {
       let u;
-      try { u = await login(phone, password); } catch { return setError("Could not verify your account. Please retry when connected."); }
+      try { u = await login(phone, password, setStage); } catch (e) { return setError(e instanceof Error && /did not answer/.test(e.message) ? e.message : "Could not verify your account. Please retry when connected."); }
       if (!u) return setError("Invalid phone or password (or account disabled)");
       if (u.role !== "staff") return setError("This account is a customer account. Use the Customer tab.");
       navigate({ to: "/staff" });
@@ -58,7 +73,7 @@ function LoginPage() {
     }
     if (mode === "login") {
       let u;
-      try { u = await login(phone, password); } catch { return setError("Could not verify your account. Please retry when connected."); }
+      try { u = await login(phone, password, setStage); } catch (e) { return setError(e instanceof Error && /did not answer/.test(e.message) ? e.message : "Could not verify your account. Please retry when connected."); }
       if (!u) return setError("Invalid phone or password");
       if (u.role !== "customer") return setError("This account is a staff account. Use the Staff tab.");
       if (u.must_change_password) { setMustChange({ id: u.id, name: u.full_name }); return; }
@@ -215,9 +230,10 @@ function LoginPage() {
               )}
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
-            <Button type="submit" className="w-full h-12 rounded-xl text-base font-semibold bg-primary hover:bg-primary/90">
-              {tab === "customer" && mode === "signup" ? "Create account" : "Sign in"} <ArrowRight className="ml-2 w-4 h-4" />
+            <Button type="submit" disabled={busy} className="w-full h-12 rounded-xl text-base font-semibold bg-primary hover:bg-primary/90">
+              {busy ? <><Loader2 className="mr-2 w-4 h-4 animate-spin" /> {stage === "downloading" ? "Loading your shop data…" : "Signing in…"}</> : <>{tab === "customer" && mode === "signup" ? "Create account" : "Sign in"} <ArrowRight className="ml-2 w-4 h-4" /></>}
             </Button>
+            {busy && slow && <p role="status" className="text-xs text-muted-foreground">{stage === "downloading" ? "Downloading your shop data. This can take a minute on a slow connection." : "Slow connection, still trying. If you have signed in on this phone before, it will open without internet in a few seconds."}</p>}
           </form>
 
           {tab === "customer" && (
