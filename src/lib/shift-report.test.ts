@@ -221,3 +221,15 @@ test("sales rung offline and not sent yet are flagged on an open report, not on 
   const closed = { ...(shift as object), closed_at: 9_000, verified_close: true, expected_cash: 1 } as never;
   assert.equal(buildShiftReport(closed, data(), all, { now: 12_000, queuedSales: { count: 3, amount: 12000 } }).warnings.some((q) => q.kind === "queued"), false);
 });
+
+test("sales a person set aside show on both the open and the closed report, with the reason, and are not in the totals", () => {
+  const aside = { count: 1, amount: 4500, reasons: ["Customer not found"] };
+  const x = buildShiftReport(shift, data(), all, { now: 5_000, asideSales: aside });
+  const w = x.warnings.find((q) => q.kind === "aside")!;
+  assert.equal(w.count, 1); assert.equal(w.amount, 4500);
+  assert.match(w.text, /1 sale \(TZS 4,500\) could not be sent and was set aside/); assert.match(w.text, /Customer not found/); assert.match(w.text, /Not in these totals/);
+  assert.match(shiftReportHtml(x), /set aside/);
+  const closed = { ...(shift as object), closed_at: 9_000, verified_close: true, expected_cash: 1 } as never;
+  assert.equal(buildShiftReport(closed, data(), all, { now: 12_000, asideSales: aside }).warnings.some((q) => q.kind === "aside"), true, "the manager reads it on the Z report too");
+  assert.equal(buildShiftReport(shift, data(), all, { now: 5_000, asideSales: { count: 0, amount: 0, reasons: [] } }).warnings.length, 0);
+});

@@ -1,3 +1,4 @@
+import { WaitingSales } from "@/components/waiting-sales";
 import { maxLineQty, remainingStock } from "@/lib/pos-stock";
 import { ItemIcon } from "@/components/item-icon";
 import { storeFeatures } from "@/lib/store-modules";
@@ -44,7 +45,7 @@ type Tender = "cash" | "mobile";
 
 function POS() {
   const { currentUser, sessionReady, products, profiles, findCustomer, posSale, posCashSale, topUp, reverseSale, recordVoid, sendReceiptMessage,
-    availablePlates, activeShift, isOnline, pendingSales, enqueueSale, syncOutbox, hasStaffRole, verifyWalletPin,
+    availablePlates, activeShift, isOnline, pendingSales, enqueueSale, hasStaffRole, verifyWalletPin,
     waiterTablesEnabled, waiterForTable, can, store, scanWalletCustomer, requestRefund, tableAssignments, openBills, saveBill, closeBill, hotelStays, chargeToRoom } = useStore();
   const navigate = useNavigate();
   const retail = isRetail(store?.business_type);
@@ -364,11 +365,6 @@ function POS() {
     const log = sendReceiptMessage(lastReceipt.order, channel);
     if (!log) { showToast("No phone on file for this customer"); return; }
     showToast(`${channel === "sms" ? "SMS" : "WhatsApp"} receipt sent to ${log.to_phone}`);
-  };
-
-  const doSync = () => {
-    const r = syncOutbox();
-    showToast(`Synced ${r.synced} sale${r.synced === 1 ? "" : "s"}${r.failed ? ` · ${r.failed} failed` : ""}`);
   };
 
   // Fiscal machine (EFD) of this till: nothing happens unless the owner added one in Settings → Fiscal machines.
@@ -725,12 +721,7 @@ function POS() {
           <WifiOff className="w-4 h-4" /> Offline — everything is saved on this device ({pendingSales.length} waiting).
         </div>
       )}
-      {isOnline && pendingSales.length > 0 && (
-        <div className="mb-3 rounded-2xl border border-primary/40 bg-primary/5 p-3 flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2 text-sm text-primary"><CloudUpload className="w-4 h-4" /> {pendingSales.length} sale(s) ready to send.</span>
-          <Button size="sm" onClick={doSync}>Send now</Button>
-        </div>
-      )}
+      {isOnline && pendingSales.length > 0 && <div className="mb-3"><WaitingSales onToast={showToast} /></div>}
 
       <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_400px] gap-4 lg:gap-6 pb-28 md:pb-0">
         <section className="min-w-0">
