@@ -8,21 +8,10 @@ import { addMonths, monthlyReport, monthlyReportCsv, monthlyReportDocument } fro
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { downloadCsv } from "@/components/period-picker";
+import { printHtml } from "@/lib/print-frame";
 
 const roleOf = (p: Profile, storeId: string) => p.memberships?.find((m) => m.store_id === storeId)?.staff_role ?? p.staff_role ?? "cashier";
 const BAND = { good: "text-emerald-700", fair: "text-amber-700", low: "text-red-700", none: "text-muted-foreground" } as const;
-
-/** Prints through a hidden frame, like a receipt: no new window for a pop-up blocker to stop. */
-function printHtml(html: string): boolean {
-  const frame = document.body.appendChild(document.createElement("iframe"));
-  frame.style.cssText = "position:fixed;width:0;height:0;border:0";
-  const w = frame.contentWindow;
-  if (!w) { frame.remove(); return false; }
-  setTimeout(() => frame.remove(), 60_000);
-  w.document.write(html); w.document.close(); w.focus();
-  setTimeout(() => w.print(), 200);
-  return true;
-}
 
 export function MonthlyReportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useT();
