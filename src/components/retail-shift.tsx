@@ -24,12 +24,14 @@ export function lossText(l: ShiftStockLine) {
 
 /** The report of one shift, worked out from what this device holds. X while the shift is open, Z once it is closed. */
 export function useShiftReport() {
-  const { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store } = useStore();
+  const { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store, bank, can } = useStore();
+  // Only people who may see the finances get the bank balance on the paper.
+  const bankBalance = can("finance.view") ? bank : undefined;
   return useMemo(() => {
     const features = { delivery: storeFeatures(store).onlineOrders, wallets: storeFeatures(store).prepaidWallet, vat: vatActive(store) };
     const data = { orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords };
-    return (shift: Shift): ShiftReport => buildShiftReport(shift, data, features, { describeLoss: lossText });
-  }, [orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store]);
+    return (shift: Shift): ShiftReport => buildShiftReport(shift, data, features, { describeLoss: lossText, bankBalance });
+  }, [orders, transactions, purchases, expenses, vendorPayments, fundTransfers, riderHandovers, returnRecords, store, bankBalance]);
 }
 
 const toneClass = (l: ReportLine) => l.tone === "bad" ? "text-destructive" : l.tone === "good" ? "text-success" : "";
@@ -64,19 +66,36 @@ export function ShiftSoFar({ shift }: { shift: Shift }) {
   const sales = report.sections[0].lines;
   const net = sales.find((l) => l.label === "Net sales")?.amount ?? 0;
   const count = sales.find((l) => l.label === "Receipts")?.text ?? "";
+  const opened = new Date(shift.opened_at);
+  const days = Math.floor((Date.now() - shift.opened_at) / 86_400_000);
   return (
     <section className="bg-surface border rounded-2xl p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="font-bold text-lg">{t("Shift so far")}</h2>
           <p className="text-xs text-muted-foreground">{t("Checking only: nothing here closes the shift.")}</p>
+          <p className="text-xs text-muted-foreground">{t("Open since")} {opened.toLocaleDateString("en-GB")} {opened.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</p>
         </div>
         <Button type="button" variant="outline" size="sm" className="h-10" onClick={() => printShiftReport(report, store)}><Printer className="w-4 h-4 mr-1.5" /> {t("Print X report")}</Button>
       </div>
+      {report.warning && (
+        <div role="alert" className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-3 flex items-start gap-2">
+          <AlertTriangle className="w-5 h-5 text-warning-foreground shrink-0 mt-0.5" />
+          <div className="text-sm"><div className="font-bold">{t("This shift has been open for")} {days} {t(days === 1 ? "day" : "days")}</div><p className="text-xs text-muted-foreground">{t("It is probably an old shift that was never closed, so today's report starts from the wrong day. Close it with Close shift, then open a new shift for today.")}</p></div>
+        </div>
+      )}
       <div className="mt-3 grid grid-cols-2 gap-3">
         <div className="rounded-xl bg-muted/50 p-3"><div className="text-xs text-muted-foreground">{t("Net sales")}</div><div className="text-xl font-bold tabular-nums">{formatTZS(net)}</div><div className="text-xs text-muted-foreground">{count}</div></div>
         <div className="rounded-xl bg-muted/50 p-3"><div className="text-xs text-muted-foreground">{t("Cash expected in drawer")}</div><div className="text-xl font-bold tabular-nums">{formatTZS(report.expectedCash)}</div></div>
       </div>
+      <details className="mt-3 text-sm rounded-xl border bg-background px-3 py-2">
+        <summary className="cursor-pointer font-semibold">{t("X report or Z report? What is the difference?")}</summary>
+        <ul className="mt-2 space-y-1.5 text-xs text-muted-foreground list-disc pl-4">
+          <li><b className="text-foreground">{t("X report")}</b>: {t("a check you can print any time. The shift stays open and nothing is closed.")}</li>
+          <li><b className="text-foreground">{t("Z report")}</b>: {t("the final report of the shift. It prints when you close the shift, with the counted cash, the difference and the receiver's name.")}</li>
+          <li>{t("To get the Z report, close the shift with the button Close shift & print Z report. A closed shift's Z report can be printed again from the shift list, marked COPY.")}</li>
+        </ul>
+      </details>
       <div className="mt-4"><Sections report={report} /></div>
     </section>
   );
@@ -226,11 +245,11 @@ export function CloseShiftCard({ shift, onClosed, onToast, onLossNeeded }: { shi
         <label className="block"><span className="text-xs text-muted-foreground">{t("Receiving cashier or manager")}</span><select aria-label="Handover witness" className="w-full min-h-12 rounded-lg border bg-background px-3 text-sm" value={witness} onChange={(e) => setWitness(e.target.value)}><option value="">{t("Select staff member")}</option>{receivers.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label>
         <label className="block"><span className="text-xs text-muted-foreground">{t("Receiver’s staff PIN")}</span><Input aria-label="Receiver staff PIN" type="password" autoComplete="off" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} className="mt-1 h-11" /></label>
         <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Add a note")}</summary><textarea aria-label="Shift note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="mt-2 w-full px-3 py-2 rounded-lg border bg-background text-sm" placeholder={t("Explain a difference if there is one…")} /></details>
-        <label className="flex items-center gap-2 text-sm min-h-9"><input type="checkbox" className="w-4 h-4 accent-primary" checked={print} onChange={(e) => setPrint(e.target.checked)} /> {t("Print the report after closing")}</label>
+        <label className="flex items-center gap-2 text-sm min-h-9"><input type="checkbox" className="w-4 h-4 accent-primary" checked={print} onChange={(e) => setPrint(e.target.checked)} /> {t("Print the Z report after closing")}</label>
       </div>
       {!closing && need && cash > 0 && <p className="mt-3 text-xs text-warning-foreground bg-warning/15 rounded-lg px-3 py-2">{t(need)}</p>}
       <Button onClick={close} disabled={closing || !!need} variant="destructive" className="w-full mt-4 h-12">
-        <Square className="w-4 h-4 mr-2" /> {closing ? t("Confirming…") : print ? t("Close shift & print report") : t("Close shift")}
+        <Square className="w-4 h-4 mr-2" /> {closing ? t("Confirming…") : print ? t("Close shift & print Z report") : t("Close shift")}
       </Button>
     </aside>
   );
@@ -251,7 +270,7 @@ export function ShiftReportModal({ shift, onClose, alreadyPrinted = true }: { sh
       {report.notes && <p className="mt-3 text-sm rounded-lg bg-muted/50 p-3">{report.notes}</p>}
       <div className="mt-4 flex gap-2">
         <Button variant="outline" onClick={onClose} className="flex-1 h-11">{t("Done")}</Button>
-        <Button onClick={() => { printShiftReport(report, store, printed); setPrinted(true); }} className="flex-1 h-11"><Printer className="w-4 h-4 mr-2" /> {printed ? t("Print again (COPY)") : t("Print report")}</Button>
+        <Button onClick={() => { printShiftReport(report, store, printed); setPrinted(true); }} className="flex-1 h-11"><Printer className="w-4 h-4 mr-2" /> {report.kind === "Z" ? (printed ? t("Print Z report again (COPY)") : t("Print Z report")) : printed ? t("Print again (COPY)") : t("Print report")}</Button>
       </div>
     </Modal>
   );
