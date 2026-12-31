@@ -65,3 +65,18 @@ export function mayCountShift(role: string | undefined, userId: string, shift: C
 }
 
 export function validCount(counted: number) { return Number.isSafeInteger(counted) && counted >= 0; }
+
+/** A shift that stays open longer than this was almost certainly forgotten: it takes no new sales (while online) until it is closed. */
+export const STALE_SHIFT_MS = 24 * 3_600_000;
+export const isStaleShift = (s: { opened_at: number; closed_at?: number }, now = Date.now()) => !s.closed_at && now - s.opened_at >= STALE_SHIFT_MS;
+
+type SaleRow = { store_id: string; cashier_id?: string; shift_id?: string; created_at: number; total_amount: number; is_reversal?: boolean };
+/**
+ * Sales this cashier rang between the shift's opening and its closing (or now) that are NOT on the shift.
+ * A report only adds up what is stamped with its shift, so these would be missing from it: the report says so.
+ */
+export function salesOutsideShift(shift: { id: string; store_id: string; cashier_id: string; opened_at: number; closed_at?: number }, orders: SaleRow[], now = Date.now()) {
+  const to = shift.closed_at ?? now;
+  const rows = orders.filter((o) => o.store_id === shift.store_id && o.cashier_id === shift.cashier_id && o.shift_id !== shift.id && !o.is_reversal && o.total_amount > 0 && o.created_at >= shift.opened_at && o.created_at <= to);
+  return { count: rows.length, amount: Math.round(rows.reduce((n, o) => n + o.total_amount, 0)), withoutShift: rows.filter((o) => !o.shift_id).length };
+}

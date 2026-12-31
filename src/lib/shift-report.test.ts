@@ -133,12 +133,14 @@ test("an open shift older than a day is flagged as one that was never closed; a 
   const old = { ...(shift as object), opened_at: opened } as never;
   const r = buildShiftReport(old, data(), all, { now: opened + 8 * DAY + 23 * HOUR + 5 * 60_000 });
   assert.equal(r.openFor, "8 days 23 h");
-  assert.match(r.warning ?? "", /open for 8 days 23 h/);
+  assert.deepEqual(r.warnings.map((w) => w.kind), ["stale"]);
+  assert.equal(r.warnings[0].days, 8);
+  assert.match(r.warnings[0].text, /open for 8 days 23 h/);
   const fresh = buildShiftReport(old, data(), all, { now: opened + 5 * HOUR + 20 * 60_000 });
   assert.equal(fresh.openFor, "5 h 20 min");
-  assert.equal(fresh.warning, undefined);
+  assert.deepEqual(fresh.warnings, []);
   const closed = buildShiftReport({ ...(old as object), closed_at: opened + 9 * DAY, expected_cash: 1, expected_mobile: 0, counted_cash: 1, counted_mobile: 0 } as never, data(), all, { now: opened + 10 * DAY });
-  assert.equal(closed.warning, undefined);
+  assert.deepEqual(closed.warnings, []);
   assert.equal(closed.openFor, undefined);
   assert.match(shiftReportHtml(r), /WARNING/); assert.match(shiftReportHtml(r), /Open for/); assert.match(shiftReportHtml(r), /8 days 23 h/);
   assert.doesNotMatch(shiftReportHtml(fresh), /WARNING/);
@@ -183,4 +185,39 @@ test("a shift closed without counting: the report says the manager counts it; on
   assert.equal(get(cl, "Float left in drawer"), undefined, "those were the system's assumption, not something anyone said");
   assert.equal(c.countedBy, "Neema");
   assert.match(shiftReportHtml(c), /Counted by/); assert.match(shiftReportHtml(c), /Neema/);
+});
+
+test("sales the same cashier rang during the shift's hours but on another shift (or none) are reported as missing, never silently left out", () => {
+  const opened = 1_000_000, now = opened + 10 * 3_600_000;
+  const mine = { ...(shift as object), opened_at: opened } as never;
+  const row = (id: string, over: Record<string, unknown>) => ({ id, store_id: "s1", cashier_id: "u1", created_at: opened + 3_600_000, total_amount: 1000, ...over });
+  const d = (orders: unknown[]) => data({ orders, transactions: [], purchases: [], expenses: [], vendorPayments: [], fundTransfers: [], riderHandovers: [], returnRecords: [] });
+  const r = buildShiftReport(mine, d([
+    row("a", { shift_id: "SH1", total_amount: 800, cash_delta: 800, tender: "cash" }),
+    row("b", { shift_id: "SH-other", total_amount: 5000 }),
+    row("c", { total_amount: 2500 }),
+    row("d", { shift_id: "SH-other", total_amount: 700, cashier_id: "someone-else" }),
+    row("e", { shift_id: "SH-other", total_amount: 900, created_at: opened - 1 }),
+    row("f", { shift_id: "SH-other", total_amount: 900, created_at: now + 1 }),
+    row("g", { shift_id: "SH-other", total_amount: -400, is_reversal: true }),
+    row("h", { shift_id: "SH-other", total_amount: 3000, store_id: "s2" }),
+  ]), all, { now });
+  assert.equal(get(lines(r, "Sales"), "Net sales")?.amount, 800, "the report still adds up only what is on the shift");
+  const w = r.warnings.find((x) => x.kind === "outside")!;
+  assert.equal(w.count, 2); assert.equal(w.amount, 7500);
+  assert.match(w.text, /2 sales \(TZS 7,500\) by Amina/); assert.match(w.text, /some on no shift at all/); assert.match(w.text, /missing from this report/);
+  assert.match(shiftReportHtml(r), /WARNING/); assert.match(shiftReportHtml(r), /missing from this report/); assert.match(shiftReportHtml(r), /Sales of this shift only/);
+  assert.deepEqual(buildShiftReport(mine, d([row("a", { shift_id: "SH1", total_amount: 800, cash_delta: 800, tender: "cash" })]), all, { now }).warnings, [], "nothing outside, nothing flagged");
+  const closed = buildShiftReport({ ...(mine as object), closed_at: opened + 2 * 3_600_000, expected_cash: 50800, counted_cash: 50800, cash_variance: 0 } as never, d([row("b", { shift_id: "SH-other", total_amount: 5000 }), row("late", { shift_id: "SH-other", total_amount: 111, created_at: opened + 3 * 3_600_000 })]), all, { now });
+  assert.equal(closed.warnings.find((x) => x.kind === "outside")?.count, 1, "a closed shift looks only up to its closing time");
+});
+
+test("sales rung offline and not sent yet are flagged on an open report, not on a closed one", () => {
+  const x = buildShiftReport(shift, data(), all, { now: 5_000, queuedSales: { count: 3, amount: 12000 } });
+  const w = x.warnings.find((q) => q.kind === "queued")!;
+  assert.equal(w.count, 3); assert.equal(w.amount, 12000);
+  assert.match(w.text, /3 sales \(TZS 12,000\) rung offline are waiting to be sent/);
+  assert.equal(buildShiftReport(shift, data(), all, { now: 5_000, queuedSales: { count: 0, amount: 0 } }).warnings.length, 0);
+  const closed = { ...(shift as object), closed_at: 9_000, verified_close: true, expected_cash: 1 } as never;
+  assert.equal(buildShiftReport(closed, data(), all, { now: 12_000, queuedSales: { count: 3, amount: 12000 } }).warnings.some((q) => q.kind === "queued"), false);
 });

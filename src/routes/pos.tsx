@@ -17,6 +17,7 @@ import { scanBeep, scanErrorBeep } from "@/lib/scan-feedback";
 import { productDepartment, deptLabel } from "@/lib/pack-units";
 import { useExpiry } from "@/lib/use-expiry";
 import { PayDialog } from "@/components/pay-dialog";
+import { isStaleShift } from "@/lib/shift-controls";
 import { StaffCredit } from "@/components/staff-credit";
 import { ReturnDialog } from "@/components/return-dialog";
 import { isRetail, waiterCanTakePayment, waiterWalletOnly } from "@/lib/business-rules";
@@ -711,6 +712,12 @@ function POS() {
         <div className="mb-2 sm:mb-3 rounded-xl sm:rounded-2xl border border-amber-400/60 bg-amber-50 px-3 py-1.5 sm:p-3 flex items-center justify-between gap-3 text-amber-900">
           <span className="flex items-center gap-2 text-xs sm:text-sm"><ClipboardCheck className="w-4 h-4 shrink-0" /> <span className="sm:hidden">No shift open · payments need a shift</span><span className="hidden sm:inline">No shift open. You can save bills; payments need a shift.</span></span>
           <Link to="/shift" className="text-sm font-bold underline shrink-0">Open shift</Link>
+        </div>
+      )}
+      {activeShift && isStaleShift(activeShift) && (
+        <div role="alert" className="mb-2 sm:mb-3 rounded-xl sm:rounded-2xl border border-red-400/60 bg-red-50 px-3 py-2 sm:p-3 flex items-center justify-between gap-3 text-red-900">
+          <span className="flex items-center gap-2 text-xs sm:text-sm"><ClipboardCheck className="w-4 h-4 shrink-0" /> Your shift has been open for {Math.floor((Date.now() - activeShift.opened_at) / 86_400_000)} day(s). Close it and open a new one{isOnline ? " before selling" : " when you are back online"}.</span>
+          <Link to="/shift" className="text-sm font-bold underline shrink-0">Close shift</Link>
         </div>
       )}
       {!isOnline && (
