@@ -10,8 +10,9 @@ import { repriced } from "./shelf-label";
 import { nextBarcodes } from "./shelf-label";
 import { STAFF_CREDIT_LIMIT } from "./staff-debts";
 import { staffDebtBalances } from "./staff-debts";
-import { buildReturn, reasonSummary, type ReturnLine } from "./returns";
+import { buildReturn, creditNoteFor, reasonSummary, type ReturnLine } from "./returns";
 import { previewClear, type ClearScope, type LossClear } from "./loss-clear";
+import { approverByPin, creditIdFor, decided, pendingOnOrder, requestsOf, returnNeedsApproval, WRONG_PIN, type ReturnRequest } from "./return-requests";
 import { storeFeatures } from "./store-modules";
 import { createMemo, type BranchData } from "./store-finance";
 import { saleTax, orderTaxFields, validTaxCode, type TaxCode, type TaxSettings } from "./vat";
@@ -495,6 +496,10 @@ export type Order = {
   kitchen_note?: string;
   updated_at?: number;
   refund_request?: { reason: string; by_id: string; by_name: string; at: number; status: "pending" | "approved" | "rejected"; reviewed_by?: string; reviewed_at?: number; decision_note?: string };
+  /** On a customer-return credit note: the supervisor or owner whose PIN approved a cashier's return, and the waiting request it came from. */
+  return_approved_by?: string;
+  return_approved_by_id?: string;
+  return_request_id?: string;
   /** Where the customer wants the food delivered (delivery orders only). */
   delivery_address?: string;
   delivery_note?: string;
@@ -1008,7 +1013,17 @@ type Ctx = {
   reverseSale: (orderId: string, reason: string) => SaleResult;
   recordVoid: (item: { product_id: string; name: string; price: number; qty: number }) => void;
   /** `held`: send the goods to the GRN manager for inspection instead of back on the shelf. */
-  returnItems: (orderId: string, lines: ReturnLine[], reason: string, held: boolean) => SaleResult;
+  /** A cashier must also give the PIN of a supervisor or the owner (or use requestReturn); a supervisor or the owner needs none. */
+  returnItems: (orderId: string, lines: ReturnLine[], reason: string, held: boolean, approverPin?: string) => SaleResult;
+  /** Returns of this store that a cashier sent for approval, newest first. */
+  returnRequests: ReturnRequest[];
+  /** A cashier sends a return for approval. Nothing moves until a supervisor or the owner approves it with their PIN. */
+  requestReturn: (orderId: string, lines: ReturnLine[]) => Ok<{ request: ReturnRequest }> | Fail;
+  /** A supervisor or the owner approves a waiting return: logged in as one, no PIN; otherwise their PIN is typed. Writes the credit note. */
+  approveReturn: (requestId: string, pin?: string) => SaleResult;
+  rejectReturn: (requestId: string, note: string, pin?: string) => Ok | Fail;
+  /** The cashier who sent it (or an approver) takes a waiting return back. */
+  cancelReturn: (requestId: string) => Ok | Fail;
   /** Append-only inspection decisions and supplier answers for returned goods (return-cases). */
   returnRecords: ReturnRecord[];
   /** Every returned line that was held for inspection, oldest first. */
@@ -1375,6 +1390,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [staffDebtPayments, setStaffDebtPayments] = useState<StaffDebtPayment[]>([]);
   const [roster, setRoster] = useState<RosterRow[]>([]);
   const [returnRecords, setReturnRecords] = useState<ReturnRecord[]>([]);
+  const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>([]);
   const [safeMovements, setSafeMovements] = useState<SafeMovement[]>([]);
   const [hotelRooms, setHotelRooms] = useState<HotelRoom[]>([]);
   const [hotelStays, setHotelStays] = useState<HotelStay[]>([]);
@@ -1474,13 +1490,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
       purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
       smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, lossClears, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, lossClears, returnRequests, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
       adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq,
     }),
     [profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
      purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
      smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, lossClears, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, lossClears, returnRequests, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
      adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq],
   );
   type Snapshot = typeof snapshot;
@@ -1533,6 +1549,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (s.balanceAdjustments) setBalanceAdjustments(s.balanceAdjustments);
     if (s.itemImports) setItemImports(s.itemImports);
     if (s.lossClears) setLossClears(s.lossClears);
+    if (s.returnRequests) setReturnRequests(s.returnRequests);
     if (s.commissionPayouts) setCommissionPayouts(s.commissionPayouts);
     if (s.stores) setStores(s.stores);
     if (s.tickets) setTickets(s.tickets);
@@ -1921,6 +1938,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const creditNoteNo = () => {
     const prefix = `CN-${todayKey()}-`;
     return `${prefix}${pad(orders.filter((o) => o.is_reversal && (o.receipt_no ?? "").startsWith(prefix)).length + 1)}`;
+  };
+  /**
+   * Writes a customer return: the credit note, the money out of the account it came in on, and the notices.
+   * One place for both ways in (a cashier with a supervisor's PIN, and a waiting request that gets approved).
+   */
+  const writeReturn = (a: { original: Order; lines: ReturnLine[]; reason: string; held: boolean; cashier: { id: string; name: string }; shift_id?: string; approver?: { id: string; name: string }; credit_id?: string; request_id?: string; actor: { id: string; name: string } }): SaleResult => {
+    if (!currentStoreId) return { ok: false, reason: "No store" };
+    const costs = retailUnitCostMap(products.filter((p) => p.store_id === currentStoreId), purchases.filter((r) => r.store_id === currentStoreId));
+    const note = creditNoteFor({ original: a.original, orders, lines: a.lines, reason: a.reason, held: a.held, unitCost: (id) => costs.get(id) ?? 0, id: a.credit_id ?? nextOrderId(), receipt_no: creditNoteNo(), now: Date.now(), shift_id: a.shift_id, cashier: a.cashier, approved_by: a.approver, request_id: a.request_id });
+    if (!note) return { ok: false, reason: "Check the quantities to return" };
+    const { credit, amount, why, mobile, anyHeld } = note;
+    setOrders((prev) => [credit, ...prev.filter((o) => o.id !== credit.id)]);
+    adjustAccount(accountForReceipt(mobile ? "mobile" : "cash", a.original.pay_channel), -amount);
+    const tail = a.approver ? ` · approved by ${a.approver.name}` : "";
+    for (const manager of scopedProfiles.filter((p) => p.role === "staff" && !p.disabled && p.id !== a.approver?.id && p.id !== a.actor.id && canApproveRefund(p.staff_role))) {
+      if (a.cashier.id !== manager.id && (currentUser?.staff_role === "cashier" || a.request_id)) pushNotification({ store_id: currentStoreId, user_id: manager.id, kind: "info", title: "Customer return", body: `${a.cashier.name} refunded TZS ${amount.toLocaleString()} on ${a.original.receipt_no ?? a.original.id}: ${why}${tail}` });
+    }
+    if (anyHeld) for (const person of scopedProfiles.filter((p) => p.role === "staff" && !p.disabled && p.id !== a.actor.id && (p.staff_role === "grn_manager" || canApproveRefund(p.staff_role)))) pushNotification({ store_id: currentStoreId, user_id: person.id, kind: "info", title: "Returned goods to inspect", body: `${note.heldItems.map((i) => `${-i.qty} × ${i.name}`).join(", ")} · ${why} · ${credit.receipt_no}` });
+    return { ok: true, order: credit };
+  };
+  /** Why a sale cannot be returned item by item (null when it can). */
+  const returnBlocked = (original: Order | undefined): string | null => {
+    if (!original || !currentStoreId || !isRetail(store?.business_type) || original.reversed || original.is_reversal || original.payment_status !== "paid") return "This sale cannot be returned";
+    if (original.staff_debtor_id || (original.wallet_paid ?? 0) > 0 || (original.change_saved ?? 0) > 0 || (original.debt_added ?? 0) > 0) return "Wallet or credit sale: use the full Refund";
+    return null;
+  };
+  /** Who is deciding a waiting return: a supervisor or the owner who is logged in, otherwise whoever's PIN was typed. A reason text when it is nobody. */
+  const decideBy = (pin?: string): { id: string; name: string } | string => {
+    if (currentUser && canApproveRefund(currentUser.staff_role)) return { id: currentUser.id, name: currentUser.full_name };
+    if (!pin?.trim()) return "Type the PIN of a supervisor or the owner";
+    const who = approverByPin(profiles, currentStoreId ?? "", pin, (p, typed) => secretMatches(p.staff_pin, typed, p.id, "staff_pin"));
+    return who ? { id: who.id, name: who.full_name } : WRONG_PIN;
   };
   const nextReceiptNo = () => {
     const day = todayKey();
@@ -2732,33 +2781,83 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTransactions((prev) => [{ id: uid("payout"), store_id: currentStoreId, customer_id: customerId, type: "deduction", amount, description: `Customer change returned in cash · by ${currentUser.full_name}`, created_at: Date.now(), wallet_payout: true, tender: "cash", balance_before: balance, by_name: currentUser.full_name, shift_id: activeShift.id }, ...prev]);
       return { ok: true };
     },
-    returnItems(orderId, lines, reason, held) {
+    returnItems(orderId, lines, reason, held, approverPin) {
       if (!currentUser || currentUser.role !== "staff" || !["owner", "supervisor", "cashier"].includes(currentUser.staff_role ?? "")) return { ok: false, reason: "Only a cashier, supervisor or the owner can receive returns" };
       const original = orders.find((o) => o.id === orderId && o.store_id === currentStoreId);
-      if (!original || !currentStoreId || !isRetail(store?.business_type) || original.reversed || original.is_reversal || original.payment_status !== "paid") return { ok: false, reason: "This sale cannot be returned" };
-      if (original.staff_debtor_id || (original.wallet_paid ?? 0) > 0 || (original.change_saved ?? 0) > 0 || (original.debt_added ?? 0) > 0) return { ok: false, reason: "Wallet or credit sale: use the full Refund" };
+      const blocked = returnBlocked(original);
+      if (blocked || !original || !currentStoreId) return { ok: false, reason: blocked ?? "This sale cannot be returned" };
       if (lines.some((l) => !(l.reason ?? reason).trim())) return { ok: false, reason: "Choose the reason for each item" };
-      const why = reasonSummary(lines, reason), anyHeld = lines.some((l) => l.held ?? held);
-      const costs = retailUnitCostMap(products.filter((p) => p.store_id === currentStoreId), purchases.filter((r) => r.store_id === currentStoreId));
-      const back = buildReturn(original, orders, lines, held, reason, (id) => costs.get(id) ?? 0);
+      // A cashier cannot give money back alone: a supervisor or the owner types their PIN, or the return waits for approval.
+      let approver: { id: string; name: string } | undefined;
+      if (returnNeedsApproval(currentUser.staff_role)) {
+        if (!approverPin?.trim()) return { ok: false, reason: "A supervisor or the owner must approve this return with their PIN, or send it for approval" };
+        const who = approverByPin(profiles, currentStoreId, approverPin, (p, pin) => secretMatches(p.staff_pin, pin, p.id, "staff_pin"));
+        if (!who) return { ok: false, reason: WRONG_PIN };
+        approver = { id: who.id, name: who.full_name };
+      }
+      return writeReturn({ original, lines, reason, held, cashier: { id: currentUser.id, name: currentUser.full_name }, shift_id: activeShift?.id, approver, actor: { id: currentUser.id, name: currentUser.full_name } });
+    },
+    requestReturn(orderId, lines) {
+      if (!currentUser || currentUser.role !== "staff" || !currentStoreId) return { ok: false, reason: "Only staff can send a return" };
+      if (!returnNeedsApproval(currentUser.staff_role)) return { ok: false, reason: "You can complete this return yourself" };
+      if (!activeShift) return { ok: false, reason: "Open a shift first: the money comes out of your drawer" };
+      const original = orders.find((o) => o.id === orderId && o.store_id === currentStoreId);
+      const blocked = returnBlocked(original);
+      if (blocked || !original) return { ok: false, reason: blocked ?? "This sale cannot be returned" };
+      if (lines.some((l) => !(l.reason ?? "").trim())) return { ok: false, reason: "Choose the reason for each item" };
+      const liveShifts = new Set(shifts.filter((x) => x.store_id === currentStoreId && !x.closed_at).map((x) => x.id));
+      // A request whose shift has closed can no longer be paid out, so it does not block a new one on the same sale.
+      if (pendingOnOrder(returnRequests.filter((r) => r.store_id === currentStoreId && !!r.shift_id && liveShifts.has(r.shift_id)), original.id)) return { ok: false, reason: "A return for this sale is already waiting for approval" };
+      const back = buildReturn(original, orders, lines, false);
       if (!back) return { ok: false, reason: "Check the quantities to return" };
-      const mobile = original.tender === "mobile";
-      const share = (v?: number) => v == null ? undefined : -Math.round(v * back.ratio);
-      const credit: Order = {
-        ...original, id: nextOrderId(), receipt_no: creditNoteNo(),
-        items: back.items, total_amount: -back.amount, cash_paid: -back.amount, wallet_paid: 0,
-        // The sale cost always comes back off the cost of sales; goods held for inspection stay in inventory value until the GRN manager decides.
-        cost_amount: share(original.cost_amount), vat_amount: share(original.vat_amount),
-        cash_delta: mobile ? 0 : -back.amount, bank_delta: mobile ? -back.amount : 0,
-        loyalty_earned: 0, delivery_fee: 0, amount_received: undefined, change_returned: undefined, change_debt_settled: undefined, wallet_charge: undefined, debt_added: undefined, payments: [],
-        created_at: Date.now(), status: "completed", shift_id: activeShift?.id, cashier_id: currentUser.id, cashier_name: currentUser.full_name,
-        is_reversal: true, reversal_of: original.id, cancel_reason: why,
+      const now = Date.now();
+      const request: ReturnRequest = {
+        id: crypto.randomUUID(), store_id: currentStoreId, order_id: original.id, receipt_no: original.receipt_no ?? original.id,
+        lines: lines.map((l) => ({ index: l.index, qty: l.qty, ...(l.reason ? { reason: l.reason } : {}), ...(l.held ? { held: true } : {}) })),
+        summary: back.items.map((i) => `${-i.qty} × ${i.name}`), amount: back.amount, tender: original.tender === "mobile" ? "mobile" : "cash",
+        shift_id: activeShift.id, status: "pending", by_id: currentUser.id, by_name: currentUser.full_name, created_at: now, updated_at: now,
       };
-      setOrders((prev) => [credit, ...prev]);
-      adjustAccount(accountForReceipt(mobile ? "mobile" : "cash", original.pay_channel), -back.amount);
-      if (currentUser.staff_role === "cashier") for (const manager of scopedProfiles.filter((p) => p.role === "staff" && canApproveRefund(p.staff_role))) pushNotification({ store_id: currentStoreId, user_id: manager.id, kind: "info", title: "Customer return", body: `${currentUser.full_name} refunded TZS ${back.amount.toLocaleString()} on ${original.receipt_no ?? original.id}: ${why}` });
-      if (anyHeld) for (const person of scopedProfiles.filter((p) => p.role === "staff" && !p.disabled && p.id !== currentUser.id && (p.staff_role === "grn_manager" || canApproveRefund(p.staff_role)))) pushNotification({ store_id: currentStoreId, user_id: person.id, kind: "info", title: "Returned goods to inspect", body: `${back.items.filter((i) => i.held).map((i) => `${-i.qty} × ${i.name}`).join(", ")} · ${why} · ${credit.receipt_no}` });
-      return { ok: true, order: credit };
+      setReturnRequests((prev) => [request, ...prev]);
+      for (const manager of scopedProfiles.filter((p) => p.role === "staff" && !p.disabled && canApproveRefund(p.staff_role))) pushNotification({ store_id: currentStoreId, user_id: manager.id, kind: "info", title: "Return waiting for approval", body: `${currentUser.full_name} · ${request.receipt_no} · TZS ${back.amount.toLocaleString()} · ${request.summary.join(", ")}` });
+      return { ok: true, value: { request } };
+    },
+    approveReturn(requestId, pin) {
+      if (!currentUser || currentUser.role !== "staff" || !currentStoreId) return { ok: false, reason: "Only staff can approve a return" };
+      const r = returnRequests.find((x) => x.id === requestId && x.store_id === currentStoreId);
+      if (!r) return { ok: false, reason: "Return not found" };
+      if (r.status !== "pending") return { ok: false, reason: r.status === "approved" ? "This return was already approved" : `This return was ${r.status}` };
+      const who = decideBy(pin);
+      if (typeof who === "string") return { ok: false, reason: who };
+      const shift = shifts.find((s) => s.id === r.shift_id && s.store_id === currentStoreId);
+      if (!shift || shift.closed_at) return { ok: false, reason: `${r.by_name}'s shift is closed, so this return cannot be paid out any more. Reject it.` };
+      const original = orders.find((o) => o.id === r.order_id && o.store_id === currentStoreId);
+      const blocked = returnBlocked(original);
+      if (blocked || !original) return { ok: false, reason: blocked ?? "This sale cannot be returned" };
+      const res = writeReturn({ original, lines: r.lines, reason: "", held: false, cashier: { id: r.by_id, name: r.by_name }, shift_id: r.shift_id, approver: who, credit_id: creditIdFor(r), request_id: r.id, actor: { id: currentUser.id, name: currentUser.full_name } });
+      if (!res.ok) return res;
+      setReturnRequests((prev) => prev.map((x) => (x.id === r.id ? decided(x, "approved", who, Date.now(), { credit_id: res.order.id, credit_no: res.order.receipt_no }) : x)));
+      pushNotification({ store_id: currentStoreId, user_id: r.by_id, kind: "info", title: "Return approved", body: `${r.receipt_no} · give back TZS ${r.amount.toLocaleString()} (${r.tender === "mobile" ? "mobile money" : "cash"}) · approved by ${who.name}` });
+      return res;
+    },
+    rejectReturn(requestId, note, pin) {
+      if (!currentUser || currentUser.role !== "staff" || !currentStoreId) return { ok: false, reason: "Only staff can reject a return" };
+      const r = returnRequests.find((x) => x.id === requestId && x.store_id === currentStoreId);
+      if (!r) return { ok: false, reason: "Return not found" };
+      if (r.status !== "pending") return { ok: false, reason: `This return was already ${r.status}` };
+      const who = decideBy(pin);
+      if (typeof who === "string") return { ok: false, reason: who };
+      setReturnRequests((prev) => prev.map((x) => (x.id === r.id ? decided(x, "rejected", who, Date.now(), note.trim() ? { note: note.trim() } : {}) : x)));
+      pushNotification({ store_id: currentStoreId, user_id: r.by_id, kind: "info", title: "Return rejected", body: `${r.receipt_no} · ${who.name}${note.trim() ? ` · ${note.trim()}` : ""}` });
+      return { ok: true };
+    },
+    cancelReturn(requestId) {
+      if (!currentUser || currentUser.role !== "staff" || !currentStoreId) return { ok: false, reason: "Only staff can cancel a return" };
+      const r = returnRequests.find((x) => x.id === requestId && x.store_id === currentStoreId);
+      if (!r) return { ok: false, reason: "Return not found" };
+      if (r.status !== "pending") return { ok: false, reason: `This return was already ${r.status}` };
+      if (r.by_id !== currentUser.id && !canApproveRefund(currentUser.staff_role)) return { ok: false, reason: "Only the cashier who sent it, a supervisor or the owner can cancel it" };
+      setReturnRequests((prev) => prev.map((x) => (x.id === r.id ? decided(x, "cancelled", { id: currentUser.id, name: currentUser.full_name }, Date.now()) : x)));
+      return { ok: true };
     },
     recordVoid(item) {
       if (!activeShift || item.qty <= 0) return;
@@ -3812,6 +3911,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     returnRecords: currentStoreId ? returnRecords.filter((r) => r.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
     returnCases: returnCasesHere,
+    returnRequests: currentStoreId && currentUser?.role === "staff" ? requestsOf(returnRequests, currentStoreId) : [],
     safeMovements: currentStoreId ? safeMovements.filter((m) => m.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
     hotelRooms: currentStoreId ? hotelRooms.filter((r) => r.store_id === currentStoreId).sort((a, b) => a.room_no.localeCompare(b.room_no, undefined, { numeric: true })) : [],
     hotelStays: currentStoreId ? hotelStays.filter((x) => x.store_id === currentStoreId).sort((a, b) => b.check_in_at - a.check_in_at) : [],
@@ -5300,7 +5400,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, adjustAccount, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, lossClears, staffDebtPayments, roster, rosterHere, rosterPolicy, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
+  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, adjustAccount, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, itemImports, lossClears, returnRequests, staffDebtPayments, roster, rosterHere, rosterPolicy, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is
