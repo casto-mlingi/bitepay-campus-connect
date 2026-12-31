@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, Copy, Settings2 } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Clock, Copy, FileText, Settings2 } from "lucide-react";
 import { useStore, type Profile, type ShiftTypeRow, type ExcuseRow, type ClockRow } from "@/lib/store";
 import { useT } from "@/lib/i18n";
 import { trueNow } from "@/lib/server-clock";
@@ -7,7 +7,9 @@ import { addDays, dateIn, DEFAULT_GRACE_MIN, occurrences, rosterBlock, TIME_ZONE
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
-import { ExcuseDialog, fmtClock, fmtDay, OccBadge } from "@/components/roster-bits";
+import { alertText, ExcuseDialog, fmtClock, fmtDay, OccBadge } from "@/components/roster-bits";
+import { MonthlyReportDialog } from "@/components/roster-month";
+import { useRosterAlerts } from "@/lib/use-roster-alerts";
 
 const COLORS = ["bg-indigo-100 text-indigo-900", "bg-amber-100 text-amber-900", "bg-teal-100 text-teal-900", "bg-rose-100 text-rose-900", "bg-sky-100 text-sky-900", "bg-lime-100 text-lime-900"];
 const DOT = { on_time: "bg-emerald-500", late: "bg-amber-500", absent: "bg-red-500", not_here: "bg-red-500", excused: "bg-slate-400", waiting: "bg-slate-300", upcoming: "" } as const;
@@ -26,6 +28,8 @@ export function RosterPanel() {
   const [pick, setPick] = useState<{ staff: Profile; date: string } | null>(null);
   const [times, setTimes] = useState(false);
   const [copy, setCopy] = useState(false);
+  const [report, setReport] = useState(false);
+  const { all: alerts } = useRosterAlerts();
   const [toast, setToast] = useState("");
   const flash = (m: string) => { setToast(m); window.setTimeout(() => setToast(""), 2500); };
 
@@ -68,6 +72,7 @@ export function RosterPanel() {
         <div className="flex gap-2">
           <Button variant="outline" className="rounded-xl" onClick={() => setTimes(true)}><Settings2 className="mr-2 h-4 w-4" /> {t("Shift times")}</Button>
           {canPlan && types.length > 0 && <Button variant="outline" className="rounded-xl" onClick={() => setCopy(true)}><Copy className="mr-2 h-4 w-4" /> {t("Copy week")}</Button>}
+          {canPlan && <Button variant="outline" className="rounded-xl" onClick={() => setReport(true)}><FileText className="mr-2 h-4 w-4" /> {t("Monthly report")}</Button>}
         </div>
       </div>
 
@@ -76,6 +81,25 @@ export function RosterPanel() {
           <p className="font-semibold">{t("No shift times yet")}</p>
           <p className="mt-1 text-muted-foreground">{actor.role === "owner" ? t("Add the times people work, for example Night 19:30 to 07:30. Then plan the week.") : t("The owner needs to add the shift times first.")}</p>
           {actor.role === "owner" && <Button className="mt-3 rounded-xl" onClick={() => setTimes(true)}>{t("Add shift times")}</Button>}
+        </div>
+      )}
+
+      {alerts.length > 0 && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-amber-950" role="region" aria-label={t("Needs attention")}>
+          <h3 className="mb-2 flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" /> {t("Needs attention")} · {alerts.length}</h3>
+          <ul className="divide-y divide-amber-200">
+            {alerts.map((a) => {
+              const p = staff.find((x) => x.id === a.staff_id);
+              return (
+                <li key={a.key}>
+                  <button type="button" className="w-full py-2 text-left text-sm" onClick={() => p && setPick({ staff: p, date: a.date })}>
+                    {alertText(a, nameOf(a.staff_id), tz, t)}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 text-xs opacity-80">{t("Tap a line to excuse the day or fix a time. The app does not decide for you.")}</p>
         </div>
       )}
 
@@ -153,6 +177,7 @@ export function RosterPanel() {
         </p>
       </div>
 
+      <MonthlyReportDialog open={report} onClose={() => setReport(false)} />
       {pick && <DayDialog person={pick.staff} date={pick.date} types={types} occ={occ.get(`${pick.staff.id}|${pick.date}`)} cell={cellAt.get(`${pick.staff.id}|${pick.date}`)} actor={actor} today={today} tz={tz} onClose={() => setPick(null)} onDone={flash} />}
       {times && <ShiftTimesDialog onClose={() => setTimes(false)} owner={actor.role === "owner"} types={types} onDone={flash} />}
       {copy && <CopyWeekDialog week={week} onClose={() => setCopy(false)} onCopy={(n) => { const r = copyRosterWeek(week, n, staff.map((p) => p.id)); flash(r.ok ? `${r.count} ${t("days planned")}` : t(r.reason)); setCopy(false); }} />}

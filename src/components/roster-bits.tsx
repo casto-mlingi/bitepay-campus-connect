@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useRosterAlerts } from "@/lib/use-roster-alerts";
+import type { RosterAlert } from "@/lib/roster-alerts";
 import { useStore } from "@/lib/store";
 import { useT } from "@/lib/i18n";
 import { EXCUSE_REASONS, type Occurrence } from "@/lib/roster";
@@ -66,5 +69,33 @@ export function ExcuseDialog({ staffId, name, date, onClose, onDone }: { staffId
         <Button type="submit" className="w-full">{t("Save excuse")}</Button>
       </form>
     </Modal>
+  );
+}
+
+/** One sentence for a roster alert, for the manager's list (`who` is set) or for the person themselves (`who` empty). */
+export function alertText(a: RosterAlert, who: string, tz: string, t: (s: string) => string): string {
+  const name = who ? `${who} · ` : "";
+  const shift = `${a.name} ${fmtClock(a.start, tz)}–${fmtClock(a.end, tz)}`;
+  switch (a.kind) {
+    case "not_here": return `${name}${shift} · ${who ? t("not here yet") : t("You are not here yet")}, ${a.minutes} ${t("min late")}`;
+    case "should_have_ended": return `${name}${shift} · ${t("ended")} ${a.minutes} ${t("min ago")}, ${who ? t("still open") : t("close your shift or press Clock out")}`;
+    case "absent": return `${name}${shift} · ${fmtDay(a.date)} · ${t("did not come")}`;
+    case "late": return `${name}${shift} · ${fmtDay(a.date)} · ${t("late")} ${a.minutes} ${t("min")}`;
+  }
+}
+
+/** A thin banner for the signed-in person when their own planned shift needs something from them. */
+export function RosterNotice() {
+  const { t } = useT();
+  const { mine } = useRosterAlerts();
+  const { rosterPolicy, activeShift } = useStore();
+  const a = mine.find((x) => x.kind === "should_have_ended") ?? mine.find((x) => x.kind === "not_here");
+  if (!a) return null;
+  const ended = a.kind === "should_have_ended";
+  return (
+    <div role="status" className="bg-warning/15 text-foreground px-4 py-2 text-xs text-center font-semibold">
+      {alertText(a, "", rosterPolicy.tz, t)}{" "}
+      <Link to={ended && activeShift ? "/shift" : "/my-performance"} search={ended && activeShift ? undefined : ({ id: "", period: "month" } as never)} className="underline">{ended && activeShift ? t("Open Shift") : t("Open My stats")}</Link>
+    </div>
   );
 }

@@ -14,6 +14,9 @@ import { useAlertNotifications } from "@/lib/use-alert-notifications";
 import { Button } from "@/components/ui/button";
 import { UpdateBanner } from "@/components/update-banner";
 import { APP_VERSION } from "@/lib/app-version";
+import { useRosterAlerts } from "@/lib/use-roster-alerts";
+import { urgentAlerts } from "@/lib/roster-alerts";
+import { RosterNotice } from "@/components/roster-bits";
 
 export type StaffTab = "deliveries" | "kitchen" | "orders" | "me" | "pos" | "inventory" | "analytics" | "finance" | "customers" | "shift" | "team" | "settings" | "stores" | "credit" | "tables" | "hotel";
 
@@ -29,6 +32,9 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
   const { currentUser, logout, activeShift, isOnline, pendingSales, hasStaffRole, can, store, orders, subscriptionDaysLeft, isSubscriptionBlocked, topUpRequests, myStores, currentStoreId, switchStore, waiterTablesEnabled } = useStore();
 
   const retail = isRetail(store?.business_type);
+  const rosterAlerts = useRosterAlerts();
+  // Managers see how many people need attention in Team; nobody else gets a number there.
+  const teamBadge = hasStaffRole("supervisor") ? urgentAlerts(rosterAlerts.all).length : 0;
   const features = storeFeatures(store);
   const pendingTopUps = topUpRequests.filter((r) => r.status === "pending").length;
   // Riders see only their deliveries; sales and orders of the store stay with the counter.
@@ -82,7 +88,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
   add(can("customers.topup"), "/credit", <HandCoins className="w-4 h-4" />, t("Credit"), active === "credit");
   add(waiterTablesEnabled && can("pos.sell"), "/tables", <Grid2X2 className="w-4 h-4" />, t("Tables"), active === "tables");
   add(hasRooms(store?.business_type) && canCheckOut(currentUser?.staff_role), "/hotel", <BedDouble className="w-4 h-4" />, t("Rooms"), active === "hotel");
-  add(can("team.view"), "/team", <Users2 className="w-4 h-4" />, t("Team"), active === "team");
+  add(can("team.view"), "/team", <Users2 className="w-4 h-4" />, t("Team"), active === "team", teamBadge);
   add(can("settings.manage") || can("settings.credit"), "/settings", <Settings className="w-4 h-4" />, t("Settings"), active === "settings");
   add(myStores.length > 1 || can("settings.manage"), "/stores", <Building2 className="w-4 h-4" />, t("Stores"), active === "stores");
   const phoneSections = [...sections, { to: "/my-performance", icon: <Activity className="w-4 h-4" />, label: t("My stats"), active: active === "me", badge: 0 }];
@@ -180,6 +186,7 @@ export function StaffShell({ children, active }: { children: ReactNode; active?:
       )}
       <UpdateBanner />
       <SubscriptionBanner daysLeft={subscriptionDaysLeft()} blocked={isSubscriptionBlocked()} status={store?.subscription.status} />
+      <RosterNotice />
       <main className="max-w-7xl mx-auto min-w-0 px-3 sm:px-4 lg:px-8 py-4 md:py-6 pb-28 md:pb-6">{noSales && active === "orders" ? <Navigate to="/inventory" search={{ tab: "receive", production: "recipes", pots: "active" } as never} /> : children}
         {APP_VERSION && <p className="mt-6 text-center text-[10px] text-muted-foreground/70 select-text">{t("App version")}: {APP_VERSION}</p>}
       </main>
