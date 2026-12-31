@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { StaffCard } from "@/components/staff-card";
+import { MyDay } from "@/components/punctuality";
 import { useEffect, useMemo, useState } from "react";
 import { BadgePercent, Receipt, Users, Wallet, Banknote, Clock, Activity } from "lucide-react";
 import { useStore, formatTZS } from "@/lib/store";
@@ -71,6 +72,8 @@ function PerformancePage() {
           ))}
         </div>
       </div>
+
+      {!viewingOther && <MyDay />}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <Stat icon={<Receipt className="w-4 h-4" />} label="Orders handled" value={String(stats.orders)} />

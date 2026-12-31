@@ -2,6 +2,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { StaffGrid } from "@/components/staff-grid";
 import { StaffFields, type StaffExtras } from "@/components/staff-fields";
 import { StaffCard } from "@/components/staff-card";
+import { RosterPanel } from "@/components/roster-panel";
+import { useT } from "@/lib/i18n";
 import { SalaryPanel } from "@/components/salary-panel";
 import { rolesFor, storeFeatures } from "@/lib/store-modules";
 import { useEffect, useMemo, useState } from "react";
@@ -38,6 +40,8 @@ function TeamPage() {
   const [card, setCard] = useState("");
   const [reset, setReset] = useState<{ p: Profile; kind: "password" | "pin" } | null>(null);
   const [toast, setToast] = useState("");
+  const { t } = useT();
+  const [view, setView] = useState<"people" | "roster">(() => (typeof window !== "undefined" && window.location.hash === "#roster" ? "roster" : "people"));
   const [trackFor, setTrackFor] = useState<Profile | null>(null);
   const canTrack = can("team.manage_cashier") && !!store && storeFeatures(store).onlineOrders;
   const trackers = useTrackerStatus(store?.id ?? "", canTrack);
@@ -65,7 +69,16 @@ function TeamPage() {
         <Button onClick={() => setShowAdd(true)} className="rounded-xl"><UserPlus className="w-4 h-4 mr-2" /> Add member</Button>
       </div>
 
-      <StaffGrid staff={staff} onOpen={setCard} badges={(p) => canTrack && p.staff_role === "delivery" && !p.disabled ? <TrackerBadge status={trackers.rows.get(p.id)} now={Date.now()} /> : null} actions={(p) => <>
+      <div role="tablist" aria-label={t("Team sections")} className="mb-5 inline-flex gap-1 rounded-xl bg-muted p-1">
+        {([["people", t("People")], ["roster", t("Roster")]] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={view === k} onClick={() => { setView(k); window.history.replaceState(null, "", k === "roster" ? "#roster" : "#"); }}
+            className={`rounded-lg px-4 py-1.5 text-sm font-semibold ${view === k ? "bg-background shadow-sm" : "text-muted-foreground"}`}>{label}</button>
+        ))}
+      </div>
+
+      {view === "roster" && <RosterPanel />}
+
+      {view === "people" && <><StaffGrid staff={staff} onOpen={setCard} badges={(p) => canTrack && p.staff_role === "delivery" && !p.disabled ? <TrackerBadge status={trackers.rows.get(p.id)} now={Date.now()} /> : null} actions={(p) => <>
               <button title="Performance & commission" onClick={() => navigate({ to: "/my-performance", search: { id: p.id, period: "month" } })} className="p-2 rounded-lg hover:bg-muted text-primary"><Activity className="w-4 h-4" /></button>
               {canTrack && p.staff_role === "delivery" && !p.disabled && <button title="Phone tracking" aria-label={`Phone tracking for ${p.full_name}`} onClick={() => setTrackFor(p)} className="p-2 rounded-lg hover:bg-muted text-primary"><MapPin className="w-4 h-4" /></button>}
               <button title="Edit" onClick={() => setEdit(p)} className="p-2 rounded-lg hover:bg-muted"><Pencil className="w-4 h-4" /></button>
@@ -85,7 +98,7 @@ function TeamPage() {
       }} canManageAll={canManageAll} />}
 
       <StaffDebts flash={flash} />
-      <SalaryPanel flash={flash} />
+      <SalaryPanel flash={flash} /></>}
 
       {edit && <EditStaffModal p={edit} onClose={() => setEdit(null)} onSubmit={(patch) => {
         const r = updateStaff(edit.id, patch); flash(r.ok ? "Updated" : r.reason); if (r.ok) setEdit(null);
