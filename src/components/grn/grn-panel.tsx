@@ -3,7 +3,8 @@ import { ScanEdit } from "./scan-edit";
 import { StockCount } from "./stock-count";
 import { ShelfLabels } from "./shelf-labels";
 import { PriceCalc } from "./price-calc";
-import { GrnDocument } from "./grn-document";
+import { grnPrintDocument } from "@/lib/grn-print";
+import { printHtml } from "@/lib/print-frame";
 import { ExpiryPanel } from "./expiry-panel";
 import { defaultExpiry } from "@/lib/expiry";
 import { WastagePanel } from "./wastage-panel";
@@ -489,7 +490,7 @@ function GrnList({ onContinue }: { onContinue: (g: GoodsReceipt) => void }) {
 }
 
 function GrnDetail({ grn, onBack, onContinue }: { grn: GoodsReceipt; onBack: () => void; onContinue: (g: GoodsReceipt) => void }) {
-  const { purchases, profiles, store, returnGoodsToSupplier, availablePlates, receiveExchange, can } = useStore();
+  const { purchases, profiles, store, products, returnGoodsToSupplier, availablePlates, receiveExchange, can } = useStore();
   const [mode, setMode] = useState<null | "return" | "reverse">(null);
   const [qty, setQty] = useState<Record<string, number>>({});
   const t = grnTotals(grn.lines, grn.vat_mode);
@@ -507,11 +508,9 @@ function GrnDetail({ grn, onBack, onContinue }: { grn: GoodsReceipt; onBack: () 
           <Button variant="outline" className="h-10" onClick={() => setMode("return")}><Undo2 className="w-4 h-4 mr-2" />Return to supplier</Button>
           <Button variant="outline" className="h-10 text-destructive" onClick={() => setMode("reverse")}><RotateCcw className="w-4 h-4 mr-2" />Reverse GRN</Button>
         </>}
-        <Button variant="outline" className="h-10" onClick={() => window.print()}><Printer className="w-4 h-4 mr-2" />Print</Button>
+        <Button variant="outline" className="h-10" onClick={() => printHtml(grnPrintDocument(grn, { storeName: store?.name, tin: store?.tin_number, vrn: store?.vrn_number, barcodes: new Map(products.map((p) => [p.id, p.barcode])), receivedBy: profiles.find((p) => p.id === grn.created_by)?.full_name ?? grn.created_by_name ?? "" }))}><Printer className="w-4 h-4 mr-2" />Print</Button>
       </div>
       <h2 className="font-bold text-xl mt-3">Goods Received Note {grnLabel(grn)}</h2>
-      <style>{"@media print { body * { visibility: hidden } #grn-doc, #grn-doc * { visibility: visible } #grn-doc { position: absolute; left: 0; top: 0; width: 100% } @page { margin: 10mm } }"}</style>
-      <GrnDocument grn={grn} />
       <dl className="grid sm:grid-cols-3 gap-2 mt-2 text-sm">
         <div><dt className={lbl}>Supplier</dt><dd className="font-semibold">{grn.supplier}</dd></div>
         <div><dt className={lbl}>Invoice</dt><dd className="font-semibold">{grn.invoice_no}{grn.invoice_date ? ` · ${new Date(grn.invoice_date).toLocaleDateString()}` : ""}</dd></div>

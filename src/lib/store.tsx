@@ -46,6 +46,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { hasTableService, isRetail, canApproveRefund, validScanGrant, newOrderId, type ScanGrant, type BusinessType } from "@/lib/business-rules";
 import { ownerPackage, businessFeatures, storeCreationReason, PLAN_PRICE, PLAN_LABEL, type SubscriptionPlan } from "./subscription-rules";
+import { buildWasteRows } from "./wastage";
 import { retailStock, retailStockMap, retailUnitCost, retailUnitCostMap, type TradeUnit } from "./retail-stock";
 import { returnCases as buildReturnCases, settlementCash, restockedMap, decisionByCase, settlementByCase, buildDecision, buildSettlement, type ReturnCase, type ReturnRecord, type DecisionInput, type SettlementInput } from "./return-cases";
 import { voucherTotal, validPercent } from "./costing-rules";
@@ -712,6 +713,10 @@ export type Purchase = {
   waste_by?: string;
   counted?: number; // set on stock take adjustments
   loss_value?: number;
+  /** Wastage recorded together: one sheet with a number, and the selling value fixed when it was recorded. */
+  waste_group?: string;
+  waste_no?: number;
+  waste_retail?: number;
   credit_for?: string;
 };
 
@@ -1074,6 +1079,8 @@ type Ctx = {
   recordSafeMovement: (input: { kind: "owner" | "bank"; amount: number; reference?: string; note?: string; owner_id?: string; owner_pin?: string }) => Ok | Fail;
   chargeStaff: (staffId: string, items: OrderItem[]) => SaleResult;
   wasteStock: (productId: string, qty: number, reason: string) => Ok | Fail;
+  /** Several items wasted at once, saved as one numbered sheet that can be printed. */
+  wasteStockBatch: (lines: { productId: string; qty: number; reason: string }[]) => Ok<{ id: string; no: number }> | Fail;
   deleteGrnDraft: (grnId: string) => void;
   receiveExchange: (grnId: string, returnId: string) => Ok | Fail;
   assignBarcodes: (productIds?: string[]) => void;
@@ -2064,6 +2071,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return branchMemo(k("obj"), Object.values(out), () => out);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawUser, stores, currentStoreId, treasuries, orders, purchases, expenses, products, rawMaterials, batches, cookedCommodityBatches, cookedCommodityUsages, vendorPayments, fundTransfers, transactions, shifts, staffDebtPayments, returnRecords, profiles, openBills, payLaterRequests, riderHandovers]);
+
+  /** Wastage lines saved together as one numbered sheet. Reads the same state the memoised actions below depend on. */
+  const recordWaste = (lines: { productId: string; qty: number; reason: string }[]): Ok<{ id: string; no: number }> | Fail => {
+    if (!currentStoreId || !currentUser || !can("grn.receive")) return { ok: false, reason: "Not allowed to record wastage" };
+    const mine = products.filter((p) => p.store_id === currentStoreId);
+    const bought = purchases.filter((p) => p.store_id === currentStoreId);
+    const stock = retailStockMap(mine, bought, orders.filter((o) => o.store_id === currentStoreId), restockedHere);
+    const built = buildWasteRows({ lines, products: mine, purchases: bought, stock, storeId: currentStoreId, by: currentUser.full_name, now: Date.now(), newId: () => crypto.randomUUID() });
+    if (!built.ok) return built;
+    setPurchases((prev) => [...(built.rows as Purchase[]), ...prev]);
+    return { ok: true, value: { id: built.id, no: built.no } };
+  };
 
   const value: Ctx = useMemo(() => ({
     currentUser, sessionReady, profiles: scopedProfiles.map((p) => p.role === "customer" ? { ...p, wallet_balance: walletFor(p, currentStoreId) } : p), allProfiles: profiles, products: scopedProducts, archivedProducts,
@@ -3955,13 +3974,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     },
     wasteStock(productId, qty, reason) {
-      if (!currentStoreId || !currentUser || !can("grn.receive")) return { ok: false, reason: "Not allowed to record wastage" };
-      const product = products.find((p) => p.id === productId && p.store_id === currentStoreId);
-      const stock = product ? retailStockMap([product], purchases.filter((p) => p.store_id === currentStoreId), orders.filter((o) => o.store_id === currentStoreId), restockedHere).get(productId) ?? 0 : 0;
-      if (!product || !(qty > 0) || qty > stock) return { ok: false, reason: "Quantity is more than the stock" };
-      const row: Purchase = { id: crypto.randomUUID(), store_id: currentStoreId, product_id: productId, raw_id: "", raw_name: product.name, qty: -qty, total_cost: 0, date: Date.now(), supplier: "Wastage", payment_method: "cash", waste_reason: reason, waste_by: currentUser.full_name };
-      setPurchases((prev) => [row, ...prev]);
-      return { ok: true };
+      const res = recordWaste([{ productId, qty, reason }]);
+      return res.ok ? { ok: true } : res;
+    },
+    wasteStockBatch(lines) {
+      return recordWaste(lines);
     },
     deleteGrnDraft(grnId) {
       if (!can("grn.receive")) return;
