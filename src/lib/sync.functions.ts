@@ -72,10 +72,12 @@ const PushInput = z.object({
   view: z.boolean().optional(),
   /** View the device holds; lets the reply be a change set instead of the whole view. */
   etag: z.string().max(80).optional(),
+  /** true = the device can unpack gzip, so a big reply may come packed (see sync-pack). */
+  gzip: z.boolean().optional(),
 });
 type PushInputT = z.infer<typeof PushInput>;
 
-const PullInput = z.object({ key: z.string().min(1).max(120), etag: z.string().max(80).optional(), acceptDelta: z.boolean().optional() });
+const PullInput = z.object({ key: z.string().min(1).max(120), etag: z.string().max(80).optional(), acceptDelta: z.boolean().optional(), gzip: z.boolean().optional() });
 type PullInputT = z.infer<typeof PullInput>;
 
 export const pushSnapshot = createServerFn({ method: "POST" })
@@ -138,12 +140,14 @@ export const pushSnapshot = createServerFn({ method: "POST" })
       return { ok: true as const, stale: false as const, revision, updated_at: row.updated_at.toISOString(), payload: view.payload, delta: view.delta, etag: view.etag };
     }));
     const job = mirror as { saved: SnapshotData; uploaded: SnapshotData; storeIds: Set<string> } | null;
+    const { packAnswer } = await import("@/lib/sync-pack.server");
     if (result.ok && job) {
       void import("@/lib/catalog-mirror.server")
         .then(({ mirrorUpload }) => mirrorUpload(sql, job.saved, job.uploaded, job.storeIds))
         .catch((e) => console.error("[catalog-mirror] skipped:", e instanceof Error ? e.message : e));
     }
-    return result;
+    // Compressing happens here, after the row lock is released, so other phones are never kept waiting for it.
+    return packAnswer(result, data.gzip);
   });
 
 export const pullSnapshot = createServerFn({ method: "POST" })
@@ -159,5 +163,6 @@ export const pullSnapshot = createServerFn({ method: "POST" })
     if (!entry) return { ok: true as const, found: false as const };
     // Signed-out devices see only the store directory; nobody receives another business's records or any plain password/PIN.
     const view = await respondWithView(entry, await viewerFor(entry.snapshot, readSessionCookie(), sql), data.etag, !!data.acceptDelta);
-    return { ok: true as const, found: true as const, revision: entry.revision, updated_at: entry.updatedAt, ...view };
+    const { packAnswer } = await import("@/lib/sync-pack.server");
+    return packAnswer({ ok: true as const, found: true as const, revision: entry.revision, updated_at: entry.updatedAt, ...view }, data.gzip);
   });
