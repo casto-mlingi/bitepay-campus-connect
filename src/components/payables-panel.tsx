@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Truck, Plus, AlertTriangle, Clock, CheckCircle2, Banknote } from "lucide-react";
-import { useStore, formatTZS, type PaymentMethod, type Purchase } from "@/lib/store";
+import { useStore, formatTZS, type Purchase } from "@/lib/store";
+import { AccountSelect } from "@/components/account-select";
+import { ACCOUNT_LABEL, balanceOf, treasuryOf, type AccountId } from "@/lib/accounts";
 import { agingOf, billBalance, creditedOn, isBill, paidOn, type Aging } from "@/lib/payables";
 import { Modal } from "@/components/ui/modal";
 
@@ -12,7 +14,7 @@ const STATUS: Record<Aging, { label: string; cls: string }> = {
 };
 
 export function PayablesPanel() {
-  const { vendors, vendorPayments, purchases, saveVendor, payVendorBill, cash, bank } = useStore();
+  const { vendors, vendorPayments, purchases, saveVendor, payVendorBill } = useStore();
   const [showVendor, setShowVendor] = useState(false);
   const [paying, setPaying] = useState<Purchase | null>(null);
   const [filter, setFilter] = useState<"open" | "all">("open");
@@ -151,7 +153,7 @@ export function PayablesPanel() {
 
       {showVendor && <VendorModal onClose={() => setShowVendor(false)} onSave={(v) => { if (saveVendor(v)) setShowVendor(false); }} />}
       {paying && (
-        <PayModal bill={paying} owed={billBalance(paying, vendorPayments, purchases)} cash={cash} bank={bank}
+        <PayModal bill={paying} owed={billBalance(paying, vendorPayments, purchases)}
           onClose={() => setPaying(null)}
           onPay={(amount, method, reference) => {
             const r = payVendorBill({ purchase_id: paying.id, amount, method, reference });
@@ -207,37 +209,32 @@ function VendorModal({ onClose, onSave }: { onClose: () => void; onSave: (v: { n
   );
 }
 
-function PayModal({ bill, owed, cash, bank, onClose, onPay }: {
-  bill: Purchase; owed: number; cash: number; bank: number; onClose: () => void;
-  onPay: (amount: number, method: PaymentMethod, reference?: string) => string | null;
+function PayModal({ bill, owed, onClose, onPay }: {
+  bill: Purchase; owed: number; onClose: () => void;
+  onPay: (amount: number, method: AccountId, reference?: string) => string | null;
 }) {
+  const { accounts } = useStore();
   const [amount, setAmount] = useState(String(owed));
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<AccountId>("cash");
   const [ref, setRef] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const n = Math.max(0, Math.round(Number(amount) || 0));
-  const before = method === "bank" ? bank : cash;
+  const before = balanceOf(treasuryOf(accounts), method);
   return (
     <Sheet title={`Pay ${bill.supplier}`} onClose={onClose}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setErr(onPay(n, method, ref)); }}>
         <label className="block text-sm font-medium">Amount (TZS)
           <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ""))} className={`${inputCls} font-mono`} />
         </label>
-        <div className="grid grid-cols-2 gap-2">
-          {(["cash", "bank"] as PaymentMethod[]).map((m) => (
-            <button key={m} type="button" onClick={() => setMethod(m)} className={`h-11 rounded-lg border text-sm font-semibold ${method === m ? "bg-foreground text-background border-foreground" : ""}`}>
-              {m === "bank" ? "Bank / mobile" : "Cash"}
-            </button>
-          ))}
-        </div>
+        <div className="text-sm font-medium">Pay from<AccountSelect value={method} onChange={setMethod} amount={n} className="mt-1 w-full" /></div>
         <label className="block text-sm font-medium">Reference<input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Optional, e.g. M-Pesa code" className={inputCls} /></label>
         <div className="bg-muted rounded-xl p-3 text-sm space-y-1 font-mono">
           <div className="flex justify-between"><span className="font-sans text-muted-foreground">Owed now</span><span>{formatTZS(owed)}</span></div>
           <div className="flex justify-between"><span className="font-sans text-muted-foreground">Owed after</span><span>{formatTZS(Math.max(0, owed - n))}</span></div>
-          <div className="flex justify-between"><span className="font-sans text-muted-foreground">{method === "bank" ? "Bank" : "Cash"} after</span><span className={before - n < 0 ? "text-destructive" : ""}>{formatTZS(before - n)}</span></div>
+          <div className="flex justify-between"><span className="font-sans text-muted-foreground">{ACCOUNT_LABEL[method]} after</span><span className={before - n < 0 ? "text-destructive" : ""}>{formatTZS(before - n)}</span></div>
         </div>
         {err && <p className="text-sm text-destructive font-semibold">{err}</p>}
-        <button className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-bold">Pay {formatTZS(n)}</button>
+        <button disabled={before - n < 0} className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-bold disabled:opacity-50">Pay {formatTZS(n)}</button>
       </form>
     </Sheet>
   );

@@ -47,6 +47,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { hasTableService, isRetail, canApproveRefund, validScanGrant, newOrderId, type ScanGrant, type BusinessType } from "@/lib/business-rules";
 import { ownerPackage, businessFeatures, storeCreationReason, PLAN_PRICE, PLAN_LABEL, type SubscriptionPlan } from "./subscription-rules";
 import { buildWasteRows, nextWasteNo } from "./wastage";
+import { ACCOUNT_LABEL, accountForReceipt, accountRows, applyDelta, bankAndMobile, isAccountId, methodOf, planBalanceSet, shortfall, withBalance, type AccountId, type BalanceAdjustment, type Treasury } from "./accounts";
 import { retailStock, retailStockMap, retailUnitCost, retailUnitCostMap, type TradeUnit } from "./retail-stock";
 import { returnCases as buildReturnCases, settlementCash, restockedMap, decisionByCase, settlementByCase, buildDecision, buildSettlement, type ReturnCase, type ReturnRecord, type DecisionInput, type SettlementInput } from "./return-cases";
 import { voucherTotal, validPercent } from "./costing-rules";
@@ -695,6 +696,8 @@ export type Purchase = {
   qty: number;
   total_cost: number;
   payment_method: PaymentMethod;
+  /** The exact account the money came out of (cash, bank or a mobile money network). `payment_method` keeps the older cash/bank answer. */
+  account?: AccountId;
   /** Supplier bill: stock received now, paid later (accounts payable). */
   on_credit?: boolean;
   vendor_id?: string;
@@ -730,6 +733,8 @@ export type Expense = {
   amount: number;
   description: string;
   payment_method: PaymentMethod;
+  /** The exact account the money came out of; `payment_method` keeps the older cash/bank answer. */
+  account?: AccountId;
   salary_staff_id?: string;
   salary_month?: string;
   salary_gross?: number;
@@ -787,6 +792,8 @@ export type PendingSale = {
   queued_at: number;
   /** The shift this sale was rung on. It is only sent onto that same shift, never onto another one or none. */
   shift_id?: string;
+  /** Which mobile money network the customer paid through (cash sales taken as mobile money), so the money lands in that account when the sale is sent. */
+  channel?: string;
   kitchen_note?: string;
   prepare?: boolean;
   table_no?: string;
@@ -847,8 +854,6 @@ export type AddStaffInput = {
   photo_url?: string; section?: string; shift_pattern?: string; hired_at?: string; emergency_contact?: string;
 };
 
-type Treasury = { cash: number; bank: number };
-
 type Ctx = {
   currentUser: Profile | null;
   sessionReady: boolean;
@@ -886,7 +891,16 @@ type Ctx = {
   purchases: Purchase[];
   expenses: Expense[];
   cash: number;
+  /** Bank and every mobile money account together (what the books call "bank"); `accounts` has each one. */
   bank: number;
+  /** Every account with its balance: cash, bank, and one per mobile money network. */
+  accounts: { id: AccountId; label: string; balance: number }[];
+  /** Balances set by hand, newest first, for the current store. */
+  balanceAdjustments: BalanceAdjustment[];
+  /** A supervisor or the owner sets the real balance of one account. It is logged with the reason; the owner is told when a supervisor does it. */
+  setAccountBalance: (account: AccountId, amount: number, reason: string) => Ok | Fail;
+  /** Moves money between two accounts (cash, bank, M-Pesa and so on). */
+  transferBetween: (from: AccountId, to: AccountId, amount: number) => Ok | Fail;
   shifts: Shift[];
   activeShift: Shift | null;
   /** Sales rung offline that are still waiting to be sent (sent and set-aside ones are not in this list). */
@@ -1029,15 +1043,15 @@ type Ctx = {
   writeOffRiderDebt: (riderId: string, amount: number, reason: string) => Ok | Fail;
   decideGrnPrice: (grnId: string, requestId: string, approve: boolean) => { ok: boolean; reason?: string };
   quickAddProduct: (p: { name: string; price: number; image?: string; barcode?: string; department?: string; category?: string; unit?: TradeUnit; pack_unit?: TradeUnit; pack_size?: number }) => Product | null;
-  recordPurchaseVoucher: (input: { supplier: string; vendor_id?: string; on_credit?: boolean; terms_days?: number; payment_method: PaymentMethod; invoice_no?: string; lines: { item_id: string; qty: number; total_cost: number; new_price?: number }[] }) => { voucher_id: string; total: number; count: number } | null;
-  recordPurchase: (input: { supplier: string; raw_id: string; product_id?: string; qty: number; total_cost: number; payment_method: PaymentMethod; date?: number; vendor_id?: string; on_credit?: boolean; terms_days?: number }) => Purchase | null;
+  recordPurchaseVoucher: (input: { supplier: string; vendor_id?: string; on_credit?: boolean; terms_days?: number; payment_method: PaymentMethod; account?: AccountId; invoice_no?: string; lines: { item_id: string; qty: number; total_cost: number; new_price?: number }[] }) => { voucher_id: string; total: number; count: number } | null;
+  recordPurchase: (input: { supplier: string; raw_id: string; product_id?: string; qty: number; total_cost: number; payment_method: PaymentMethod; account?: AccountId; date?: number; vendor_id?: string; on_credit?: boolean; terms_days?: number }) => Purchase | null;
   vendors: Vendor[];
   vendorPayments: VendorPayment[];
   saveVendor: (input: { id?: string; name: string; phone?: string; terms_days: number }) => Vendor | null;
-  payVendorBill: (input: { purchase_id: string; amount: number; method: PaymentMethod; reference?: string }) => Ok | Fail;
-  recordExpense: (input: { category: ExpenseCategory; amount: number; description: string; payment_method: PaymentMethod; date?: number }) => Expense | null;
+  payVendorBill: (input: { purchase_id: string; amount: number; method: AccountId; reference?: string }) => Ok | Fail;
+  recordExpense: (input: { category: ExpenseCategory; amount: number; description: string; payment_method: PaymentMethod; account?: AccountId; date?: number }) => Expense | null;
   /** A payment made out of this shift (drawer cash, or mobile money/bank). It lowers the shift's expected cash or expected mobile money. */
-  recordShiftPayment: (input: { category: ExpenseCategory; amount: number; description: string; payment_method: PaymentMethod; approver_id?: string; approver_pin?: string }) => Ok<Expense> | Fail;
+  recordShiftPayment: (input: { category: ExpenseCategory; amount: number; description: string; payment_method: PaymentMethod; account?: AccountId; approver_id?: string; approver_pin?: string }) => Ok<Expense> | Fail;
   fundTransfers: FundTransfer[];
   transferFunds: (from: PaymentMethod, amount: number) => boolean;
   availablePlates: (product_id: string) => number | null;
@@ -1086,9 +1100,9 @@ type Ctx = {
   assignBarcodes: (productIds?: string[]) => void;
   markLabelled: (productIds: string[]) => void;
   adjustStock: (lines: { productId: string; counted: number }[], reason: string) => Ok<{ id: string; no: number }> | Fail;
-  payGrn: (grnId: string, amount: number, method: PaymentMethod, reference?: string) => Ok | Fail;
+  payGrn: (grnId: string, amount: number, method: AccountId, reference?: string) => Ok | Fail;
   moveToBills: (grnIds: string[]) => Ok | Fail;
-  paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: PaymentMethod }) => Ok | Fail;
+  paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: AccountId }) => Ok | Fail;
   settleStaffDebt: (input: { staff_id: string; amount: number; method: "cash" | "salary" | "writeoff"; note?: string }) => Ok | Fail;
   /** Retail: just `notes`. The older drawer-count form (restaurants, hotels) still sends its counts and a witness. */
   closeShift: (input: { counted_cash?: number; counted_mobile?: number; retained_float?: number; cash_drop?: number; witness_id?: string; witness_pin?: string; notes?: string }) => Promise<Shift>;
@@ -1309,6 +1323,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [goodsReceipts, setGoodsReceipts] = useState<GoodsReceipt[]>([]);
   const [fundTransfers, setFundTransfers] = useState<FundTransfer[]>([]);
+  const [balanceAdjustments, setBalanceAdjustments] = useState<BalanceAdjustment[]>([]);
   const [riderHandovers, setRiderHandovers] = useState<RiderHandover[]>([]);
   const [vendorPayments, setVendorPayments] = useState<VendorPayment[]>([]);
   const [staffDebtPayments, setStaffDebtPayments] = useState<StaffDebtPayment[]>([]);
@@ -1413,13 +1428,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
       purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
       smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+      tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
       adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq,
     }),
     [profiles, products, orders, transactions, rawMaterials, rawStockMovements, cookedPotRecipes, batches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, wastage,
      purchases, expenses, treasuries, shifts, activeShiftId, pendingSales,
      smsLogs, notifications, topUpRequests, customDishRequests, payLaterRequests, menuAudits, stores, tickets,
-     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
+     tableAssignments, commissionPayouts, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, staffDebtPayments, roster, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members,
      adminAuditLog, subscriptionPayments, commercialConfig, billingRecords, receiptSeq],
   );
   type Snapshot = typeof snapshot;
@@ -1469,6 +1484,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (s.membershipPackages) setMembershipPackages(s.membershipPackages);
     if (s.members) setMembers(s.members);
     if (s.fundTransfers) setFundTransfers(s.fundTransfers);
+    if (s.balanceAdjustments) setBalanceAdjustments(s.balanceAdjustments);
     if (s.commissionPayouts) setCommissionPayouts(s.commissionPayouts);
     if (s.stores) setStores(s.stores);
     if (s.tickets) setTickets(s.tickets);
@@ -1609,7 +1625,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const treasury: Treasury = (currentStoreId && treasuries[currentStoreId]) || { cash: 0, bank: 0 };
   const cash = treasury.cash;
-  const bank = treasury.bank;
+  const bank = bankAndMobile(treasury);
 
   // The shift follows the cashier, not the device: the device pointer only decides between a person's several open
   // shifts (and keeps a shared till working for staff who have none of their own).
@@ -1652,6 +1668,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const nv = typeof updater === "function" ? updater(cur.bank) : updater;
       return { ...prev, [targetId]: { ...cur, bank: nv } };
     });
+  }, [currentStoreId]);
+
+  /** Money into (+) or out of (-) one account: cash, bank, or a mobile money network. */
+  const adjustAccount = useCallback((account: AccountId, delta: number, sid?: string) => {
+    const targetId = sid ?? currentStoreId;
+    if (!targetId || !delta) return;
+    setTreasuries((prev) => ({ ...prev, [targetId]: applyDelta(prev[targetId], account, delta) }));
   }, [currentStoreId]);
 
   const hasStaffRole = useCallback((min: StaffRole) => {
@@ -1943,17 +1966,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (loyalty > 0) tx.push({ id: uid("tl"), store_id: currentStoreId, customer_id: cust.id, order_id: id, type: "topup", balance_before: settlement.balanceAfter, amount: loyalty, description: `Loyalty reward (${receipt_no})`, created_at: Date.now() + 1 });
       return [...tx, ...prev];
     });
-    if (cashPart > 0) {
-      if (tender === "mobile") adjustBank((b) => b + cashPart);
-      else adjustCash((c) => c + cashPart);
-    }
+    if (cashPart > 0) adjustAccount(accountForReceipt(tender), cashPart);
     const post = { ...cust, wallet_balance: custWallet - walletCharge + loyalty, store_id: currentStoreId };
     pushNudgeIfLow(post);
     return { ok: true, order };
-  }, [can, profiles, currentUser, activeShift, pushNudgeIfLow, currentStoreId, adjustBank, adjustCash, setWallet, consumePlates, attributionFor, waiterFor, stores, products, purchases, orders, store, taxCodeOf, restockedHere]);
+  }, [can, profiles, currentUser, activeShift, pushNudgeIfLow, currentStoreId, adjustBank, adjustCash, adjustAccount, setWallet, consumePlates, attributionFor, waiterFor, stores, products, purchases, orders, store, taxCodeOf, restockedHere]);
 
 
-  const _executeCashSale = useCallback((items: OrderItem[], cashReceived: number, customerName: string, tender: "cash" | "mobile", reference?: string, table_no?: string, kitchen_note?: string, prepare = false, waiterId?: string, changeCustomer?: { phone: string; name?: string }, replay?: ReplayOptions): SaleResult => {
+  const _executeCashSale = useCallback((items: OrderItem[], cashReceived: number, customerName: string, tender: "cash" | "mobile", reference?: string, table_no?: string, kitchen_note?: string, prepare = false, waiterId?: string, changeCustomer?: { phone: string; name?: string }, replay?: ReplayOptions, channel?: string): SaleResult => {
     if (!replay && !can("pos.sell")) return { ok: false, reason: "Not allowed to sell" };
     if (!currentStoreId) return { ok: false, reason: "No store context" };
     if (!items.length || items.some((i) => !Number.isFinite(i.price) || i.price < 0 || !Number.isFinite(i.qty) || i.qty <= 0)) return { ok: false, reason: "Invalid basket" };
@@ -2001,7 +2021,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
     setOrders((prev) => [order, ...prev]);
     consumePlates(items, currentStoreId, id);
-    adjustBank((b) => b + settlement.bankDelta);
+    // Mobile money lands in the network the cashier chose; change handed back from the drawer leaves cash.
+    adjustAccount(accountForReceipt("mobile", channel), settlement.bankDelta);
     adjustCash((c) => c + settlement.cashDelta);
     if (changeProfile && settlement.changeSaved > 0) {
       const target = changeProfile;
@@ -2013,7 +2034,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTransactions((prev) => [{ id: uid("change"), store_id: currentStoreId, customer_id: target.id, order_id: id, type: "topup", balance_before: walletFor(target, currentStoreId), amount: settlement.changeSaved, description: `Change saved · ${receipt_no}`, created_at: Date.now(), tender, by_name: currentUser?.full_name }, ...prev]);
     }
     return { ok: true, order };
-  }, [can, currentUser, activeShift, currentStoreId, adjustBank, adjustCash, consumePlates, attributionFor, waiterFor, profiles, setWallet, cash, orgIdOfId, products, purchases, orders, store, taxCodeOf, restockedHere]);
+  }, [can, currentUser, activeShift, currentStoreId, adjustBank, adjustCash, adjustAccount, consumePlates, attributionFor, waiterFor, profiles, setWallet, cash, orgIdOfId, products, purchases, orders, store, taxCodeOf, restockedHere]);
 
   // Stock lookups are built once per data change so screens with thousands of items read them instantly.
   const retailMode = isRetail(store?.business_type);
@@ -2056,7 +2077,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       shifts: branchMemo(k("shifts"), [shifts], () => shifts.filter((x) => x.store_id === storeId)),
       staffDebtPayments: branchMemo(k("debtpay"), [staffDebtPayments], () => staffDebtPayments.filter((x) => x.store_id === storeId)),
       returnRecords: branchMemo(k("retrec"), [returnRecords], () => returnRecords.filter((x) => x.store_id === storeId)),
-      cash: treasury.cash, bank: treasury.bank,
+      cash: treasury.cash, bank: bankAndMobile(treasury),
       customers: branchMemo(k("customers"), [profiles, transactions, stores], () => profiles
         .filter((p) => p.role === "customer" && (siblings.has(p.store_id ?? "") || p.store_id === orgId))
         .map((p) => ({ ...p, wallet_balance: walletFor(p, storeId) }))),
@@ -2122,13 +2143,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const mine = vendorPayments.filter((v) => v.store_id === currentStoreId);
       const credits = purchases.filter((p) => p.store_id === currentStoreId);
       if (!validPayment(bill, mine, amt, credits)) return { ok: false, reason: `Enter an amount up to ${formatTZS(billBalance(bill, mine, credits))}` };
-      const t = treasuries[currentStoreId] ?? { cash: 0, bank: 0 };
-      if ((method === "bank" ? t.bank : t.cash) < amt) return { ok: false, reason: `Not enough money in ${method === "bank" ? "bank / mobile" : "cash"}` };
+      if (!isAccountId(method)) return { ok: false, reason: "Choose where the money comes from" };
+      const lack = shortfall(treasuries[currentStoreId], method, amt);
+      if (lack) return { ok: false, reason: lack };
       setVendorPayments((prev) => [{
-        id: crypto.randomUUID(), store_id: currentStoreId, vendor_id: bill.vendor_id ?? "", purchase_id, amount: amt, method,
+        id: crypto.randomUUID(), store_id: currentStoreId, vendor_id: bill.vendor_id ?? "", purchase_id, amount: amt, method: methodOf(method), account: method,
         reference: reference?.trim() || undefined, paid_by_name: currentUser?.full_name, created_at: Date.now(), shift_id: activeShift?.id,
       }, ...prev]);
-      if (method === "bank") adjustBank((b) => b - amt); else adjustCash((c) => c - amt);
+      adjustAccount(method, -amt);
       return { ok: true };
     },
     shifts: scopedShifts, activeShift, pendingSales: scopedPending, setAsideSales: scopedAside, smsLogs: scopedSms,
@@ -2377,7 +2399,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (transactions.some((t) => t.reference === ref)) return true;
       setWallet(r.customer_id, r.store_id, amt);
       setTransactions((prev) => prev.some((t) => t.reference === ref) ? prev : [{ id: `gw-${id}`, store_id: r.store_id, customer_id: r.customer_id, type: "topup", amount: amt, description: `Lipa Namba top-up confirmed by BytePay (receipt ${r.reference})`, balance_before: walletFor(currentUser, r.store_id), tender: "mobile", created_at: Date.now(), reference: ref }, ...prev]);
-      adjustBank((b) => b + amt, r.store_id);
+      adjustAccount("mobile_other", amt, r.store_id);
       pushNotification({ store_id: r.store_id, user_id: r.customer_id, title: "Payment confirmed by BytePay", body: `Receipt ${r.reference} · TZS ${amt.toLocaleString()} added to your wallet.`, kind: "topup" });
       return true;
     },
@@ -2442,8 +2464,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const desc = tender === "mobile" ? `Mobile top-up · ref ${reference}` : "Cash top-up at counter";
       setWallet(customerId, currentStoreId, amount);
       setTransactions((prev) => [{ id: uid("t"), store_id: currentStoreId, customer_id: customerId, type: "topup", amount, description: `${desc} · confirmed by ${currentUser.full_name}`, created_at: Date.now(), reference, tender, balance_before: walletFor(cust, currentStoreId), shift_id: activeShift?.id, by_name: currentUser.full_name }, ...prev]);
-      if (tender === "mobile") adjustBank((b) => b + amount);
-      else adjustCash((c) => c + amount);
+      adjustAccount(accountForReceipt(tender), amount);
       if (requestId) {
         setTopUpRequests((prev) => prev.map((r) => r.id === requestId ? { ...r, status: "approved", resolved_at: Date.now(), resolved_by: currentUser.id, resolved_by_name: currentUser.full_name } : r));
       }
@@ -2603,8 +2624,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setWallet(customerId, currentStoreId, amount);
       const desc = tender === "mobile" && reference ? `${description} · ref ${reference}` : description;
       setTransactions((prev) => [{ id: uid("t"), store_id: currentStoreId, customer_id: customerId, type: "topup", amount, description: desc, created_at: Date.now(), reference, tender, balance_before: walletFor(cust, currentStoreId), shift_id: activeShift?.id, by_name: currentUser?.full_name }, ...prev]);
-      if (tender === "mobile") adjustBank((b) => b + amount);
-      else adjustCash((c) => c + amount);
+      adjustAccount(accountForReceipt(tender), amount);
     },
 
     posSale({ customerId, items, cashPortion = 0, tender = "cash", reference, table_no, kitchen_note, prepare, waiter_id, allowDebt }) {
@@ -2615,7 +2635,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     posCashSale({ items, cashReceived, customerName = "Walk-in", tender = "cash", reference, table_no, kitchen_note, prepare, waiter_id, changeCustomer, channel }) {
       const blocked = shiftBlock();
       if (blocked) return blocked;
-      const res = _executeCashSale(items, cashReceived, customerName || (tender === "mobile" ? "Mobile Money" : "Walk-in Cash"), tender, reference, table_no, kitchen_note, prepare, waiter_id, changeCustomer);
+      const res = _executeCashSale(items, cashReceived, customerName || (tender === "mobile" ? "Mobile Money" : "Walk-in Cash"), tender, reference, table_no, kitchen_note, prepare, waiter_id, changeCustomer, undefined, channel);
       if (!res.ok || !channel) return res;
       setOrders((prev) => prev.map((o) => (o.id === res.order.id ? { ...o, pay_channel: channel } : o)));
       return { ok: true, order: { ...res.order, pay_channel: channel } };
@@ -2686,7 +2706,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         is_reversal: true, reversal_of: original.id, cancel_reason: why,
       };
       setOrders((prev) => [credit, ...prev]);
-      if (mobile) adjustBank((b) => b - back.amount); else adjustCash((c) => c - back.amount);
+      adjustAccount(accountForReceipt(mobile ? "mobile" : "cash", original.pay_channel), -back.amount);
       if (currentUser.staff_role === "cashier") for (const manager of scopedProfiles.filter((p) => p.role === "staff" && canApproveRefund(p.staff_role))) pushNotification({ store_id: currentStoreId, user_id: manager.id, kind: "info", title: "Customer return", body: `${currentUser.full_name} refunded TZS ${back.amount.toLocaleString()} on ${original.receipt_no ?? original.id}: ${why}` });
       if (anyHeld) for (const person of scopedProfiles.filter((p) => p.role === "staff" && !p.disabled && p.id !== currentUser.id && (p.staff_role === "grn_manager" || canApproveRefund(p.staff_role)))) pushNotification({ store_id: currentStoreId, user_id: person.id, kind: "info", title: "Returned goods to inspect", body: `${back.items.filter((i) => i.held).map((i) => `${-i.qty} × ${i.name}`).join(", ")} · ${why} · ${credit.receipt_no}` });
       return { ok: true, order: credit };
@@ -2738,7 +2758,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       const cashPart = original.cash_paid ?? 0;
       adjustCash((c) => c - (original.cash_delta ?? (original.tender === "mobile" ? 0 : cashPart)));
-      adjustBank((b) => b - (original.bank_delta ?? (original.tender === "mobile" ? cashPart : 0)));
+      adjustAccount(accountForReceipt("mobile", original.pay_channel), -(original.bank_delta ?? (original.tender === "mobile" ? cashPart : 0)));
       const commodityRows = cookedCommodityUsages.filter((u) => u.order_id === original.id && u.quantity > 0);
       if (commodityRows.length) {
         const restored = commodityRows.map((u) => ({ ...u, id: uid("cur"), order_id: id, quantity: -u.quantity, created_at: Date.now() }));
@@ -3119,8 +3139,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setBatches((prev) => prev.map((x) => x.id === batch_id ? { ...x, plates_remaining: Math.max(0, x.plates_remaining - plates) } : x));
       setWastage((prev) => [{ id: uid("w"), store_id: currentStoreId, batch_id, product_name: prod?.name ?? b.product_id, plates, reason, created_at: Date.now() }, ...prev]);
     },
-    recordPurchase({ supplier, raw_id, product_id, qty, total_cost, payment_method, date, vendor_id, on_credit, terms_days }) {
+    recordPurchase({ supplier, raw_id, product_id, qty, total_cost, payment_method, account, date, vendor_id, on_credit, terms_days }) {
       if (!currentStoreId || !can("finance.edit") || !Number.isFinite(qty) || qty <= 0 || !Number.isSafeInteger(total_cost) || total_cost < 0) return null;
+      const paidFrom: AccountId = account && isAccountId(account) ? account : payment_method;
+      if (!on_credit && shortfall(treasuries[currentStoreId], paidFrom, total_cost)) return null;
       const product = product_id ? products.find((p) => p.id === product_id && p.store_id === currentStoreId && !p.archived_at) : undefined;
       const raw = rawMaterials.find((r) => r.id === raw_id && r.store_id === currentStoreId);
       if (!raw && !product) return null;
@@ -3129,14 +3151,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const newAvg = newStock > 0 ? Math.round((raw.avg_cost * raw.stock + total_cost) / newStock) : raw.avg_cost;
         setRawMaterials((prev) => prev.map((r) => r.id === raw_id ? { ...r, stock: newStock, avg_cost: newAvg } : r));
       }
-      if (!on_credit) {
-        if (payment_method === "bank") adjustBank((b) => b - total_cost);
-        else adjustCash((c) => c - total_cost);
-      }
+      if (!on_credit) adjustAccount(paidFrom, -total_cost);
       const when = date ?? Date.now();
       const purchase: Purchase = {
         id: uid("PO"), store_id: currentStoreId, date: when, supplier, raw_id: product ? "" : raw_id, raw_name: product?.name ?? raw?.name ?? "", ...(product ? { product_id: product.id } : {}),
-        qty, total_cost, payment_method, shift_id: activeShift?.id,
+        qty, total_cost, payment_method: methodOf(paidFrom), ...(on_credit ? {} : { account: paidFrom }), shift_id: activeShift?.id,
         ...(vendor_id ? { vendor_id } : {}),
         ...(on_credit ? { on_credit: true, due_date: dueDate(when, terms_days ?? 0) } : {}),
       };
@@ -3307,7 +3326,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // A rider keeps cash until handover; counter staff put it straight into their drawer.
         const held = isRider && pay.tender === "cash";
         payment = { id: uid("pay"), amount: due, tender: pay.tender, reference: pay.reference?.trim() || undefined, receipt_no: o.receipt_no ?? o.id, created_at: now, by_name: currentUser.full_name, by_id: currentUser.id, ...(held ? { held_by: currentUser.id } : {}) };
-        if (pay.tender === "mobile") adjustBank((b) => b + due);
+        if (pay.tender === "mobile") adjustAccount("mobile_other", due);
         else if (!held) adjustCash((c) => c + due);
       }
       setOrders((prev) => prev.map((x) => {
@@ -3496,10 +3515,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setProducts((prev) => [...prev, prod]);
       return prod;
     },
-    recordPurchaseVoucher({ supplier, vendor_id, on_credit, terms_days, payment_method, invoice_no, lines }) {
+    recordPurchaseVoucher({ supplier, vendor_id, on_credit, terms_days, payment_method, account, invoice_no, lines }) {
       if (!currentStoreId || !can("finance.edit") || !supplier.trim()) return null;
       const total = voucherTotal(lines);
       if (total == null) return null;
+      const paidFrom: AccountId = account && isAccountId(account) ? account : payment_method;
+      if (!on_credit && shortfall(treasuries[currentStoreId], paidFrom, total)) return null;
       const retailMode = isRetail(store?.business_type);
       const resolved = lines.map((l) => ({
         line: l,
@@ -3529,14 +3550,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const priceUpdates = new Map<string, number>();
       for (const x of resolved) if (x.product && x.line.new_price != null && Number.isSafeInteger(x.line.new_price) && x.line.new_price > 0) priceUpdates.set(x.product.id, x.line.new_price);
       if (priceUpdates.size) setProducts((prev) => prev.map((p) => priceUpdates.has(p.id) ? { ...repriced(p, priceUpdates.get(p.id)!, currentUser?.full_name ?? ""), updated_at: when } : p));
-      if (!on_credit) {
-        if (payment_method === "bank") adjustBank((b) => b - total);
-        else adjustCash((c) => c - total);
-      }
+      if (!on_credit) adjustAccount(paidFrom, -total);
       const rows: Purchase[] = resolved.map((x) => ({
         id: uid("PO"), store_id: currentStoreId, date: when, supplier: supplier.trim(),
         raw_id: x.product ? "" : x.raw!.id, raw_name: x.product?.name ?? x.raw?.name ?? "", ...(x.product ? { product_id: x.product.id } : {}),
-        qty: x.line.qty, total_cost: x.line.total_cost, payment_method, shift_id: activeShift?.id, voucher_id,
+        qty: x.line.qty, total_cost: x.line.total_cost, payment_method: methodOf(paidFrom), ...(on_credit ? {} : { account: paidFrom }), shift_id: activeShift?.id, voucher_id,
         ...(invoice_no?.trim() ? { invoice_no: invoice_no.trim() } : {}),
         ...(vendor_id ? { vendor_id } : {}),
         ...(on_credit ? { on_credit: true, due_date: dueDate(when, terms_days ?? 0) } : {}),
@@ -3544,15 +3562,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setPurchases((prev) => [...rows, ...prev]);
       return { voucher_id, total, count: rows.length };
     },
-    recordExpense({ category, amount, description, payment_method, date }) {
+    recordExpense({ category, amount, description, payment_method, account, date }) {
       if (!currentStoreId || !can("finance.edit") || !Number.isSafeInteger(amount) || amount <= 0) return null;
-      const exp: Expense = { id: `EX-${Date.now()}`, store_id: currentStoreId, date: date ?? Date.now(), category, amount, description, payment_method, shift_id: activeShift?.id };
+      const paidFrom: AccountId = account && isAccountId(account) ? account : payment_method;
+      if (shortfall(treasuries[currentStoreId], paidFrom, amount)) return null;
+      const exp: Expense = { id: `EX-${Date.now()}`, store_id: currentStoreId, date: date ?? Date.now(), category, amount, description, payment_method: methodOf(paidFrom), account: paidFrom, shift_id: activeShift?.id };
       setExpenses((prev) => [exp, ...prev]);
-      if (payment_method === "bank") adjustBank((b) => b - amount);
-      else adjustCash((c) => c - amount);
+      adjustAccount(paidFrom, -amount);
       return exp;
     },
-    recordShiftPayment({ category, amount, description, payment_method, approver_id, approver_pin }) {
+    recordShiftPayment({ category, amount, description, payment_method, account, approver_id, approver_pin }) {
       if (!currentUser || currentUser.role !== "staff" || !currentStoreId || !can("shift.manage")) return { ok: false, reason: "Not allowed" };
       if (!activeShift || activeShift.cashier_id !== currentUser.id) return { ok: false, reason: "Only the shift cashier records payments on the shift" };
       if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, reason: "Enter an amount above 0" };
@@ -3566,16 +3585,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!secretMatches(approver.staff_pin, approver_pin ?? "", approver.id, "staff_pin")) return { ok: false, reason: "Wrong approver PIN" };
         approved_by = approver.full_name;
       }
+      const paidFrom: AccountId = account && isAccountId(account) ? account : payment_method;
+      const lack = shortfall(treasuries[currentStoreId], paidFrom, amount);
+      if (lack) return { ok: false, reason: lack };
       const exp: Expense = {
-        id: `EX-${Date.now()}`, store_id: currentStoreId, date: Date.now(), category, amount, description: description.trim(), payment_method,
+        id: `EX-${Date.now()}`, store_id: currentStoreId, date: Date.now(), category, amount, description: description.trim(), payment_method: methodOf(paidFrom), account: paidFrom,
         shift_id: activeShift.id, recorded_by: currentUser.full_name, ...(approved_by ? { approved_by } : {}),
       };
       setExpenses((prev) => [exp, ...prev]);
-      if (payment_method === "bank") adjustBank((b) => b - amount);
-      else adjustCash((c) => c - amount);
+      adjustAccount(paidFrom, -amount);
       return { ok: true, value: exp };
     },
     fundTransfers: fundTransfers.filter((t) => t.store_id === currentStoreId),
+    accounts: accountRows(treasury),
+    balanceAdjustments: currentStoreId ? balanceAdjustments.filter((a) => a.store_id === currentStoreId).sort((a, b) => b.created_at - a.created_at) : [],
+    setAccountBalance(account, amount, reason) {
+      if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can set a balance" };
+      const now = Date.now();
+      const plan = planBalanceSet(treasuries[currentStoreId], { store_id: currentStoreId, account, amount, reason, by_id: currentUser.id, by_name: currentUser.full_name, now, newId: () => crypto.randomUUID() });
+      if (!plan.ok) return plan;
+      setTreasuries((prev) => ({ ...prev, [currentStoreId]: withBalance(prev[currentStoreId], account, amount) }));
+      setBalanceAdjustments((prev) => [plan.row, ...prev]);
+      if (!hasStaffRole("owner")) {
+        for (const boss of scopedProfiles.filter((p) => p.role === "staff" && p.staff_role === "owner")) {
+          pushNotification({ store_id: currentStoreId, user_id: boss.id, kind: "info", title: "Account balance set", body: `${currentUser.full_name} set ${ACCOUNT_LABEL[account]} to ${formatTZS(amount)} (was ${formatTZS(plan.row.before)}): ${plan.row.reason}` });
+        }
+      }
+      return { ok: true };
+    },
+    transferBetween(from, to, amount) {
+      if (!currentStoreId || !currentUser || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can move money between accounts" };
+      if (!isAccountId(from) || !isAccountId(to) || from === to) return { ok: false, reason: "Choose two different accounts" };
+      if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, reason: "Enter a whole amount above 0" };
+      const lack = shortfall(treasuries[currentStoreId], from, amount);
+      if (lack) return { ok: false, reason: lack };
+      setTreasuries((prev) => ({ ...prev, [currentStoreId]: applyDelta(applyDelta(prev[currentStoreId], from, -amount), to, amount) }));
+      setFundTransfers((prev) => [{ id: crypto.randomUUID(), store_id: currentStoreId, shift_id: activeShift?.id, amount, from: methodOf(from), to: methodOf(to), from_account: from, to_account: to, created_at: Date.now(), by_name: currentUser.full_name }, ...prev]);
+      return { ok: true };
+    },
     transferFunds(from, amount) {
       if (!currentStoreId || !Number.isSafeInteger(amount) || amount <= 0) return false;
       const t = treasuries[currentStoreId] ?? { cash: 0, bank: 0 };
@@ -3826,7 +3873,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return { ...o, amount_paid: paidTotal, payments: [...(o.payments ?? []), payment], payment_status: paidTotal >= o.total_amount ? "paid" : "unpaid", cash_paid: paidTotal, tender, reference: payment.reference ?? o.reference };
         }));
         const got = split.orders.reduce((n, x) => n + x.amount, 0);
-        if (tender === "mobile") adjustBank((v) => v + got); else adjustCash((v) => v + got);
+        adjustAccount(accountForReceipt(tender), got);
       }
       setHotelStays((prev) => prev.map((x) => x.id === stayId ? { ...x, payments: [...x.payments, { id: payId, amount: amt, tender, ...(reference?.trim() ? { reference: reference.trim() } : {}), at: now, ...(currentUser?.full_name ? { by_name: currentUser.full_name } : {}) }], updated_at: now } : x));
       return { ok: true };
@@ -3966,11 +4013,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const d = decisionByCase(mine).get(caseId);
       if (!d) return { ok: false, reason: "Return not found" };
       if (settlementByCase(mine).has(caseId)) return { ok: false, reason: "The supplier's answer is already recorded" };
-      if (input.outcome === "credited" && input.method === "cash" && !activeShift) return { ok: false, reason: "Open a shift to take cash into the drawer, or choose bank" };
+      if (input.outcome === "credited" && (input.account ?? input.method) === "cash" && !activeShift) return { ok: false, reason: "Open a shift to take cash into the drawer, or choose bank" };
       const res = buildSettlement(d, { ...input, shift_id: activeShift?.id }, { id: currentUser.id, name: currentUser.full_name }, Date.now());
       if (!res.ok) return res;
       setReturnRecords((prev) => [res.record, ...prev]);
-      if (res.record.amount > 0) { if (res.record.method === "bank") adjustBank((b) => b + res.record.amount); else adjustCash((c) => c + res.record.amount); }
+      if (res.record.amount > 0) adjustAccount(res.record.account ?? res.record.method, res.record.amount);
       return { ok: true };
     },
     wasteStock(productId, qty, reason) {
@@ -4038,18 +4085,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const lines = own.filter((p) => p.goods_receipt_id === grnId && isBill(p)).map((p) => ({ p, owed: billBalance(p, mine, own) })).filter((l) => l.owed > 0);
       let left = Math.round(amount);
       if (!(left > 0) || left > lines.reduce((n, l) => n + l.owed, 0)) return { ok: false, reason: "Enter an amount up to what is still owed" };
-      const funds = treasuries[currentStoreId] ?? { cash: 0, bank: 0 };
-      if (left > (method === "bank" ? funds.bank : funds.cash)) return { ok: false, reason: `Not enough money in ${method === "bank" ? "bank / mobile" : "cash"}` };
+      if (!isAccountId(method)) return { ok: false, reason: "Choose where the money comes from" };
+      const lack = shortfall(treasuries[currentStoreId], method, left);
+      if (lack) return { ok: false, reason: lack };
       const paid = left, at = Date.now();
       const rows: VendorPayment[] = [];
       for (const { p, owed } of lines) {
         const amt = Math.min(owed, left);
         if (amt <= 0) break;
         left -= amt;
-        rows.push({ id: crypto.randomUUID(), store_id: currentStoreId, vendor_id: p.vendor_id ?? "", purchase_id: p.id, amount: amt, method, reference: reference?.trim() || undefined, paid_by_name: currentUser?.full_name, created_at: at, shift_id: activeShift?.id });
+        rows.push({ id: crypto.randomUUID(), store_id: currentStoreId, vendor_id: p.vendor_id ?? "", purchase_id: p.id, amount: amt, method: methodOf(method), account: method, reference: reference?.trim() || undefined, paid_by_name: currentUser?.full_name, created_at: at, shift_id: activeShift?.id });
       }
       setVendorPayments((prev) => [...rows, ...prev]);
-      if (method === "bank") adjustBank((b) => b - paid); else adjustCash((c) => c - paid);
+      adjustAccount(method, -paid);
       return { ok: true };
     },
     moveToBills(grnIds) {
@@ -4076,11 +4124,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (deduction > 0 && !hasStaffRole("owner")) return { ok: false, reason: "Only the owner can deduct a debt" };
       if (expenses.some((e) => e.store_id === currentStoreId && e.salary_staff_id === staff_id && e.salary_month === month)) return { ok: false, reason: "Already paid for this month" };
       const net = gross - deduction;
-      const funds = treasuries[currentStoreId] ?? { cash: 0, bank: 0 };
-      if (net > funds[method]) return { ok: false, reason: `Not enough money in ${method}` };
-      const exp: Expense = { id: `EX-${Date.now()}`, store_id: currentStoreId, date: Date.now(), category: "Labor", amount: net, description: `Salary ${month} · ${name}`, payment_method: method, salary_staff_id: staff_id, salary_month: month, salary_gross: gross, salary_deduction: deduction };
+      if (!isAccountId(method)) return { ok: false, reason: "Choose where the money comes from" };
+      const lack = shortfall(treasuries[currentStoreId], method, net);
+      if (lack) return { ok: false, reason: lack };
+      const exp: Expense = { id: `EX-${Date.now()}`, store_id: currentStoreId, date: Date.now(), category: "Labor", amount: net, description: `Salary ${month} · ${name}`, payment_method: methodOf(method), account: method, salary_staff_id: staff_id, salary_month: month, salary_gross: gross, salary_deduction: deduction };
       setExpenses((prev) => [exp, ...prev]);
-      if (method === "bank") adjustBank((b) => b - net); else adjustCash((c) => c - net);
+      adjustAccount(method, -net);
       if (deduction > 0) setStaffDebtPayments((prev) => [{ id: crypto.randomUUID(), store_id: currentStoreId, staff_id, amount: deduction, method: "salary", note: `Salary ${month}`, recorded_by: currentUser.full_name, created_at: Date.now() }, ...prev]);
       return { ok: true };
     },
@@ -4350,8 +4399,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         payment_status: outstanding === 0 ? "paid" : "unpaid",
         cash_paid: paidTotal, tender, reference: payment.reference ?? o.reference,
       } : o));
-      if (tender === "mobile") adjustBank((b) => b + pay);
-      else adjustCash((c) => c + pay);
+      adjustAccount(accountForReceipt(tender), pay);
       const req = customDishRequests.find((r) => r.order_id === orderId);
       if (req) {
         setCustomDishRequests((prev) => prev.map((r) => r.order_id === orderId ? {
@@ -4683,8 +4731,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // 3. Reverse any cash already collected on a pay-on-delivery order.
       const collected = order?.amount_paid ?? 0;
       if (collected > 0) {
-        if (order?.tender === "mobile") adjustBank((b) => b - collected);
-        else adjustCash((c) => c - collected);
+        adjustAccount(accountForReceipt(order?.tender, order?.pay_channel), -collected);
       }
       // 4. Pull the order off the board.
       if (req.order_id) setOrders((prev) => prev.filter((o) => o.id !== req.order_id));
@@ -4793,7 +4840,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (p.kind === "wallet" && p.customer_id) {
           res = _executePosSale(p.customer_id, p.items, p.cash_portion ?? 0, p.tender, p.reference, p.table_no, p.kitchen_note, p.prepare, undefined, false, replay);
         } else {
-          res = _executeCashSale(p.items, p.cash_received ?? p.items.reduce((s, i) => s + i.price * i.qty, 0), p.customer_name ?? "Walk-in", p.tender, p.reference, p.table_no, p.kitchen_note, p.prepare, undefined, undefined, replay);
+          res = _executeCashSale(p.items, p.cash_received ?? p.items.reduce((s, i) => s + i.price * i.qty, 0), p.customer_name ?? "Walk-in", p.tender, p.reference, p.table_no, p.kitchen_note, p.prepare, undefined, undefined, replay, p.channel);
         }
         if (res.ok) { synced++; result.set(p.id, { sent_at: now, order_id: res.order.id, error: undefined, match_order_id: undefined, updated_at: now }); }
         else { failed++; reasons.push(res.reason); result.set(p.id, { error: res.reason, tried_at: now, updated_at: now }); }
@@ -4996,7 +5043,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (s.expires_at < Date.now()) return true;
       return false;
     },
-  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, staffDebtPayments, roster, rosterHere, rosterPolicy, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
+  }), [returnCasesHere, currentUser, sessionReady, canteenGroups, orgOfCurrent, profiles, scopedProfiles, scopedProducts, scopedOrders, scopedTx, cart, scopedRaw, scopedBatches, cookedCommodityBatches, menuPortionMappings, cookedCommodityUsages, scopedWaste, scopedPurchases, scopedExpenses, cash, bank, receiptSeq, scopedShifts, activeShift, scopedPending, scopedSms, scopedNotifs, scopedRequests, scopedCustomDishes, customDishRequests, isOnline, sync, store, stores, currentStoreId, hasOwner, LOW_BALANCE_THRESHOLD, hasStaffRole, can, _executePosSale, _executeCashSale, archivedProducts, pushNudgeIfLow, pushNotification, tickets, scopedTickets, superAdminSignedIn, adminAuditLog, subscriptionPayments, commercial, billingRecords, treasuries, orders, batches, products, rawMaterials, rawStockMovements, cookedPotRecipes, setRawMaterials, pendingSales, adjustBank, adjustCash, adjustAccount, activeStoreId, transactions, topUpRequests, purchases, expenses, wastage, shifts, notifications, menuAudits, payLaterRequests, scopedTables, scopedPayouts, commissionPayouts, tableAssignments, setTableAssignments, openBills, vendors, goodsReceipts, riderHandovers, vendorPayments, fundTransfers, balanceAdjustments, staffDebtPayments, roster, rosterHere, rosterPolicy, returnRecords, safeMovements, hotelRooms, hotelStays, buffetRates, membershipPackages, members, retailStockById, batchPlatesById, potTotalsNow, branchData]);
 
   // ---- Nightly commission payout run -------------------------------------
   // Once a day (first staff session after midnight) yesterday's commission is

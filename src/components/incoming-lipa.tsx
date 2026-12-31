@@ -13,7 +13,7 @@ const ago = (t: number) => { const m = Math.max(0, Math.round((Date.now() - t) /
 export type LipaCheck = "none" | "checking" | "verified" | "used" | "missing" | "override";
 const norm = (v: string) => v.trim().toUpperCase().replace(/\s+/g, "");
 
-export function IncomingLipa({ storeId, onPick, reference = "", onStatus }: { storeId?: string; onPick: (p: { reference: string; amount: number }) => void; reference?: string; onStatus?: (s: LipaCheck) => void }) {
+export function IncomingLipa({ storeId, onPick, reference = "", onStatus }: { storeId?: string; onPick: (p: { reference: string; amount: number; provider?: string }) => void; reference?: string; onStatus?: (s: LipaCheck) => void }) {
   const list = useServerFn(listIncomingLipa);
   const claim = useServerFn(claimLipaForSale);
   const [rows, setRows] = useState<Row[]>([]);
@@ -39,7 +39,7 @@ export function IncomingLipa({ storeId, onPick, reference = "", onStatus }: { st
     const res = await claim({ data: { store_id: storeId, sms_id: r.id } });
     if (!res.ok) { setMsg(res.reason); void load(); return; }
     setClaimed((c) => [...c, norm(res.reference)]);
-    onPick({ reference: res.reference, amount: res.amount });
+    onPick({ reference: res.reference, amount: res.amount, provider: r.provider });
     setOpen(false); void load();
   };
 

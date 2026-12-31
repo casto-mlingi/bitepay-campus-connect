@@ -29,6 +29,7 @@ import { ReceiptScannerModal } from "@/components/receipt-scanner-modal";
 import { FiscalTillLine, FiscalLastReceipt } from "@/components/fiscal-pos";
 import { useFiscalTill } from "@/hooks/use-fiscal";
 import { IncomingLipa, type LipaCheck } from "@/components/incoming-lipa";
+import { MobileNetworkSelect, channelFromProvider } from "@/components/mobile-network";
 import { Switch } from "@/components/ui/switch";
 import { PosRoomBoard } from "@/components/hotel/pos-room-board";
 import { FolioDialog } from "@/components/hotel/folio-dialog";
@@ -317,9 +318,9 @@ function POS() {
     const effectiveReceived = received;
     const items = lines.map((l) => ({ product_id: l.product.id, name: l.product.name, price: l.product.price, qty: l.qty }));
     if (!isOnline && !saveChange) {
-      enqueueSale({ kind: "cash", customer_name: cashName.trim() || "Walk-in", items, cash_received: effectiveReceived, tender, reference: saleRef, table_no: tableNo.trim() || undefined, kitchen_note: kitchenNote, prepare });
+      enqueueSale({ kind: "cash", customer_name: cashName.trim() || "Walk-in", items, cash_received: effectiveReceived, tender, ...(tender === "mobile" && channel ? { channel } : {}), reference: saleRef, table_no: tableNo.trim() || undefined, kitchen_note: kitchenNote, prepare });
       showToast("Offline — sale queued to outbox");
-      setLines([]); setCashReceived(0); setCashName(""); setMobileRef("");
+      setLines([]); setCashReceived(0); setCashName(""); setMobileRef(""); setChannel("");
       return;
     }
     const res = posCashSale({ channel: tender === "mobile" ? channel || undefined : undefined, items, cashReceived: effectiveReceived, customerName: cashName.trim() || (tender === "mobile" ? "Mobile Money" : "Walk-in Cash"), tender, reference: saleRef, table_no: tableNo.trim() || undefined, kitchen_note: kitchenNote, prepare, waiter_id: waiterId || undefined, changeCustomer: saveChange && change > 0 ? { phone: changePhone, name: cashName || billLabel } : undefined });
@@ -328,7 +329,7 @@ function POS() {
     setLastReceipt({ order: res.order, extras });
     void fiscal.send(res.order);
     if (autoPrint) printReceipt(res.order, { ...extras, store });
-    setLines([]); setCashReceived(0); setCashName(""); setMobileRef(""); setKitchenNote(""); setChangePhone(""); resetBill(res.order.id);
+    setLines([]); setCashReceived(0); setCashName(""); setMobileRef(""); setChannel(""); setKitchenNote(""); setChangePhone(""); resetBill(res.order.id);
     showToast(saveChange && change > 0 ? `${formatTZS(change)} saved as customer credit` : tender === "mobile" && change > 0 ? `Payment saved · give customer ${formatTZS(change)} cash change` : `Payment saved${autoPrint ? " · receipt printed" : ""}`);
   };
 
@@ -627,7 +628,8 @@ function POS() {
                 ))}
               </div>
               {tender === "mobile" && <LipaNumbersList value={store?.lipa_numbers} compact />}
-              {tender === "mobile" && <IncomingLipa storeId={store?.id} reference={mobileRef} onStatus={setLipaCheck} onPick={(p) => { setMobileRef(p.reference); setCashReceived(p.amount); }} />}
+              {tender === "mobile" && <IncomingLipa storeId={store?.id} reference={mobileRef} onStatus={setLipaCheck} onPick={(p) => { setMobileRef(p.reference); setCashReceived(p.amount); const c = channelFromProvider(p.provider); if (c) setChannel(c); }} />}
+              {tender === "mobile" && <MobileNetworkSelect value={channel} onChange={setChannel} />}
               {tender === "mobile" && <div className="relative"><Input aria-label="Lipa reference / token (optional)" value={mobileRef} onChange={(e) => setMobileRef(e.target.value)} placeholder="Lipa reference / token (optional)" className="h-11 pr-12" />
                 <Button type="button" variant="ghost" size="icon" aria-label="Scan receipt with camera" onClick={() => setRefScan(true)} className="absolute right-1 top-1/2 -translate-y-1/2 text-primary"><Camera className="w-5 h-5" /></Button></div>}
               {refScan && <ReceiptScannerModal onClose={() => setRefScan(false)} onScan={(r) => setMobileRef(r)} />}

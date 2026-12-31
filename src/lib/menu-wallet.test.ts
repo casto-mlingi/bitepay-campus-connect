@@ -52,12 +52,14 @@ test("custom dish quote is charged once, by the server", () => {
   assert.equal(confirmCustomQuote(base() as never, "cd1", "someone-else").ok, false);
 });
 
-test("mobile money top-up is credited once with the store bank", () => {
+test("mobile money top-up is credited once to the network it came from", () => {
   const r = creditMobileTopup(base() as never, { order_id: "AZ1", store_id: "cafe", customer_id: "c", amount: 3000, network: "Airtel" }, 9);
   assert.equal(r.credited, true);
   const again = creditMobileTopup(r.snapshot, { order_id: "AZ1", store_id: "cafe", customer_id: "c", amount: 3000, network: "Airtel" }, 10);
   assert.equal(again.credited, false);
-  assert.equal((r.snapshot.treasuries as Record<string, { bank: number }>).cafe.bank, 3000);
+  const t = (r.snapshot.treasuries as Record<string, { bank?: number; mobile?: Record<string, number> }>).cafe;
+  assert.equal(t.mobile?.airtel, 3000);
+  assert.equal(t.bank ?? 0, 0);
   const me = (r.snapshot.profiles as Record<string, unknown>[]).find((p) => p.id === "c") as { wallets: Record<string, number> };
   assert.equal(me.wallets.cafe, 8000);
 });

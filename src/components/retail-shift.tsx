@@ -8,6 +8,8 @@ import { useStore, formatTZS, type Shift, type ShiftStockLine, type ExpenseCateg
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
+import { AccountSelect, useShortfall } from "@/components/account-select";
+import { MOBILE_IDS, type AccountId } from "@/lib/accounts";
 import { useT } from "@/lib/i18n";
 import { storeFeatures } from "@/lib/store-modules";
 import { vatActive } from "@/lib/vat";
@@ -128,6 +130,9 @@ export function ShiftPaymentsCard({ shift }: { shift: Shift }) {
   const [amount, setAmount] = useState(0);
   const [note, setNote] = useState("");
   const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [network, setNetwork] = useState<AccountId>("mpesa");
+  const paidFrom: AccountId = method === "cash" ? "cash" : network;
+  const lack = useShortfall(paidFrom, amount);
   const [approver, setApprover] = useState("");
   const [pin, setPin] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -141,7 +146,7 @@ export function ShiftPaymentsCard({ shift }: { shift: Shift }) {
   const tooMuchText = method === "cash" ? "That is more than the cash expected in the drawer." : "That is more than the mobile money expected for this shift.";
   const record = () => {
     if (tooMuch) return setMsg({ ok: false, text: t(tooMuchText) });
-    const r = recordShiftPayment({ category, amount, description: note, payment_method: method, approver_id: approver || undefined, approver_pin: pin || undefined });
+    const r = recordShiftPayment({ category, amount, description: note, payment_method: method, account: paidFrom, approver_id: approver || undefined, approver_pin: pin || undefined });
     if (!r.ok) return setMsg({ ok: false, text: t(r.reason) });
     setMsg({ ok: true, text: `${t("Payment recorded")} · ${method === "cash" ? t("expected cash") : t("expected mobile money")} −${formatTZS(amount)}` });
     setAmount(0); setNote(""); setPin("");
@@ -168,10 +173,12 @@ export function ShiftPaymentsCard({ shift }: { shift: Shift }) {
               <Input aria-label="Payment approver PIN" type="password" inputMode="numeric" autoComplete="off" placeholder={t("Approver PIN")} value={pin} onChange={(e) => setPin(e.target.value)} className="h-11" />
             </div>
           )}
+          {method === "bank" && <AccountSelect value={network} onChange={setNetwork} amount={amount} label="Mobile money account" only={[...MOBILE_IDS]} className="w-full" />}
+          {method === "cash" && lack && <p role="alert" className="text-xs text-destructive">{lack}</p>}
           {tooMuch && amount > 0 && <p className="text-xs text-destructive">{t(tooMuchText)}</p>}
           {!(tooMuch && amount > 0) && blocker && <p className="text-xs text-warning-foreground bg-warning/15 rounded-lg px-3 py-2">{t(blocker)}</p>}
           {msg && <p className={`text-sm font-semibold rounded-lg px-3 py-2 ${msg.ok ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"}`}>{msg.text}</p>}
-          <Button type="button" onClick={record} disabled={amount <= 0 || !!blocker || tooMuch} className="w-full h-11">{t("Record payment")}</Button>
+          <Button type="button" onClick={record} disabled={amount <= 0 || !!blocker || tooMuch || !!lack} className="w-full h-11">{t("Record payment")}</Button>
         </div>
       )}
       {paid.length > 0 && (

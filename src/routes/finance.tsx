@@ -11,6 +11,9 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Wallet, Banknote, Package, Users, TrendingUp, TrendingDown, ShoppingCart, Receipt, FileBarChart, Plus, Trash2, ArrowDownRight, ArrowUpRight, ArrowLeftRight, BookOpen, Smartphone, Truck, HandCoins } from "lucide-react";
 import { useStore, formatTZS, type PaymentMethod, type ExpenseCategory } from "@/lib/store";
+import { AccountSelect } from "@/components/account-select";
+import { AccountsPanel } from "@/components/accounts-panel";
+import { ACCOUNT_LABEL, ACCOUNT_SHORT, accountOf, balanceOf, methodOf, treasuryOf, type AccountId } from "@/lib/accounts";
 import { StaffShell } from "@/components/staff-shell";
 import { useFinanceBooks } from "@/lib/use-finance-books";
 import { IncomeStatement } from "@/components/income-statement";
@@ -204,27 +207,10 @@ function Treasury({
   cash: number; bank: number; totalInventoryValue: number; rawInventoryValue: number; finishedGoodsValue: number;
   walletLiabilities: number; netProfit: number; grossRevenue: number; cogs: number; opex: number; onDashboard: () => void;
 }) {
-  const { transferFunds } = useStore();
   const totalAssets = cash + bank + totalInventoryValue;
-  const [transferOpen, setTransferOpen] = useState(false);
   return (
     <>
-      <div className="flex items-center justify-end mb-4">
-        <button
-          onClick={() => setTransferOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-white font-semibold text-sm hover:opacity-90"
-        >
-          <ArrowLeftRight className="w-4 h-4" /> Transfer Funds
-        </button>
-      </div>
-      {transferOpen && (
-        <TransferModal
-          cash={cash}
-          bank={bank}
-          onClose={() => setTransferOpen(false)}
-          onTransfer={transferFunds}
-        />
-      )}
+      <AccountsPanel />
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
 
         <MetricCard
@@ -235,15 +221,15 @@ function Treasury({
           tone="primary"
         />
         <MetricCard
-          label="Bank Balance"
-          sublabel="Funds in bank account"
+          label="Bank & Mobile Money"
+          sublabel="Bank plus every mobile money account"
           value={formatTZS(bank)}
           icon={<Wallet className="w-5 h-5" />}
           tone="success"
         />
         <MetricCard
           label="Total Liquidity"
-          sublabel="Cash + Bank"
+          sublabel="Cash + Bank + Mobile money"
           value={formatTZS(cash + bank)}
           icon={<TrendingUp className="w-5 h-5" />}
           tone="neutral"
@@ -290,7 +276,7 @@ function Treasury({
           <h2 className="font-bold mb-4 flex items-center gap-2"><Package className="w-5 h-5 text-primary" /> Balance Composition</h2>
           <div className="space-y-3 text-sm">
             <Bar label="Cash" value={cash} total={totalAssets} color="bg-primary" />
-            <Bar label="Bank" value={bank} total={totalAssets} color="bg-emerald-500" />
+            <Bar label="Bank & mobile money" value={bank} total={totalAssets} color="bg-emerald-500" />
             <Bar label="Raw Materials" value={rawInventoryValue} total={totalAssets} color="bg-amber-500" />
             <Bar label="Finished Goods" value={finishedGoodsValue} total={totalAssets} color="bg-sky-500" />
             <div className="border-t pt-3 flex justify-between font-semibold">
@@ -312,69 +298,6 @@ function Treasury({
     </>
   );
 }
-
-function TransferModal({
-  cash, bank, onClose, onTransfer,
-}: {
-  cash: number; bank: number; onClose: () => void;
-  onTransfer: (from: PaymentMethod, amount: number) => boolean;
-}) {
-  const [from, setFrom] = useState<PaymentMethod>("cash");
-  const [amount, setAmount] = useState(0);
-  const [err, setErr] = useState<string | null>(null);
-  const to: PaymentMethod = from === "cash" ? "bank" : "cash";
-  const available = from === "cash" ? cash : bank;
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErr(null);
-    if (amount <= 0) { setErr("Enter an amount greater than 0."); return; }
-    if (amount > available) { setErr("Amount exceeds available balance."); return; }
-    const ok = onTransfer(from, amount);
-    if (!ok) { setErr("Transfer failed."); return; }
-    onClose();
-  };
-
-  return (
-    <Modal title="Transfer Funds" icon={<ArrowLeftRight className="w-5 h-5" />} onClose={onClose} size="md">
-      <form onSubmit={submit} className="space-y-4">
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => setFrom("cash")}
-            className={`p-3 rounded-xl border text-left ${from === "cash" ? "border-primary bg-primary/5" : ""}`}>
-            <div className="text-[10px] uppercase text-muted-foreground font-semibold">From</div>
-            <div className="font-bold">Cash on Hand</div>
-            <div className="text-xs text-muted-foreground">{formatTZS(cash)}</div>
-          </button>
-          <button type="button" onClick={() => setFrom("bank")}
-            className={`p-3 rounded-xl border text-left ${from === "bank" ? "border-primary bg-primary/5" : ""}`}>
-            <div className="text-[10px] uppercase text-muted-foreground font-semibold">From</div>
-            <div className="font-bold">Bank Account</div>
-            <div className="text-xs text-muted-foreground">{formatTZS(bank)}</div>
-          </button>
-        </div>
-        <div className="text-center text-xs text-muted-foreground">
-          Sending to <span className="font-semibold capitalize text-foreground">{to === "bank" ? "Bank Account" : "Cash on Hand"}</span>
-        </div>
-        <div>
-          <label className="text-xs font-semibold text-muted-foreground">Amount (TZS)</label>
-          <input
-            type="number" min={0} value={amount}
-            onChange={(e) => setAmount(Math.max(0, Math.round(Number(e.target.value) || 0)))}
-            placeholder="0"
-            className="w-full px-3 py-2 rounded-lg border bg-background mt-1"
-          />
-          <div className="text-[11px] text-muted-foreground mt-1">Available: {formatTZS(available)}</div>
-        </div>
-        {err && <div className="text-xs text-red-500 font-semibold">{err}</div>}
-        <div className="flex gap-2">
-          <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border font-semibold text-sm">Cancel</button>
-          <button className="flex-1 py-2.5 rounded-xl bg-primary text-white font-semibold text-sm">Confirm Transfer</button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 
 function MetricCard({
   label, sublabel, value, icon, tone,
@@ -429,7 +352,7 @@ type VoucherRow = { key: string; item_id: string; qty: number; total_cost: numbe
 const blankRow = (): VoucherRow => ({ key: Math.random().toString(36).slice(2), item_id: "", qty: 1, total_cost: 0, updatePrice: true, inPacks: true });
 
 function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useStore>["recordPurchase"] }) {
-  const { rawMaterials, purchases, cash, bank, vendors, products, store, recordPurchaseVoucher } = useStore();
+  const { rawMaterials, purchases, accounts, vendors, products, store, recordPurchaseVoucher } = useStore();
   const retail = isRetail(store?.business_type);
   const markup = store?.retail_markup_percentage ?? DEFAULT_RETAIL_MARKUP;
   const [supplier, setSupplier] = useState("");
@@ -438,7 +361,7 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
   const [onCredit, setOnCredit] = useState(false);
   const vendor = vendors.find((v) => v.id === vendorId);
   const [rows, setRows] = useState<VoucherRow[]>([blankRow()]);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<AccountId>("cash");
   const [msg, setMsg] = useState<string | null>(null);
 
   const productCost = useMemo(() => retailUnitCostMap(products, purchases), [products, purchases]);
@@ -467,9 +390,9 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
       return { item_id: r.item_id, qty, total_cost: r.total_cost, ...(changed && r.updatePrice && suggested > 0 && suggested !== item.price ? { new_price: suggested } : {}) };
     });
     if (voucherTotal(lines) == null) { setMsg("Check every line: pick an item, quantity above 0 and a total cost."); return; }
-    const res = recordPurchaseVoucher({ supplier: name, vendor_id: vendor?.id, on_credit: onCredit, terms_days: vendor?.terms_days ?? 7, payment_method: method, invoice_no: invoiceNo, lines });
+    const res = recordPurchaseVoucher({ supplier: name, vendor_id: vendor?.id, on_credit: onCredit, terms_days: vendor?.terms_days ?? 7, payment_method: methodOf(method), account: method, invoice_no: invoiceNo, lines });
     if (res) {
-      setMsg(onCredit ? `✓ ${res.count} item(s) saved as supplier bill — ${formatTZS(res.total)} owed` : `✓ ${res.count} item(s) recorded — ${method === "bank" ? "bank" : "cash"} reduced once by ${formatTZS(res.total)}`);
+      setMsg(onCredit ? `✓ ${res.count} item(s) saved as supplier bill — ${formatTZS(res.total)} owed` : `✓ ${res.count} item(s) recorded — ${ACCOUNT_LABEL[method]} reduced once by ${formatTZS(res.total)}`);
       setSupplier(""); setVendorId(""); setInvoiceNo(""); setOnCredit(false); setRows([blankRow()]); setMethod("cash");
     } else setMsg("Could not record purchase. Check inputs.");
     setTimeout(() => setMsg(null), 4000);
@@ -502,11 +425,7 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
               <button type="button" onClick={() => setOnCredit(true)} className={`py-2 rounded-lg border text-sm font-semibold ${onCredit ? "bg-foreground text-background border-foreground" : "bg-background"}`}>Pay later (bill)</button>
             </div>
             {!onCredit ? (
-              <div className="grid grid-cols-2 gap-2 mt-2">
-                {(["cash", "bank"] as PaymentMethod[]).map((m) => (
-                  <button key={m} type="button" onClick={() => setMethod(m)} className={`py-2 rounded-lg border text-sm font-semibold capitalize ${method === m ? "bg-foreground text-background border-foreground" : "bg-background"}`}>{m}</button>
-                ))}
-              </div>
+              <div className="mt-2"><AccountSelect value={method} onChange={setMethod} amount={grand} className="w-full" /></div>
             ) : <p className="text-xs text-muted-foreground mt-1">Stock is added now. Due in {vendor?.terms_days ?? 7} days — pay it from Suppliers & Bills.</p>}
           </Field>
         </div>
@@ -572,9 +491,9 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
         <div className="bg-muted rounded-xl p-3 text-sm grid sm:grid-cols-3 gap-2">
           <div className="flex justify-between sm:block"><span className="text-muted-foreground block text-xs">Items</span><span className="font-semibold">{filled.length}</span></div>
           <div className="flex justify-between sm:block"><span className="text-muted-foreground block text-xs">Voucher total</span><span className="font-mono font-bold">{formatTZS(grand)}</span></div>
-          <div className="flex justify-between sm:block"><span className="text-muted-foreground block text-xs">{onCredit ? "Owed to supplier" : `${method === "bank" ? "Bank" : "Cash"} balance after`}</span><span className="font-mono font-semibold">{formatTZS(onCredit ? grand : (method === "bank" ? bank : cash) - grand)}</span></div>
+          <div className="flex justify-between sm:block"><span className="text-muted-foreground block text-xs">{onCredit ? "Owed to supplier" : `${ACCOUNT_LABEL[method]} balance after`}</span><span className="font-mono font-semibold">{formatTZS(onCredit ? grand : balanceOf(treasuryOf(accounts), method) - grand)}</span></div>
         </div>
-        <button className="w-full bg-primary text-primary-foreground font-bold py-3 rounded-xl flex items-center justify-center gap-2 hover:opacity-90">
+        <button disabled={!onCredit && balanceOf(treasuryOf(accounts), method) < grand} className="w-full bg-primary text-primary-foreground font-bold py-3 rounded-xl flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-50">
           <Plus className="w-4 h-4" /> Record Purchase
         </button>
         {msg && <div className="text-xs text-center font-semibold text-primary">{msg}</div>}
@@ -607,7 +526,7 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
                     <td className="pr-3">{p.raw_name}</td>
                     <td className="pr-3 text-right">{p.qty}</td>
                     <td className="pr-3 text-right font-semibold">{formatTZS(p.total_cost)}</td>
-                    <td className="pr-3 capitalize"><span className="px-2 py-0.5 rounded-full bg-muted text-xs">{p.on_credit ? "bill" : p.payment_method}</span></td>
+                    <td className="pr-3"><span className="px-2 py-0.5 rounded-full bg-muted text-xs whitespace-nowrap">{p.on_credit ? "Bill" : ACCOUNT_SHORT[accountOf(p)]}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -622,21 +541,21 @@ function Procurement({ onSubmit: _legacy }: { onSubmit: ReturnType<typeof useSto
 const expenseCategories: ExpenseCategory[] = ["Labor", "Utilities", "Transport", "Maintenance", "Other"];
 
 function Expenses({ onSubmit }: { onSubmit: ReturnType<typeof useStore>["recordExpense"] }) {
-  const { expenses, cash } = useStore();
+  const { expenses, accounts } = useStore();
   const [category, setCategory] = useState<ExpenseCategory>("Labor");
   const [amount, setAmount] = useState(0);
   const [description, setDescription] = useState("");
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<AccountId>("cash");
   const [msg, setMsg] = useState<string | null>(null);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = onSubmit({ category, amount, description, payment_method: method });
+    const res = onSubmit({ category, amount, description, payment_method: methodOf(method), account: method });
     if (res) {
       setMsg(`✓ ${res.id} logged — net profit reduced by ${formatTZS(amount)}`);
       setAmount(0); setDescription(""); setCategory("Labor"); setMethod("cash");
     } else {
-      setMsg("Amount must be greater than 0.");
+      setMsg("Could not record the expense. Check the amount and that the account has enough money.");
     }
     setTimeout(() => setMsg(null), 3500);
   };
@@ -666,20 +585,13 @@ function Expenses({ onSubmit }: { onSubmit: ReturnType<typeof useStore>["recordE
           <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Weekly cleaner wages"
             className="w-full px-3 py-2 rounded-lg border bg-background" />
         </Field>
-        <Field label="Payment Method">
-          <div className="grid grid-cols-2 gap-2">
-            {(["cash", "bank"] as PaymentMethod[]).map((m) => (
-              <button key={m} type="button" onClick={() => setMethod(m)}
-                className={`py-2 rounded-lg border text-sm font-semibold capitalize ${method === m ? "bg-foreground text-background border-foreground" : "bg-background"}`}>
-                {m}
-              </button>
-            ))}
-          </div>
+        <Field label="Pay from">
+          <AccountSelect value={method} onChange={setMethod} amount={amount} className="w-full" />
         </Field>
         <div className="bg-muted rounded-xl p-3 text-xs">
-          <div className="flex justify-between"><span className="text-muted-foreground">Working capital after</span><span className="font-mono font-semibold">{formatTZS(cash - amount)}</span></div>
+          <div className="flex justify-between"><span className="text-muted-foreground">{ACCOUNT_LABEL[method]} after</span><span className="font-mono font-semibold">{formatTZS(balanceOf(treasuryOf(accounts), method) - amount)}</span></div>
         </div>
-        <button className="w-full bg-primary text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 hover:opacity-90">
+        <button disabled={balanceOf(treasuryOf(accounts), method) < amount} className="w-full bg-primary text-white font-bold py-3 rounded-xl flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-50">
           <Plus className="w-4 h-4" /> Record Expense
         </button>
         {msg && <div className="text-xs text-center font-semibold text-primary">{msg}</div>}
@@ -709,7 +621,7 @@ function Expenses({ onSubmit }: { onSubmit: ReturnType<typeof useStore>["recordE
                     <td className="pr-3 font-mono text-xs">{e.id}</td>
                     <td className="pr-3"><span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 text-xs font-semibold">{e.category}</span></td>
                     <td className="pr-3 text-muted-foreground">{e.description || "—"}</td>
-                    <td className="pr-3 capitalize text-xs">{e.payment_method}</td>
+                    <td className="pr-3 text-xs whitespace-nowrap">{ACCOUNT_SHORT[accountOf(e)]}</td>
                     <td className="pr-3 text-right font-semibold text-red-500">− {formatTZS(e.amount)}</td>
                   </tr>
                 ))}

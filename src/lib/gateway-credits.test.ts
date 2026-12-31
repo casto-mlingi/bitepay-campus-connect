@@ -12,7 +12,10 @@ test("verified SMS amount of 100 is added to the wallet once", () => {
   assert.equal(liveWallet(p, "s1", ["s1"], snapshot.transactions as never), -4900);
   const again = applyGatewayCredits(snapshot, paid);
   assert.equal(again.credited.length, 0);
-  assert.equal((snapshot.treasuries as never as Record<string, { bank: number }>).s1.bank, 100);
+  // The SMS does not say which network, so it is "Other mobile money", and the bank account is left alone.
+  const t = (snapshot.treasuries as never as Record<string, { bank?: number; mobile?: Record<string, number> }>).s1;
+  assert.equal(t.mobile?.mobile_other, 100);
+  assert.equal(t.bank ?? 0, 0);
 });
 
 test("phone copy and server copy of the same top-up count once", () => {

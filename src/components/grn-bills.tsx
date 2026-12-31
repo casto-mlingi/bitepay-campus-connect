@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { useStore, type PaymentMethod } from "@/lib/store";
+import { useStore } from "@/lib/store";
+import { AccountSelect, useShortfall } from "@/components/account-select";
+import type { AccountId } from "@/lib/accounts";
 import { isBill, billBalance } from "@/lib/payables";
 import { grnLabel } from "@/lib/grn";
 import { Button } from "@/components/ui/button";
@@ -8,7 +10,8 @@ import { Input } from "@/components/ui/input";
 /** One bill per GRN, payable from cash or bank in parts, plus a way back for GRNs wrongly recorded as paid. */
 export function GrnBills() {
   const { goodsReceipts, purchases, vendorPayments, cash, bank, payGrn, moveToBills, hasStaffRole } = useStore();
-  const [open, setOpen] = useState(""), [amount, setAmount] = useState(""), [method, setMethod] = useState<PaymentMethod>("cash");
+  const [open, setOpen] = useState(""), [amount, setAmount] = useState(""), [method, setMethod] = useState<AccountId>("cash");
+  const lack = useShortfall(method, Number(amount));
   const [reference, setReference] = useState(""), [ticked, setTicked] = useState<string[]>([]), [msg, setMsg] = useState("");
   const money = (n: number) => `TZS ${Math.round(n).toLocaleString()}`;
   const grns = goodsReceipts.filter((g) => g.status !== "draft" && !g.deleted);
@@ -44,9 +47,9 @@ export function GrnBills() {
           </div>
           {open === g.id && <form className="flex flex-wrap gap-2 pt-2" onSubmit={(e) => { e.preventDefault(); pay(g.id); }}>
             <Input type="number" min={1} max={balance} aria-label="Amount" className="w-40" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            <select aria-label="Pay from" className="h-10 border rounded-md bg-background px-2 text-sm" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}><option value="cash">Cash</option><option value="bank">Bank / mobile money</option></select>
+            <AccountSelect value={method} onChange={setMethod} amount={Number(amount)} />
             <Input placeholder="Reference (optional)" className="w-48" value={reference} onChange={(e) => setReference(e.target.value)} />
-            <Button type="submit">Record payment</Button>
+            <Button type="submit" disabled={!!lack}>Record payment</Button>
           </form>}
         </div>
       ))}

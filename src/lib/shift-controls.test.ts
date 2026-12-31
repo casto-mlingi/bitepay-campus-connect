@@ -54,3 +54,9 @@ it("sales outside the shift: same cashier, same store, inside the hours, other s
   assert.deepEqual(r, { count: 2, amount: 1500, withoutShift: 1 });
   assert.equal(salesOutsideShift({ ...shift, closed_at: undefined }, [row({ created_at: 900 })], 1000).count, 1, "an open shift looks up to now");
 });
+it("moving money between bank and a mobile network, or between two networks, never touches the drawer", () => {
+  const row = (id: string, from: "cash" | "bank", to: "cash" | "bank", from_account: never | string, to_account: string) => ({ id, store_id: "a", shift_id: "s", amount: 7000, from, to, from_account, to_account, created_at: 1 }) as Parameters<typeof transferTotals>[1][number];
+  assert.deepEqual(transferTotals("s", [row("t1", "bank", "bank", "bank", "mpesa"), row("t2", "bank", "bank", "mixx", "airtel")]), { cash: 0, mobile: -0 });
+  assert.deepEqual(transferTotals("s", [row("t3", "cash", "bank", "cash", "mpesa")]), { cash: -7000, mobile: 7000 }, "cash into M-Pesa leaves the drawer");
+  assert.deepEqual(transferTotals("s", [row("t4", "bank", "cash", "airtel", "cash")]), { cash: 7000, mobile: -7000 }, "Airtel money into the drawer");
+});

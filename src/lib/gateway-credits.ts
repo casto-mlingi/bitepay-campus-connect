@@ -4,6 +4,8 @@
  * customer's balance, even if the customer closed the page or their phone cannot upload.
  * Idempotent: one transaction per top-up (id `gw-<topup id>`, reference `gw:<topup id>`).
  */
+import { applyDelta, type Treasury } from "./accounts";
+
 export type PaidTopup = { id: string; store_id: string; customer_id: string; reference: string; amount: number; paid_at: number };
 type Row = Record<string, unknown>;
 
@@ -29,11 +31,10 @@ export function applyGatewayCredits(snapshot: Record<string, unknown>, paid: Pai
     return amt != null && r.status !== "approved" && !r.resolved_by ? { ...r, status: "approved", amount: amt, resolved_at: r.resolved_at ?? Date.now() } : r;
   });
   if (!credited.length && nextReqs.every((r, i) => r === reqs[i])) return { snapshot, credited };
-  const treasuries = { ...((snapshot.treasuries as Record<string, { cash: number; bank: number }>) ?? {}) };
+  const treasuries = { ...((snapshot.treasuries as Record<string, Treasury>) ?? {}) };
   for (const t of newTx) {
     const sid = String(t.store_id);
-    const cur = treasuries[sid] ?? { cash: 0, bank: 0 };
-    treasuries[sid] = { ...cur, bank: (cur.bank ?? 0) + Number(t.amount) };
+    treasuries[sid] = applyDelta(treasuries[sid], "mobile_other", Number(t.amount));
   }
   return { snapshot: { ...snapshot, transactions: [...newTx, ...txs], topUpRequests: nextReqs, treasuries }, credited };
 }

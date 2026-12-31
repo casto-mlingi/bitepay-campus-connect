@@ -3,6 +3,8 @@
  * Read-only: it never changes stored records. All amounts are whole shillings.
  */
 
+import { isInternalTransfer, type AccountId as AccountId2 } from "./accounts";
+
 export type AccountCode =
   | "1000" | "1010" | "1100" | "1110" | "1200" | "1300"
   | "2000" | "2100" | "2200" | "3000" | "3100"
@@ -66,7 +68,7 @@ export function buildLedger(input: {
   orders: OrderLike[]; purchases: PurchaseLike[]; expenses: ExpenseLike[]; vendorPayments?: VendorPaymentLike[];
   walletPayouts?: { id: string; amount: number; created_at: number; balance_before?: number }[];
   walletTopups?: { id: string; amount: number; created_at: number; balance_before?: number; tender?: "cash" | "mobile"; order_id?: string; description: string }[];
-  fundTransfers?: { id: string; amount: number; from: "cash" | "bank"; created_at: number }[];
+  fundTransfers?: { id: string; amount: number; from: "cash" | "bank"; to?: "cash" | "bank"; from_account?: AccountId2; to_account?: AccountId2; created_at: number }[];
   cogs: number; cash: number; bank: number; walletLiabilities: number; inventoryValue: number; walletReceivables?: number;
   /** Delivery cash riders still hold, and shortages they owe (delivery.ts riderBooks). Sales count both as cash in; this moves them out of 1000. */
   riderHeld?: number; riderDebt?: number;
@@ -75,7 +77,8 @@ export function buildLedger(input: {
   debtMoves?: { id: string; date: number; memo: string; debit: AccountCode; credit: AccountCode; amount: number }[];
 }): LedgerEntry[] {
   const entries: LedgerEntry[] = [];
-  for (const t of input.fundTransfers ?? []) entries.push({ id: `transfer-${t.id}`, date: t.created_at, memo: "Cash / bank transfer", source: "payment", lines: [dr(t.from === "cash" ? "1010" : "1000", t.amount), cr(t.from === "cash" ? "1000" : "1010", t.amount)] });
+  // Bank to a mobile network (or the reverse) stays inside "bank & mobile money", so it makes no entry.
+  for (const t of (input.fundTransfers ?? []).filter((x) => !isInternalTransfer(x))) entries.push({ id: `transfer-${t.id}`, date: t.created_at, memo: "Cash / bank transfer", source: "payment", lines: [dr(t.from === "cash" ? "1010" : "1000", t.amount), cr(t.from === "cash" ? "1000" : "1010", t.amount)] });
   for (const t of input.walletTopups ?? []) {
     if (t.order_id || !t.tender) continue;
     const debtCleared = Math.min(t.amount, Math.max(0, -(t.balance_before ?? 0)));

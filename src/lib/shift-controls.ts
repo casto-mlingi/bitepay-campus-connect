@@ -1,3 +1,4 @@
+import { isInternalTransfer, type AccountId } from "./accounts";
 export type ShiftMovement = { shift_id?: string; cash_delta?: number; bank_delta?: number; tender?: string; cash_paid?: number };
 export function shiftTotals(id: string, opening: number, orders: ShiftMovement[], transactions: { shift_id?: string; order_id?: string; type: string; amount: number; tender?: string; wallet_payout?: boolean }[], outflows: { shift_id?: string; amount: number; method: string }[]) {
   let cash = opening, mobile = 0;
@@ -10,9 +11,11 @@ export function shiftTotals(id: string, opening: number, orders: ShiftMovement[]
   return { expected_cash: cash, expected_mobile: mobile };
 }
 export function validHandover(counted: number, retained: number, drop: number, mobile: number) { return [counted, retained, drop, mobile].every((n) => Number.isSafeInteger(n) && n >= 0) && counted === retained + drop; }
-export type FundTransfer = { id: string; store_id: string; shift_id?: string; amount: number; from: "cash" | "bank"; created_at: number; by_name?: string };
+/** `from` and `to` keep the older cash/bank answer; `from_account` and `to_account` name the exact accounts (a mobile network counts as "bank"). */
+export type FundTransfer = { id: string; store_id: string; shift_id?: string; amount: number; from: "cash" | "bank"; to?: "cash" | "bank"; from_account?: AccountId; to_account?: AccountId; created_at: number; by_name?: string };
 export function transferTotals(id: string, rows: FundTransfer[]) {
-  const delta = rows.filter((r) => r.shift_id === id).reduce((sum, r) => sum + (r.from === "bank" ? r.amount : -r.amount), 0);
+  // Bank to a mobile network (or back) moves nothing in or out of the drawer.
+  const delta = rows.filter((r) => r.shift_id === id && !isInternalTransfer(r)).reduce((sum, r) => sum + (r.from === "bank" ? r.amount : -r.amount), 0);
   return { cash: delta, mobile: -delta };
 }
 export function shiftEvidence(id: string, rows: { id: string; shift_id?: string }[]) { return rows.filter((r) => r.shift_id === id).map((r) => r.id).sort().join("|"); }

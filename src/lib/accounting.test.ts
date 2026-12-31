@@ -128,3 +128,15 @@ it("cash a rider still holds, and shortages, sit in Due from riders and the book
   assert.equal(bal2.rows.find((r) => r.code === "1110"), undefined);
   assert.equal(bal2.rows.find((r) => r.code === "3000"), undefined);
 });
+
+it("bank to M-Pesa is not a journal entry, but cash to M-Pesa is", () => {
+  const ft = (id: string, from: "cash" | "bank", to: "cash" | "bank", from_account: "cash" | "bank" | "mpesa" | "airtel", to_account: "cash" | "bank" | "mpesa" | "airtel") => ({ id, amount: 9000, from, to, from_account, to_account, created_at: 5 });
+  const entries = buildLedger({ ...base, orders: [], cash: 0, bank: 0, fundTransfers: [ft("i1", "bank", "bank", "bank", "mpesa"), ft("i2", "bank", "bank", "mpesa", "airtel"), ft("x1", "cash", "bank", "cash", "mpesa")] });
+  assert.equal(entries.find((e) => e.id === "transfer-i1"), undefined);
+  assert.equal(entries.find((e) => e.id === "transfer-i2"), undefined);
+  const real = entries.find((e) => e.id === "transfer-x1");
+  assert.ok(real); if (!real) return;
+  assert.equal(real.lines.find((l) => l.account === "1000")?.credit, 9000);
+  assert.equal(real.lines.find((l) => l.account === "1010")?.debit, 9000);
+  assert.ok(isBalanced(real));
+});

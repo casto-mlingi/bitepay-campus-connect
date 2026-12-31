@@ -14,6 +14,8 @@ export type Vendor = {
   updated_at: number;
 };
 
+import type { AccountId } from "./accounts";
+
 export type VendorPayment = {
   shift_id?: string;
   id: string;
@@ -22,6 +24,8 @@ export type VendorPayment = {
   purchase_id: string;
   amount: number;
   method: "cash" | "bank";
+  /** The exact account the money came out of (cash, bank, or a mobile money network); `method` keeps the older cash/bank answer. */
+  account?: AccountId;
   reference?: string;
   paid_by_name?: string;
   created_at: number;
