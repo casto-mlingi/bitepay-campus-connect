@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Plus, Printer, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { retailUnitCostMap } from "@/lib/retail-stock";
-import { wasteGroups, wasteTotals, type WasteGroup } from "@/lib/wastage";
+import { wasteGroups, wasteSummary, type WasteGroup } from "@/lib/wastage";
 import { wasteCsv, wasteReportDocument } from "@/lib/wastage-print";
 import { printHtml } from "@/lib/print-frame";
 import { downloadCsv } from "@/components/period-picker";
@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 const REASONS = ["Expired", "Damaged", "Spoiled", "Missing"];
 const PERIODS = [["today", "Today"], ["week", "Last 7 days"], ["month", "This month"], ["all", "All"]] as const;
 type Period = (typeof PERIODS)[number][0];
+const KINDS = [["all", "Wastage and stock take"], ["wastage", "Wastage only"], ["stocktake", "Stock take only"]] as const;
+type Kind = (typeof KINDS)[number][0];
 const tzs = (n: number) => `TZS ${Math.round(n).toLocaleString()}`;
 const startOf = (p: Period): number => {
   const d = new Date(); d.setHours(0, 0, 0, 0);
@@ -25,19 +27,19 @@ type Staged = { productId: string; name: string; qty: number; reason: string };
 
 /**
  * Wastage is written as numbered sheets (several items together), like a stock-adjustment sheet:
- * add the items, see the total cost, record, then print the sheet. Supervisors and the owner see and print
- * the same sheets, by period.
+ * add the items, see the total cost, record, then print the sheet. Stock-take corrections made by a supervisor
+ * or the owner are listed and printed in the same report (stock lost or found), by period.
  */
 export function WastagePanel() {
   const { products, purchases, store, can, wasteStockBatch, availablePlates } = useStore();
   const [q, setQ] = useState(""), [picked, setPicked] = useState(""), [qty, setQty] = useState(""), [reason, setReason] = useState(REASONS[0]);
   const [staged, setStaged] = useState<Staged[]>([]), [msg, setMsg] = useState(""), [last, setLast] = useState<string | null>(null);
-  const [period, setPeriod] = useState<Period>("today");
+  const [period, setPeriod] = useState<Period>("today"), [kind, setKind] = useState<Kind>("all");
   const storeId = store?.id ?? "";
   const mine = useMemo(() => products.filter((p) => p.store_id === storeId && !p.archived_at), [products, storeId]);
   const bought = useMemo(() => purchases.filter((p) => p.store_id === storeId), [purchases, storeId]);
   const unit = useMemo(() => retailUnitCostMap(mine, bought), [mine, bought]);
-  const groups = useMemo(() => (storeId ? wasteGroups(purchases, storeId, products.filter((p) => p.store_id === storeId)) : []), [purchases, products, storeId]);
+  const groups = useMemo(() => (storeId ? wasteGroups(purchases, storeId, products.filter((p) => p.store_id === storeId), { stockTake: true }) : []), [purchases, products, storeId]);
   if (!can("grn.receive")) return null;
 
   const term = q.trim().toLowerCase();
@@ -69,8 +71,8 @@ export function WastagePanel() {
   const print = (list: WasteGroup[], label?: string) => { if (!printHtml(wasteReportDocument(list, { storeName: store?.name, period: label }))) setMsg("Printing is not available here"); };
 
   const since = startOf(period);
-  const shown = groups.filter((g) => g.at >= since);
-  const totals = wasteTotals(shown);
+  const shown = groups.filter((g) => g.at >= since && (kind === "all" || g.kind === kind));
+  const sum = wasteSummary(shown);
   const periodLabel = PERIODS.find(([k]) => k === period)?.[1] ?? "";
   const justSaved = last ? groups.find((g) => g.id === last) : undefined;
 
@@ -120,26 +122,32 @@ export function WastagePanel() {
 
       <div className="space-y-2 border-t pt-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="font-semibold text-sm">Wastage sheets</h4>
-          <select aria-label="Period" className="h-9 border rounded-md bg-background px-2 text-sm" value={period} onChange={(e) => setPeriod(e.target.value as Period)}>{PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <h4 className="font-semibold text-sm">Wastage and stock-take sheets</h4>
+          <span className="flex gap-2">
+            <select aria-label="Sheet type" className="h-9 border rounded-md bg-background px-2 text-sm" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <select aria-label="Period" className="h-9 border rounded-md bg-background px-2 text-sm" value={period} onChange={(e) => setPeriod(e.target.value as Period)}>{PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          </span>
         </div>
-        {shown.length === 0 ? <p className="text-sm text-muted-foreground">No wastage recorded for this period.</p> : (
+        {shown.length === 0 ? <p className="text-sm text-muted-foreground">Nothing recorded for this period.</p> : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 p-2 text-sm">
-              <span>Total wastage cost, {periodLabel.toLowerCase()}: <b>{tzs(totals.cost)}</b> <span className="text-muted-foreground">({shown.length} {shown.length === 1 ? "sheet" : "sheets"}, selling value {tzs(totals.retail)})</span></span>
-              <span className="flex gap-2">
+            <div className="space-y-1 rounded-lg bg-muted/40 p-2 text-sm" aria-label="Report totals">
+              {sum.wastage.sheets > 0 && <p className="flex justify-between gap-2"><span>Total wastage cost, {periodLabel.toLowerCase()} <span className="text-muted-foreground">({sum.wastage.sheets} {sum.wastage.sheets === 1 ? "sheet" : "sheets"})</span></span><b className="tabular-nums">{tzs(sum.wastage.cost)}</b></p>}
+              {sum.stocktake.sheets > 0 && <p className="flex justify-between gap-2"><span>Stock take {sum.stocktake.cost >= 0 ? "loss" : "gain"} <span className="text-muted-foreground">({sum.stocktake.sheets} {sum.stocktake.sheets === 1 ? "sheet" : "sheets"})</span></span><b className={`tabular-nums ${sum.stocktake.cost < 0 ? "text-emerald-700" : ""}`}>{tzs(Math.abs(sum.stocktake.cost))}</b></p>}
+              {sum.wastage.sheets > 0 && sum.stocktake.sheets > 0 && <p className="flex justify-between gap-2 border-t pt-1 font-semibold"><span>{sum.loss >= 0 ? "Total loss" : "Net gain"}</span><span className="tabular-nums">{tzs(Math.abs(sum.loss))}</span></p>}
+              <p className="text-xs text-muted-foreground">Selling value {tzs(Math.abs(sum.lossRetail))}</p>
+              <span className="flex gap-2 pt-1">
                 <Button size="sm" variant="outline" onClick={() => print(shown, periodLabel)}><Printer className="w-4 h-4 mr-1" />Print all</Button>
-                <Button size="sm" variant="outline" onClick={() => downloadCsv(`wastage-${period}.csv`, wasteCsv(shown))}>CSV</Button>
+                <Button size="sm" variant="outline" onClick={() => downloadCsv(`wastage-${kind}-${period}.csv`, wasteCsv(shown))}>CSV</Button>
               </span>
             </div>
             {shown.slice(0, 50).map((g) => (
               <details key={g.id} className="rounded-lg border p-2 text-sm">
                 <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
-                  <span><b>{g.label}</b> · {new Date(g.at).toLocaleString()} · {g.by}</span>
-                  <span className="tabular-nums">{g.lines.length} {g.lines.length === 1 ? "item" : "items"} · <b>{tzs(g.cost)}</b></span>
+                  <span><b>{g.label}</b>{g.kind === "stocktake" && <span className="ml-1 rounded bg-sky-100 px-1.5 py-0.5 text-xs text-sky-900">Stock take</span>} · {new Date(g.at).toLocaleString()} · {g.by}</span>
+                  <span className="tabular-nums">{g.lines.length} {g.lines.length === 1 ? "item" : "items"} · <b className={g.cost < 0 ? "text-emerald-700" : ""}>{g.cost < 0 ? "+" : ""}{tzs(Math.abs(g.cost))}</b></span>
                 </summary>
                 <div className="mt-2 space-y-1">
-                  {g.lines.map((l) => <p key={l.id} className="flex justify-between gap-2 text-muted-foreground"><span>{l.name} · {l.pieces} pcs · {l.reason}</span><span className="tabular-nums">{tzs(l.cost)}</span></p>)}
+                  {g.lines.map((l) => <p key={l.id} className="flex justify-between gap-2 text-muted-foreground"><span>{l.name} · {l.counted !== undefined ? `${l.system} → ${l.counted} (${l.pieces > 0 ? "-" : "+"}${Math.abs(l.pieces)})` : `${l.pieces} pcs`} · {l.reason}</span><span className="tabular-nums">{l.cost < 0 ? "+" : ""}{tzs(Math.abs(l.cost))}</span></p>)}
                   <Button size="sm" variant="outline" onClick={() => print([g])}><Printer className="w-4 h-4 mr-1" />Print sheet</Button>
                 </div>
               </details>

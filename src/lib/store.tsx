@@ -46,7 +46,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { hasTableService, isRetail, canApproveRefund, validScanGrant, newOrderId, type ScanGrant, type BusinessType } from "@/lib/business-rules";
 import { ownerPackage, businessFeatures, storeCreationReason, PLAN_PRICE, PLAN_LABEL, type SubscriptionPlan } from "./subscription-rules";
-import { buildWasteRows } from "./wastage";
+import { buildWasteRows, nextWasteNo } from "./wastage";
 import { retailStock, retailStockMap, retailUnitCost, retailUnitCostMap, type TradeUnit } from "./retail-stock";
 import { returnCases as buildReturnCases, settlementCash, restockedMap, decisionByCase, settlementByCase, buildDecision, buildSettlement, type ReturnCase, type ReturnRecord, type DecisionInput, type SettlementInput } from "./return-cases";
 import { voucherTotal, validPercent } from "./costing-rules";
@@ -1085,7 +1085,7 @@ type Ctx = {
   receiveExchange: (grnId: string, returnId: string) => Ok | Fail;
   assignBarcodes: (productIds?: string[]) => void;
   markLabelled: (productIds: string[]) => void;
-  adjustStock: (lines: { productId: string; counted: number }[], reason: string) => Ok | Fail;
+  adjustStock: (lines: { productId: string; counted: number }[], reason: string) => Ok<{ id: string; no: number }> | Fail;
   payGrn: (grnId: string, amount: number, method: PaymentMethod, reference?: string) => Ok | Fail;
   moveToBills: (grnIds: string[]) => Ok | Fail;
   paySalary: (input: { staff_id: string; name: string; month: string; gross: number; deduction: number; method: PaymentMethod }) => Ok | Fail;
@@ -4016,18 +4016,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const bought = purchases.filter((p) => p.store_id === currentStoreId);
       const stock = retailStockMap(mine, bought, orders.filter((o) => o.store_id === currentStoreId), restockedHere);
       const now = Date.now();
+      // One count is one numbered sheet (same number series as wastage), so it can be printed.
+      const sheet = crypto.randomUUID(), sheetNo = nextWasteNo(bought, currentStoreId);
       const rows = lines.flatMap((l): Purchase[] => {
         const product = mine.find((p) => p.id === l.productId);
         if (!product || !Number.isSafeInteger(l.counted) || l.counted < 0) return [];
         const diff = l.counted - (stock.get(product.id) ?? 0);
         if (!diff) return [];
-        return [{ id: crypto.randomUUID(), store_id: currentStoreId, product_id: product.id, raw_id: "", raw_name: product.name, qty: diff, total_cost: 0, date: now, supplier: "Stock count", payment_method: "cash", waste_reason: reason, waste_by: currentUser.full_name, counted: l.counted, loss_value: Math.round(-diff * retailUnitCost(product, bought)) }];
+        return [{ id: crypto.randomUUID(), store_id: currentStoreId, product_id: product.id, raw_id: "", raw_name: product.name, qty: diff, total_cost: 0, date: now, supplier: "Stock count", payment_method: "cash", waste_reason: reason, waste_by: currentUser.full_name, counted: l.counted, loss_value: Math.round(-diff * retailUnitCost(product, bought)), waste_group: sheet, waste_no: sheetNo, waste_retail: Math.round(-diff * product.price) }];
       });
       if (!rows.length) return { ok: false, reason: "Nothing to change" };
       setPurchases((prev) => [...rows, ...prev]);
       const lost = rows.filter((r) => r.qty < 0);
       if (lost.length && !hasStaffRole("owner")) for (const boss of scopedProfiles.filter((p) => p.role === "staff" && p.staff_role === "owner")) pushNotification({ store_id: currentStoreId, user_id: boss.id, kind: "info", title: "Stock reduced", body: `${currentUser.full_name} reduced ${lost.length} items, TZS ${lost.reduce((n, r) => n + (r.loss_value ?? 0), 0).toLocaleString()} at cost: ${reason}` });
-      return { ok: true };
+      return { ok: true, value: { id: sheet, no: sheetNo } };
     },
     payGrn(grnId, amount, method, reference) {
       if (!currentStoreId || !hasStaffRole("supervisor")) return { ok: false, reason: "Only a supervisor or the owner can pay suppliers" };

@@ -1,7 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Printer } from "lucide-react";
 import { matchStockRows } from "@/lib/stock-file";
 import { retailUnitCost } from "@/lib/retail-stock";
 import { useStore } from "@/lib/store";
+import { wasteGroups, wasteLabel } from "@/lib/wastage";
+import { wasteReportDocument } from "@/lib/wastage-print";
+import { printHtml } from "@/lib/print-frame";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -11,7 +15,8 @@ const REASONS = ["Stock take correction", "Theft or missing", "Damaged", "Counti
 export function StockCount() {
   const { products, purchases, store, hasStaffRole, availablePlates, adjustStock } = useStore();
   const [q, setQ] = useState(""), [counted, setCounted] = useState<Record<string, string>>({});
-  const [reason, setReason] = useState(REASONS[0]), [msg, setMsg] = useState("");
+  const [reason, setReason] = useState(REASONS[0]), [msg, setMsg] = useState(""), [lastSheet, setLastSheet] = useState<string | null>(null);
+  const sheets = useMemo(() => (lastSheet && store ? wasteGroups(purchases, store.id, products.filter((p) => p.store_id === store.id), { stockTake: true }) : []), [lastSheet, purchases, products, store]);
   if (!hasStaffRole("supervisor")) return null;
   const s = q.trim().toLowerCase();
   const mine = products.filter((p) => p.store_id === store?.id && !p.archived_at);
@@ -19,6 +24,7 @@ export function StockCount() {
   const changes = Object.entries(counted).filter(([id, v]) => v !== "" && Number(v) !== (availablePlates(id) ?? 0)).map(([id, v]) => ({ productId: id, counted: Number(v) }));
   const log = purchases.filter((p) => p.store_id === store?.id && p.counted !== undefined).sort((a, b) => b.date - a.date).slice(0, 50);
   const [skipped, setSkipped] = useState<string[]>([]);
+  const justSaved = lastSheet ? sheets.find((g) => g.id === lastSheet) : undefined;
   const readFile = async (file: File) => {
     try {
       const XLSX = await import("xlsx");
@@ -35,7 +41,7 @@ export function StockCount() {
     if (!window.confirm(`Change stock for ${changes.length} items? This is recorded and cannot be deleted.`)) return;
     const res = adjustStock(changes, reason);
     setMsg(res.ok ? "Stock updated" : res.reason);
-    if (res.ok) setCounted({});
+    if (res.ok) { setCounted({}); setLastSheet(res.value.id); }
   };
   return (
     <div className="mt-4 border rounded-xl p-3 space-y-2">
@@ -59,8 +65,9 @@ export function StockCount() {
         <Button onClick={post}>Update {changes.length} items</Button>
       </div>}
       {msg && <p role="status" className="text-sm">{msg}</p>}
+      {justSaved && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-950"><span>Sheet <b>{justSaved.label}</b>: {justSaved.lines.length} {justSaved.lines.length === 1 ? "item" : "items"}, {justSaved.cost >= 0 ? "loss" : "gain"} at cost <b>TZS {Math.abs(justSaved.cost).toLocaleString()}</b></span><Button size="sm" onClick={() => { if (!printHtml(wasteReportDocument([justSaved], { storeName: store?.name }))) setMsg("Printing is not available here"); }}><Printer className="w-4 h-4 mr-1" />Print this sheet</Button></div>}
       {log.length > 0 && <details className="text-sm"><summary className="font-semibold">Activity log: stock changes</summary>
-        {log.map((p) => <p key={p.id} className={`py-1 border-t ${p.qty < 0 ? "text-destructive" : ""}`}>{new Date(p.date).toLocaleString()} · {p.waste_by} · {p.raw_name}: {p.counted! - p.qty} → {p.counted} ({p.qty > 0 ? "+" : ""}{p.qty}) · {p.waste_reason}{p.qty < 0 ? ` · loss at cost TZS ${(p.loss_value ?? 0).toLocaleString()}` : ""}</p>)}
+        {log.map((p) => <p key={p.id} className={`py-1 border-t ${p.qty < 0 ? "text-destructive" : ""}`}>{new Date(p.date).toLocaleString()} · {p.waste_no ? `${wasteLabel({ id: p.waste_group ?? "", no: p.waste_no, kind: "stocktake" })} · ` : ""}{p.waste_by} · {p.raw_name}: {p.counted! - p.qty} → {p.counted} ({p.qty > 0 ? "+" : ""}{p.qty}) · {p.waste_reason}{p.qty < 0 ? ` · loss at cost TZS ${(p.loss_value ?? 0).toLocaleString()}` : ""}</p>)}
       </details>}
     </div>
   );
